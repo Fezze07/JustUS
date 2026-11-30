@@ -154,6 +154,15 @@ class PartnershipRepository extends BaseRepository {
     });
   }
 
+  Future<ResultWrapper<void>> updateCoupleEmojis(String emojis) async {
+    BaseRepository.clearPartnershipCache();
+    return withPartnership((partnershipId) async {
+      await sbClient
+          .from('partnerships')
+          .update({'couple_emojis': emojis}).eq('id', partnershipId);
+    });
+  }
+
   Future<ResultWrapper<List<PartnershipInvitation>>>
       getPendingInvitations() async {
     return tryCall(() async {

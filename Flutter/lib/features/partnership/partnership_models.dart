@@ -5,7 +5,7 @@
 import 'package:justus/all_imports.dart';
 
 /// Represents the full partnership view returned by v_active_partnership.
-/// The view returns: partnership_id, status, anniversary_date,
+/// The view returns: partnership_id, status, anniversary_date, couple_emojis,
 /// partner_id, partner_display_name, partner_profile_pic_url.
 class PartnershipResponse {
   final bool success;
@@ -15,6 +15,7 @@ class PartnershipResponse {
   final String? message;
   final String? error;
   final DateTime? anniversaryDate;
+  final String coupleEmojis;
   final int? userIdA;
   final int? userIdB;
 
@@ -26,6 +27,7 @@ class PartnershipResponse {
     this.message,
     this.error,
     this.anniversaryDate,
+    this.coupleEmojis = '❤️',
     this.userIdA,
     this.userIdB,
   });
@@ -49,6 +51,7 @@ class PartnershipResponse {
       message: json['message'] as String?,
       error: json['error'] as String?,
       anniversaryDate: AppDateUtils.tryParse(json['anniversary_date'] as String?),
+      coupleEmojis: (json['couple_emojis'] as String?) ?? '❤️',
       userIdA: (json['user_id_a'] as num?)?.toInt(),
       userIdB: (json['user_id_b'] as num?)?.toInt(),
     );
@@ -62,6 +65,7 @@ class PartnershipResponse {
     String? message,
     String? error,
     DateTime? anniversaryDate,
+    String? coupleEmojis,
   }) {
     return PartnershipResponse(
       success: success ?? this.success,
@@ -71,6 +75,7 @@ class PartnershipResponse {
       message: message ?? this.message,
       error: error ?? this.error,
       anniversaryDate: anniversaryDate ?? this.anniversaryDate,
+      coupleEmojis: coupleEmojis ?? this.coupleEmojis,
     );
   }
 }

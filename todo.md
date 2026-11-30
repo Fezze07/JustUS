@@ -38,7 +38,7 @@
 - **Acceptance**: Existing and newly created partnerships return `❤️` by default, and the active partnership view exposes `couple_emojis`.
 
 ### 26.2 Add couple emoji support to the partnership model and repository (🟡 MEDIUM)
-- [ ] **Status: ⬜ TODO**
+- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `PartnershipResponse` now carries `coupleEmojis` (default `'❤️'`, parsed from `couple_emojis`, supported by `copyWith`); added `PartnershipRepository.updateCoupleEmojis()`, which clears the static cache and updates only `couple_emojis` on the active row via the existing `withPartnership` helper instead of duplicating `updateAnniversaryDate`'s id lookup · **Verification**: `flutter analyze` clean; `flutter test` 481 passed · **Residual**: the cached `_activePartnershipFuture` still holds the pre-update row until Realtime invalidates it (same convention as `updateAnniversaryDate`) — 26.5 closes the gap; state wiring is 26.4, feature docs are 26.11 · **Not changed**: `updateAnniversaryDate` was left as-is (no drive-by refactor)
 - **Sources**: Current-code review.
 - **Files**: `Flutter/lib/features/partnership/partnership_models.dart`, `Flutter/lib/features/partnership/partnership_repository.dart`.
 - **Defect**: `PartnershipResponse` does not read the shared emoji, and `PartnershipRepository` has no method to update it.
