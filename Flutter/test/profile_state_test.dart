@@ -220,7 +220,13 @@ void main() {
 
     final state = ProfileState(
       userRepo: FakeUserRepository(),
-      partnershipRepo: FakePartnerRepository(),
+      partnershipRepo: FakePartnerRepository()
+        ..partnershipResult = Success(PartnershipResponse(
+          success: true,
+          partnershipId: 9001,
+          status: 'accepted',
+          partner: User(id: 7, displayName: 'Sam'),
+        )),
     );
 
     final wiped = await state.wipeAppData();

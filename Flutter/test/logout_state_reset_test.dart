@@ -138,6 +138,7 @@ class _FakePartnershipRepository extends PartnershipRepository {
   Future<ResultWrapper<PartnershipResponse>> getPartnership() async {
     return Success(PartnershipResponse(
       success: true,
+      partnershipId: 9001,
       status: 'accepted',
       partner: User(id: 7, displayName: 'Alex'),
       anniversaryDate: DateTime(2026),

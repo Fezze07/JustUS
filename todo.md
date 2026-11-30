@@ -125,14 +125,6 @@
 - **Fix**: Add focused tests covering model parsing, repository updates, local cache scoping, ProfileState updates, Realtime synchronization, picker selection, and splash fallback.
 - **Acceptance**: Tests verify that both partners receive the same emoji, cached values survive app restarts, reversible cancellation does not clear the value, confirmed partnership deletion and logout clear it, and a new partnership falls back to `❤️`.
 
-### 26.13 Repair the Flutter suite left red by the couple-emoji/profile changes (🟠 HIGH)
-- [ ] **Status**: 🔴 OPEN — Confirmed on `dev` (2026-11-30): `flutter test` reports **471 passed / 16 failed**. 14 failures are in `realtime_sync_service_test.dart` with `type 'Null' is not a subtype of type 'Future<void>'` from `_MockProfileState.refreshCoupleEmojis`: commit `28aac40` removed the `when(profileState.refreshCoupleEmojis).thenAnswer((_) async {})` stub that `dbd9361` had added to the shared `setUp`, while `RealtimeSyncService._refreshAll()` and the partnership handler still call it. The other 2 are `logout_state_reset_test.dart` ("profile.clear() resets all in-memory profile data", expected `partnerProfile?.username == 'Alex'`, got `null`) and `profile_state_test.dart` ("wipeAppData clears checkpoints and caches, then re-syncs the profile", expected the partner display name `Sam`, got `null`).
-- **Sources**: `flutter test` on `dev` (2026-11-30).
-- **Files**: `Flutter/test/realtime_sync_service_test.dart`, `Flutter/test/logout_state_reset_test.dart`, `Flutter/test/profile_state_test.dart`, `Flutter/lib/features/settings/profile_state.dart`.
-- **Defect**: The 26.4/26.5 profile-state work left the suite red, so the "481 passed" verification in those status lines is not reproducible.
-- **Fix**: Restore the missing `refreshCoupleEmojis` mock stub in the shared `setUp`, then make the two profile tests match the current `loadProfile`/`clear`/`wipeAppData` behaviour — or fix `ProfileState` if it really stopped loading the partner profile.
-- **Acceptance**: `flutter test` is green with no skips, and the 26.4/26.5 behaviour still holds.
-
 ## Phase 27 — Adjust drive bugs and non-correct behavior
 
 ### 27.1 Add video selection to the Drive picker (🟡 MEDIUM)
@@ -161,6 +153,8 @@
 
 -- Raw
 CORREZIONI DOPO FULL TEST MANUALE:
+
+-- riguardare codice refresh realtime di anniversary date e di coppia emoji, non usano lo stesso meccanismo simile al resto del codice. unificare il tutto.
 
 -- arriva la mail dell'invito, ma se nella mail clicco sul sito justus.serverfede.eu non mi da nulla, infatti da come come errore " CANNOT GET /" non mostrando nulla. servirebbe una pagina statica con delle info (a cui in seguito inseriremo privacy, policy e altre cose)
 

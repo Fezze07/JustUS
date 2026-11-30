@@ -215,6 +215,7 @@ void main() {
     when(() => profileState.loadProfile(force: any(named: 'force')))
         .thenAnswer((_) async {});
     when(profileState.clearPartnerProfile).thenReturn(null);
+    when(profileState.refreshCoupleEmojis).thenAnswer((_) async {});
 
     service = RealtimeSyncService(
       authState: authState,
