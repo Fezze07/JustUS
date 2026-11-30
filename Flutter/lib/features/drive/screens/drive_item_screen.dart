@@ -162,35 +162,20 @@ class _DriveItemScreenState extends State<DriveItemScreen>
   }
 
   void _showReactionPicker() {
-    const emojis = ['❤️', '😍', '🔥', '😂', '😮', '👏', '💯', '🥰'];
+    final driveState = context.read<DriveState>();
 
     unawaited(showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (context) => VPSheet(
-        children: [
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: AppSpacing.md,
-            alignment: WrapAlignment.center,
-            children: emojis.map((emoji) {
-              return Semantics(
-                button: true,
-                label: context.loc.drive_reactTooltip,
-                child: InkWell(
-                  onTap: () {
-                    unawaited(context
-                        .read<DriveState>()
-                        .addReaction(widget.itemId, emoji));
-                    Navigator.pop(context);
-                  },
-                  child: Text(emoji, style: const TextStyle(fontSize: 40)),
-                ),
-              );
-            }).toList(),
-          ),
-        ],
+      builder: (context) => EmojiPickerSheet(
+        title: context.loc.drive_reactTooltip,
+        recentEmojis: const ['❤️', '😍', '🔥', '😂', '😮', '👏', '💯', '🥰'],
+        onEmojiSelected: (emoji) {
+          unawaited(driveState.addReaction(widget.itemId, emoji));
+
+          return true;
+        },
       ),
     ));
   }

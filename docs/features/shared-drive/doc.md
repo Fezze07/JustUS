@@ -50,7 +50,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
 
 1. **Flutter Frontend**:
    - [drive_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart): UI rendering for the memories grid, category filters over the loaded items (All, Photos, Videos, Likes), a visible Show more control for additional 30-item pages, FAB upload trigger, pull-to-refresh, and upload progress banner. There is no selection mode and no header action.
-   - [drive_item_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_item_screen.dart): Full-screen viewer supporting interactive zoom for images (`InteractiveViewer`), video playback (`VideoPlayerController`), audio streaming (`AudioPlayer`), emoji reaction picker modal, and favorite toggling.
+   - [drive_item_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_item_screen.dart): Full-screen viewer supporting interactive zoom for images (`InteractiveViewer`), video playback (`VideoPlayerController`), audio streaming (`AudioPlayer`), the shared emoji picker for reactions, and favorite toggling.
    - [favorites_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/favorites_screen.dart): Independently paged view of media items marked as favorite by the current user.
    - [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart): State manager handling 30-item drive and favorites pages, incremental sync, cache loading, optimistic deletions/favorites, reactions, and R2 upload triggers.
    - [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart): Interacts with `v_drive_dashboard` through explicit, deterministically ordered pages, plus `MediaService`.
@@ -305,6 +305,7 @@ Favorites and emoji reactions are architecturally decoupled from media object st
 ### Emoji Reactions Subsystem
 
 - Table: `public.drive_item_reactions` (`id`, `item_id`, `user_id`, `emoji_id`).
+- Reaction Picker: `DriveItemScreen._showReactionPicker()` opens the shared `EmojiPickerSheet` (title `drive_reactTooltip`, the previous eight reaction emojis passed as `recentEmojis` so they stay first in the grid, any valid single emoji accepted) and hands the pick to `DriveState.addReaction`.
 - Add Reaction Execution: `DriveRepository.addReaction(itemId, emojiChar)` ([drive_repository.dart:161-182](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L161-L182)).
   - Calls PostgreSQL RPC `emoji_get_or_create(p_emoji_char)` to resolve `emoji_id`.
   - Upserts into `public.drive_item_reactions` on `(user_id, item_id)`, so a new emoji replaces the caller's previous reaction instead of raising `23505`.

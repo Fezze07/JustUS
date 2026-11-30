@@ -78,7 +78,7 @@
 - **Acceptance**: The picker can return a selected emoji without directly modifying `MoodState`, and the existing mood selection flow continues to work.
 
 ### 26.7 Replace the Drive reaction picker with the reusable emoji picker (🟡 MEDIUM)
-- [ ] **Status: ⬜ TODO**
+- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `DriveItemScreen._showReactionPicker()` now opens the shared `EmojiPickerSheet` (title `drive_reactTooltip`, the previous eight reaction emojis passed as `recentEmojis` so they stay first, any single emoji accepted) and hands the pick to `DriveState.addReaction`; the custom `VPSheet`/`InkWell` grid is gone · **Verification**: `flutter analyze` clean; `flutter test test/drive_item_screen_test.dart` 2 passed (the new test taps the reaction action, picks 🔥 and asserts both the repository call and the item reaction); full `flutter test` 472 passed / 16 failed, all 16 pre-existing (26.13) · **Residual**: reactions are no longer limited to the eight hardcoded emojis — intended by the reuse; the old per-emoji `Semantics(label: drive_reactTooltip)` is replaced by the emoji text as the label
 - **Sources**: Current-code review.
 - **Files**: `Flutter/lib/features/drive/screens/drive_item_screen.dart`.
 - **Defect**: Drive reactions use a separate bottom sheet with a hardcoded list of eight emojis.

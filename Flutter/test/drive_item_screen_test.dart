@@ -39,6 +39,7 @@ class _FakeDriveRepository extends DriveRepository {
   _FakeDriveRepository(this.items);
 
   List<DriveItem> items;
+  final List<String> reactionCalls = [];
 
   @override
   Future<ResultWrapper<DriveChangeProbe>> fetchChangeProbe() async {
@@ -59,6 +60,12 @@ class _FakeDriveRepository extends DriveRepository {
   @override
   Future<ResultWrapper<void>> deleteDriveItem(int id) async {
     items = items.where((item) => item.id != id).toList();
+    return const Success<void>(null);
+  }
+
+  @override
+  Future<ResultWrapper<void>> addReaction(int itemId, String emoji) async {
+    reactionCalls.add(emoji);
     return const Success<void>(null);
   }
 }
@@ -120,5 +127,45 @@ void main() {
 
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text(LanguageHelper.appLoc.drive_deleted), findsOneWidget);
+  });
+
+  testWidgets('the reaction action uses the shared picker and saves the pick',
+      (tester) async {
+    final item = _fileItem(1, 'notes.pdf');
+    final repo = _FakeDriveRepository([item]);
+    final state = DriveState(repository: repo);
+
+    await tester.runAsync(() async {
+      await StorageService.saveDriveItems([item]);
+      await CacheService.saveCheckpoint(
+          CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+      await state.initialLoad();
+      await settleMicrotasks();
+    });
+    state.loadSingleItem(1);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<DriveState>.value(
+        value: state,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('it'),
+          home: DriveItemScreen(itemId: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.add_reaction_outlined));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(EmojiPickerSheet), findsOneWidget);
+
+    await tester.tap(find.text('🔥').first);
+    await tester.pumpAndSettle();
+
+    expect(repo.reactionCalls, ['🔥']);
+    expect(state.singleItem?.reactions, contains('🔥'));
   });
 }
