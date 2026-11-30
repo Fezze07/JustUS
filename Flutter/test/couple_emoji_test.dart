@@ -10,6 +10,9 @@ class _MockClient extends Mock implements sb.SupabaseClient {}
 
 class _MockFrom extends Mock implements sb.SupabaseQueryBuilder {}
 
+class _MockFilter extends Mock
+    implements sb.PostgrestFilterBuilder<sb.PostgrestList> {}
+
 class _FakeEq extends Mock implements sb.PostgrestFilterBuilder<sb.PostgrestList> {
   @override
   Future<R> then<R>(Function(sb.PostgrestList value) onValue,
@@ -23,18 +26,41 @@ class _FakeEq extends Mock implements sb.PostgrestFilterBuilder<sb.PostgrestList
   }
 }
 
+class _MockMaybeSingle extends Mock
+    implements sb.PostgrestTransformBuilder<sb.PostgrestMap?> {
+  _MockMaybeSingle(this.row);
+
+  final sb.PostgrestMap? row;
+
+  @override
+  Future<R> then<R>(Function(sb.PostgrestMap? value) onValue,
+      {Function? onError}) async {
+    try {
+      return await onValue(row) as R;
+    } catch (error, stackTrace) {
+      if (onError == null) rethrow;
+      return onError(error, stackTrace) as R;
+    }
+  }
+}
+
 class _ProbePartnershipRepository extends PartnershipRepository {
-  _ProbePartnershipRepository(this.client, {this.partnershipId = 9001});
+  _ProbePartnershipRepository(this.client);
 
   final sb.SupabaseClient client;
-  final int? partnershipId;
 
   @override
   sb.SupabaseClient get sbClient => client;
+}
 
-  @override
-  Future<Map<String, dynamic>?> getActivePartnership() async =>
-      partnershipId == null ? null : {'partnership_id': partnershipId};
+/// Stubs the real `v_active_partnership.select().maybeSingle()` chain.
+void _stubActivePartnership(sb.SupabaseClient client, sb.PostgrestMap? row) {
+  final from = _MockFrom();
+  final filter = _MockFilter();
+
+  when(() => client.from('v_active_partnership')).thenAnswer((_) => from);
+  when(() => from.select()).thenAnswer((_) => filter);
+  when(() => filter.maybeSingle()).thenAnswer((_) => _MockMaybeSingle(row));
 }
 
 void main() {
@@ -66,7 +92,9 @@ void main() {
 
   group('PartnershipRepository.updateCoupleEmojis', () {
     test('writes the shared field on the active partnership', () async {
+      await StorageService.saveUserId(7);
       final client = _MockClient();
+      _stubActivePartnership(client, {'partnership_id': 9001});
       final from = _MockFrom();
       final eq = _FakeEq();
 
@@ -78,16 +106,17 @@ void main() {
           .updateCoupleEmojis('💜');
 
       expect(result.isSuccess, isTrue);
+      verify(() => client.from('v_active_partnership')).called(1);
       verify(() => from.update({'couple_emojis': '💜'})).called(1);
       verify(() => eq.eq('id', 9001)).called(1);
     });
 
     test('fails without writing when there is no active partnership', () async {
       final client = _MockClient();
+      _stubActivePartnership(client, null);
 
-      final result =
-          await _ProbePartnershipRepository(client, partnershipId: null)
-              .updateCoupleEmojis('💜');
+      final result = await _ProbePartnershipRepository(client)
+          .updateCoupleEmojis('💜');
 
       expect(result.isSuccess, isFalse);
       verifyNever(() => client.from('partnerships'));
