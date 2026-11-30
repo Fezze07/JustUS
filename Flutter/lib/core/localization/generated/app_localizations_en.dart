@@ -585,6 +585,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get drive_fromDocuments => 'Document (PDF)';
 
   @override
+  String get drive_unsupportedFile => 'Unsupported file type.';
+
+  @override
   String get drive_uploadComplete => 'Upload complete.';
 
   @override

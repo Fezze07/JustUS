@@ -109,14 +109,14 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
 ### Detailed Component Steps
 
 1. **File Selection & Picker Bottom Sheet**
-   - File: [media_picker_service.dart:48-147](file:///f:/JustUS/Flutter/lib/shared/utils/ui/media_picker_service.dart#L48-L147)
+   - File: [media_picker_service.dart:27-126](file:///f:/JustUS/Flutter/lib/shared/utils/ui/media_picker_service.dart#L27-L126)
    - User taps the FAB (`+` icon) on `DriveScreen`.
    - `MediaPickerService.showPickerSheet(context)` opens a modal bottom sheet offering "Take Photo" (`ImageSource.camera`), "From Gallery" (`ImageSource.gallery`), "Video" (`ImagePicker.pickVideo` with `ImageSource.gallery`), "Audio" (`FileType.audio`), and "Document (PDF)" (`FileType.custom` with `['pdf']` extensions). The same sheet is used by the profile avatar with `imagesOnly: true`, which hides the video, audio and PDF tiles.
-   - Uses `image_picker` for camera/gallery/video; `file_picker` for audio/PDF; returns an `XFile` with a MIME type (inferred from the file extension when the platform does not provide one, including the video formats the upload pipeline accepts).
+   - Uses `image_picker` for camera/gallery/video; `file_picker` for audio/PDF; returns an `XFile` whose MIME type is resolved from the file extension through `MediaService.inferMimeFromPath` when the platform does not provide one. Unsupported extensions come back with no MIME type, and `DriveScreen` rejects them with the `drive_unsupportedFile` message instead of treating them as images.
 
 2. **Client Validation & Compression Order**
    - File: [media_service.dart:33-67](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L33-L67) & [compression_service.dart:9-93](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart#L9-L93)
-   - **Step A: MIME Inferencing & Validation**: `_inferMime()` infers MIME type from extension if not provided. Validates against `_allowedMimes` map. If invalid, throws `Exception('Invalid MIME type')`.
+   - **Step A: MIME Inferencing & Validation**: `MediaService.inferMimeFromPath()` resolves the MIME type from the extension (the same map the picker uses); `_inferMime()` falls back to `application/octet-stream` for the generic file type. Validates against `_allowedMimes` map. If invalid, throws `Exception('Invalid MIME type')`.
    - **Step B: Size Guard BEFORE Compression (Fast-Fail)**: Checks `CompressionService.isWithinSizeLimit(file)`. If the original uncompressed file exceeds 15 MB (`15 * 1024 * 1024` bytes), it throws `Exception('File exceeds 15 MB limit before compression')` immediately.
    - **Step C: Compression Execution**:
      - `MediaType.image`: Compressed via `FlutterImageCompress.compressAndGetFile(quality: 80)` to ~80% quality JPEG.
@@ -217,7 +217,7 @@ DriveScreen context menu → DriveState.deleteItem(id) (optimistic removal + cac
 [1] MIME Validation  ──>  [2] Size Guard (<=15MB)  ──>  [3] Compression  ──>  [4] Thumbnail (image/video)  ──>  [5] Presign + PUT main  ──>  [6] PUT thumbnail  ──>  [7] Complete
 ```
 
-1. **MIME Validation**: Executed first in `MediaService.uploadMedia()` ([media_service.dart:44-49](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L44-L49)). Infers MIME from extension and checks against allowed MIME map.
+1. **MIME Validation**: Executed first in `MediaService.uploadMedia()` ([media_service.dart:44-49](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L44-L49)). Resolves the MIME type from the extension through `inferMimeFromPath()` and checks it against the allowed MIME map.
 2. **Size Guard**: Executed second in `MediaService.uploadMedia()` ([media_service.dart:54-57](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L54-L57)). Calls `CompressionService.isWithinSizeLimit(file)`.
 3. **Compression**: Executed third in `MediaService.uploadMedia()` ([media_service.dart:62-67](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L62-L67)). Compresses images/videos.
 4. **Thumbnail**: For image and video drive items, `CompressionService.createThumbnail` produces a ≤320 px JPEG ([compression_service.dart:26-58](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart#L26-L58)); videos extract their first frame first with `LightCompressor.getVideoThumbnail`.
@@ -334,7 +334,7 @@ During reverse-engineering analysis, the following technical findings were ident
 ### 1. INFORMATION: Audio and PDF uploads exposed; grid renders static type icons
 
 * **WHAT**: The drive bottom sheet now exposes "Audio" and "Document (PDF)" pickers via `file_picker`, so audio/PDF files can be uploaded through the same R2 presigned flow. `MediaService` treats `MediaType.audio`/`MediaType.file` as already-compressed (no re-compression). In the grid, audio and PDF items render static icons (`Icons.audiotrack` / `Icons.picture_as_pdf`) and never download the payload; the actual payload is only loaded in `DriveItemScreen` (audio is playable with `audioplayers`, PDFs display as a file card).
-* **WHERE**: [media_picker_service.dart:113-140](file:///f:/JustUS/Flutter/lib/shared/utils/ui/media_picker_service.dart#L113-L140), [drive_screen.dart:298-332](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart#L298-L332), [drive_grid_item.dart:70-121](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_grid_item.dart#L70-L121)
+* **WHERE**: [media_picker_service.dart:92-119](file:///f:/JustUS/Flutter/lib/shared/utils/ui/media_picker_service.dart#L92-L119), [drive_screen.dart:298-332](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart#L298-L332), [drive_grid_item.dart:70-121](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_grid_item.dart#L70-L121)
 * **WHY**: Gallery tiles deliberately avoid downloading non-image payloads; a dedicated preview would need a generated waveform or PDF thumbnail.
 * **WHEN**: Browsing the grid after uploading audio or a PDF.
 * **IMPACT**: Audio/PDF items consume a grid cell with a type icon; acceptable for a media gallery, but a dedicated tile (e.g. waveform/PDF preview) would better signal the type.

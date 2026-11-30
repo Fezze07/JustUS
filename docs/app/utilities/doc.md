@@ -47,10 +47,10 @@ The utilities covered include:
 * **Responsibility**: Wraps `image_picker` package to provide simple camera, gallery and video selection helpers and a pre-styled modal bottom sheet. Callers that need images only (the profile avatar) hide the video/audio/PDF tiles.
 * **API**:
   - `static Future<XFile?> showPickerSheet(BuildContext context, {bool imagesOnly = false, double? maxWidth, double? maxHeight})`
-* **Dependencies**: `image_picker`, `file_picker`, `flutter/material.dart`, `VPSheet`, `VpWidgets`, `context.palette`, `context.loc`.
+* **Dependencies**: `image_picker`, `file_picker`, `flutter/material.dart`, `VPSheet`, `VpWidgets`, `context.palette`, `context.loc`, `MediaService.inferMimeFromPath`.
 * **Callers**: Used in `DriveScreen` ([`drive_screen.dart:55`](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart#L55), all five sources) and `ProfileScreen` ([`profile_screen.dart:66`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_screen.dart#L66), passing `imagesOnly: true` with `maxWidth`/`maxHeight` of 512).
 * **Expected Usage**: Prompt users with camera/gallery/video choice for uploading assets (e.g. drive items or profile pictures); pass `imagesOnly` for surfaces whose upload endpoint accepts images only.
-* **Error Behavior**: Returns `null` if the user cancels or if camera/gallery access fails/denied without internal exception handling.
+* **Error Behavior**: Returns `null` if the user cancels or if camera/gallery access fails/denied without internal exception handling. Files with an unknown extension are returned with a null MIME type, and `DriveScreen` rejects them with `drive_unsupportedFile`.
 * **Lifecycle Assumptions**: Checks `context.mounted` before dismissing `Navigator.pop(context)` inside bottom sheet tiles.
 
 ---

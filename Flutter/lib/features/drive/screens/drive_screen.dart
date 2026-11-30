@@ -58,10 +58,20 @@ class _DriveScreenState extends State<DriveScreen>
 
   Future<void> _uploadFile(XFile file) async {
     if (!mounted) return;
+    final mimeType =
+        file.mimeType ?? MediaService.inferMimeFromPath(file.path);
+    if (mimeType == null) {
+      ErrorHandler.showSnackBar(
+        context,
+        context.loc.drive_unsupportedFile,
+        isError: true,
+      );
+      return;
+    }
     // Use new R2-based upload: compress → signed URL → R2 → Supabase metadata
     await context.read<DriveState>().addFileItemR2(
           filePath: file.path,
-          mimeType: file.mimeType ?? 'image/jpeg',
+          mimeType: mimeType,
         );
   }
 

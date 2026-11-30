@@ -232,6 +232,7 @@
   "drive_fromVideo": "Video",
   "drive_fromAudio": "Audio",
   "drive_fromDocuments": "Documento (PDF)",
+  "drive_unsupportedFile": "Tipo di file non supportato.",
   "drive_uploadComplete": "Caricamento completato.",
   "drive_deleted": "Eliminato!",
   "drive_uploadInProgress": "Caricamento in corso…",

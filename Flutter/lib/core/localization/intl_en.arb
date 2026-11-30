@@ -202,6 +202,7 @@
   "drive_fromVideo": "Video",
   "drive_fromAudio": "Audio",
   "drive_fromDocuments": "Document (PDF)",
+  "drive_unsupportedFile": "Unsupported file type.",
   "drive_uploadComplete": "Upload complete.",
   "drive_deleted": "Deleted!",
   "drive_uploadInProgress": "Upload in progress…",

@@ -221,8 +221,9 @@ class MediaService {
   // ---------------------------------------------------------------------------
   // Helpers
   // ---------------------------------------------------------------------------
-  String _inferMime(String path, MediaType type) {
-    final ext = path.split('.').last.toLowerCase();
+  static String? inferMimeFromPath(String path) {
+    final name = path.split(RegExp(r'[\\/]')).last;
+    final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
     const map = {
       'jpg': 'image/jpeg',
       'jpeg': 'image/jpeg',
@@ -239,8 +240,11 @@ class MediaService {
       'pdf': 'application/pdf',
     };
 
-    return map[ext] ?? 'application/octet-stream';
+    return map[ext];
   }
+
+  String _inferMime(String path, MediaType type) =>
+      inferMimeFromPath(path) ?? 'application/octet-stream';
 }
 
 enum MediaType { image, video, audio, file }

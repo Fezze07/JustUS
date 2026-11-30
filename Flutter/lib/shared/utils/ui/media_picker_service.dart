@@ -17,32 +17,11 @@ class MediaPickerService {
 
       if (file == null || file.path == null) return null;
 
-      return XFile(file.path!, mimeType: _mimeFromName(file.name));
+      return XFile(file.path!,
+          mimeType: MediaService.inferMimeFromPath(file.name));
     } catch (e) {
       return null;
     }
-  }
-
-  static String _mimeFromName(String name) {
-    final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
-    const map = {
-      'pdf': 'application/pdf',
-      'mp3': 'audio/mpeg',
-      'm4a': 'audio/mp4',
-      'ogg': 'audio/ogg',
-      'wav': 'audio/wav',
-      'aac': 'audio/aac',
-      'flac': 'audio/flac',
-      'mp4': 'video/mp4',
-      'mov': 'video/quicktime',
-      'm4v': 'video/x-m4v',
-      'webm': 'video/webm',
-      'avi': 'video/x-msvideo',
-      'mkv': 'video/x-matroska',
-      '3gp': 'video/3gpp',
-    };
-
-    return map[ext] ?? 'application/octet-stream';
   }
 
   static Future<XFile?> showPickerSheet(
@@ -104,8 +83,8 @@ class MediaPickerService {
                   source: ImageSource.gallery,
                 );
                 if (video != null) {
-                  pickedFile =
-                      XFile(video.path, mimeType: _mimeFromName(video.name));
+                  pickedFile = XFile(video.path,
+                      mimeType: MediaService.inferMimeFromPath(video.name));
                 }
                 if (context.mounted) Navigator.pop(context);
               },

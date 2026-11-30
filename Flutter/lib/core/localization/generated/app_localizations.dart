@@ -1184,6 +1184,12 @@ abstract class AppLocalizations {
   /// **'Documento (PDF)'**
   String get drive_fromDocuments;
 
+  /// No description provided for @drive_unsupportedFile.
+  ///
+  /// In it, this message translates to:
+  /// **'Tipo di file non supportato.'**
+  String get drive_unsupportedFile;
+
   /// No description provided for @drive_uploadComplete.
   ///
   /// In it, this message translates to:
