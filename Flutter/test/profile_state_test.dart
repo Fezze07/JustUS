@@ -434,7 +434,7 @@ void main() {
       expect(await StorageService.getCoupleEmojis(5), '🔥');
     });
 
-    test('refreshCoupleEmojis applies the server value and cache', () async {
+    test('refreshFromRealtime applies the server values and cache', () async {
       await StorageService.savePartnershipId(5);
       final state = ProfileState(
         userRepo: FakeUserRepository(),
@@ -444,49 +444,71 @@ void main() {
             partnershipId: 5,
             status: 'accepted',
             partner: User(id: 7, displayName: 'Sam'),
+            anniversaryDate: DateTime(2024, 2, 14),
             coupleEmojis: '😍',
           )),
       );
 
-      await state.refreshCoupleEmojis();
+      await state.refreshFromRealtime();
 
+      expect(state.anniversaryDate, DateTime(2024, 2, 14));
       expect(state.coupleEmojis, '😍');
       expect(await StorageService.getCoupleEmojis(5), '😍');
     });
 
-    test('refreshCoupleEmojis keeps the value during a reversible cancellation',
+    test('refreshFromRealtime keeps the values during a reversible cancellation',
         () async {
       await StorageService.savePartnershipId(5);
       await StorageService.saveCoupleEmojis(5, '💜');
+      final repo = FakePartnerRepository()
+        ..partnershipResult = Success(PartnershipResponse(
+          success: true,
+          partnershipId: 5,
+          status: 'accepted',
+          partner: User(id: 7, displayName: 'Sam'),
+          anniversaryDate: DateTime(2024, 2, 14),
+        ))
+        ..cancellationResult = Success(PartnershipCancellation(
+          partnershipId: 5,
+          partnerId: 7,
+          requestedByMe: true,
+        ));
       final state = ProfileState(
         userRepo: FakeUserRepository(),
-        partnershipRepo: FakePartnerRepository()
-          ..cancellationResult = Success(PartnershipCancellation(
-            partnershipId: 5,
-            partnerId: 7,
-            requestedByMe: true,
-          )),
+        partnershipRepo: repo,
       );
       await state.loadProfile(force: true);
+      repo.partnershipResult = Success(PartnershipResponse(success: true));
 
-      await state.refreshCoupleEmojis();
+      await state.refreshFromRealtime();
 
+      expect(state.anniversaryDate, DateTime(2024, 2, 14));
       expect(state.coupleEmojis, '💜');
       expect(await StorageService.getCoupleEmojis(5), '💜');
     });
 
-    test('refreshCoupleEmojis clears the value once the partnership is gone',
+    test('refreshFromRealtime clears the values once the partnership is gone',
         () async {
       await StorageService.savePartnershipId(5);
       await StorageService.saveCoupleEmojis(5, '💜');
+      final repo = FakePartnerRepository()
+        ..partnershipResult = Success(PartnershipResponse(
+          success: true,
+          partnershipId: 5,
+          status: 'accepted',
+          partner: User(id: 7, displayName: 'Sam'),
+          anniversaryDate: DateTime(2024, 2, 14),
+        ));
       final state = ProfileState(
         userRepo: FakeUserRepository(),
-        partnershipRepo: FakePartnerRepository(),
+        partnershipRepo: repo,
       );
       await state.loadProfile(force: true);
+      repo.partnershipResult = Success(PartnershipResponse(success: true));
 
-      await state.refreshCoupleEmojis();
+      await state.refreshFromRealtime();
 
+      expect(state.anniversaryDate, isNull);
       expect(state.coupleEmojis, '❤️');
       expect(await StorageService.getCoupleEmojis(5), isNull);
     });

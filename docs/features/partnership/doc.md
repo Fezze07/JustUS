@@ -253,7 +253,7 @@ The partnership feature uses two distinct channels, by design:
 - **Field**: `public.partnerships.couple_emojis` (`text NOT NULL DEFAULT '❤️'`) stores one shared emoji for the pair; it is exposed to clients through `v_active_partnership.couple_emojis`.
 - **Ownership**: `ProfileState.coupleEmojis` is the single in-memory owner (default `❤️`). `ProfileScreen` shows it in the connection header and in the "Couple emoji" setting tile, and `HomepageScreen` renders it in the link node between the avatars.
 - **Editing**: the Profile setting opens the reusable `EmojiPickerSheet`; a pick calls `ProfileState.updateCoupleEmojis`, which writes `partnerships.couple_emojis` on the active partnership through `PartnershipRepository.updateCoupleEmojis`, updates the in-memory value and persists the partnership-scoped cache.
-- **Realtime**: a `partnerships` event (or a full refresh) runs `ProfileState.refreshCoupleEmojis()`, which re-reads the active partnership and applies `couple_emojis` + cache on both devices. If the partnership is gone it first checks `partnership_get_cancellation`: a pending cancellation or a failed read keeps the cached emoji, and only a gone row with no cancellation resets it to `❤️`.
+- **Realtime**: a `partnerships` event (or a full refresh) runs `ProfileState.refreshFromRealtime()`, the same `refreshFromRealtime()` hook every other state exposes, which re-reads the active partnership and applies the anniversary date and `couple_emojis` + cache on both devices. If the partnership is gone it first checks `partnership_get_cancellation`: a pending cancellation or a failed read keeps the current values, and only a gone row with no cancellation resets the emoji to `❤️` and clears the anniversary.
 - **Cache & splash**: `StorageService.saveCoupleEmojis(partnershipId, emojis)` stores the value together with its partnership id; `getCoupleEmojis(partnershipId)` returns `null` on a mismatch. `SplashScreen` reads it in parallel with auth to paint the hero emoji immediately and falls back to `❤️` when no valid cache exists, so the splash never waits for Supabase.
 
 ---
@@ -283,7 +283,7 @@ Trigger UI state refreshes:
   ├── AuthState.fetchInvitations()          (unpaired mode: pending sent/received lists, generation-guarded)
   ├── PartnerState.refreshFromRealtime()    (partnership + cancellation read)
   ├── AuthState.refreshPartnershipFromRealtime()
-  └── ProfileState.refreshCoupleEmojis()    (shared couple emoji + cache)
+  └── ProfileState.refreshFromRealtime()    (anniversary + shared emoji + cache)
 ```
 
 When the refresh proves that a known cancellation is gone because the partner accepted (no accepted partnership and no cancellation row), `PartnerState` replaces the stack with `PartnerScreen` through `ErrorHandler.navigatorKey`; the redirect is not limited to `MainShell` and shows no dialog. The redirect lands on the empty PartnerScreen — the `partner_cancellationEnded` snackbar is only shown to the member who accepts (or whose lost response proves the row is gone), while the requester is informed by the `cancellationAccepted` push. A requester restore/partner decline keeps the pair `accepted`, and an expiry reverts the same way, so neither triggers the redirect.
@@ -403,6 +403,6 @@ Result: **no rows**. No manual repair was needed, so the guard applies to a clea
 | Cancellation Result UI | **IMPLEMENTED** | Reusable `InvitationTile` for the partner branch (accept with final-deletion dialog, decline), waiting card + restore for the requester, ended copy on deletion/lost response |
 | Cancellation Realtime / Reverse Redirect | **IMPLEMENTED** | PK-only DELETE relevance, `ErrorHandler.navigatorKey` redirect from pushed routes once a known request resolves, lost accept response resolved against the accepted-partnership read |
 | Invite Partner With No Account | **IMPLEMENTED** | `POST /auth/invite-user` rejects existing accounts (`API-VALIDATION-002`) and lookup failures (`DB-READ-001`) before Resend; otherwise sends a plain download/registration email; no Auth account or `partnerships` row |
-| Shared Couple Emoji | **IMPLEMENTED** | `partnerships.couple_emojis`; `ProfileState` owner, edited from ProfileScreen via `EmojiPickerSheet`; realtime `refreshCoupleEmojis()` + partnership-scoped cache read by the splash |
+| Shared Couple Emoji | **IMPLEMENTED** | `partnerships.couple_emojis`; `ProfileState` owner, edited from ProfileScreen via `EmojiPickerSheet`; realtime `refreshFromRealtime()` + partnership-scoped cache read by the splash |
 | Realtime State Sync | **IMPLEMENTED** | `RealtimeSyncService` listens to `partnerships` table |
 | Automatic Redirection on Login | **IMPLEMENTED** | `SplashScreen` routes based on `partnerState.partner` |

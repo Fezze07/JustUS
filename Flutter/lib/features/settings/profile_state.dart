@@ -197,37 +197,36 @@ class ProfileState extends BaseState {
     });
   }
 
-  /// Applies the shared emoji after a Realtime partnership event or a full
-  /// refresh, touching no other profile data. A failed read keeps the current
-  /// value, and the cached emoji is cleared only once the partnership is
-  /// really gone — a pending cancellation keeps it.
-  Future<void> refreshCoupleEmojis() async {
-    final partnership = (await _partnershipRepo.getPartnership()).valueOrNull;
-    if (partnership == null) {
-      return;
-    }
+  /// Applies the partnership-owned values (anniversary and shared emoji) after
+  /// a Realtime partnership event or a full refresh, touching no other profile
+  /// data. A failed read keeps the current values, and they are cleared only
+  /// once the partnership is really gone — a pending cancellation keeps them.
+  Future<void> refreshFromRealtime() async {
+    if (!await hasActiveSession()) return;
+    final generation = _generation;
+    await runSafe(() async {
+      final partnership = (await _partnershipRepo.getPartnership()).valueOrNull;
+      if (generation != _generation || !await hasActiveSession()) return;
+      if (partnership == null) return;
 
-    final partnershipId = partnership.partnershipId;
-    if (partnershipId != null) {
-      _coupleEmojis = partnership.coupleEmojis;
-      await StorageService.saveCoupleEmojis(
-          partnershipId, partnership.coupleEmojis);
-      notifyListeners();
-      return;
-    }
+      final partnershipId = partnership.partnershipId;
+      if (partnershipId != null) {
+        _anniversaryDate = partnership.anniversaryDate;
+        _coupleEmojis = partnership.coupleEmojis;
+        await StorageService.saveCoupleEmojis(
+            partnershipId, partnership.coupleEmojis);
+        return;
+      }
 
-    final cancellation = await _partnershipRepo.getCancellation();
-    if (cancellation is! Success<PartnershipCancellation?> ||
-        cancellation.value != null) {
-      return;
-    }
-    await clearCoupleEmojis();
-  }
-
-  Future<void> clearCoupleEmojis() async {
-    _coupleEmojis = '❤️';
-    await StorageService.clearCoupleEmojis();
-    notifyListeners();
+      final cancellation = await _partnershipRepo.getCancellation();
+      if (cancellation is! Success<PartnershipCancellation?> ||
+          cancellation.value != null) {
+        return;
+      }
+      _anniversaryDate = null;
+      _coupleEmojis = '❤️';
+      await StorageService.clearCoupleEmojis();
+    }, showLoading: false);
   }
 
   Future<bool> wipeAppData() async {

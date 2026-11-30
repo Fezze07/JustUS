@@ -122,7 +122,6 @@
 ### 26.12 Add regression tests for the shared couple emoji flow (🟡 MEDIUM)
 - [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — added `Flutter/test/couple_emoji_test.dart` (model parsing incl. `❤️` default; `PartnershipRepository.updateCoupleEmojis` writes `couple_emojis` on the active partnership and fails without writing when none; cache reads only the matching partnership id, survives `clearPartner()` for a reversible cancellation, and is removed by `clearAll()` on logout), extended `profile_state_test.dart` (cache restore for the active partnership, old-partnership cache ignored, update success/rollback, realtime apply, cancellation keeps, gone pair clears, `clear()` resets) and `realtime_sync_service_test.dart` (a `partnerships` UPDATE calls `ProfileState.refreshCoupleEmojis` once). Picker selection and splash fallback were already covered by `profile_screen_test.dart` / `emoji_picker_sheet_test.dart` / `splash_screen_test.dart` · **Verification**: `flutter analyze` clean; focused `flutter test test/couple_emoji_test.dart test/profile_state_test.dart test/realtime_sync_service_test.dart` 51 passed (16 new); full `flutter test` 509 passed · **Residual**: no true two-device end-to-end test exists; the repository test drives the real `v_active_partnership.select().maybeSingle()` chain against a mocked Supabase client
 - **Sources**: Phase 26 implementation.
-- **Sources**: Phase 26 implementation.
 - **Files**: `Flutter/test/`.
 - **Defect**: The new shared emoji flow has no regression coverage across its persistence and UI lifecycle.
 - **Fix**: Add focused tests covering model parsing, repository updates, local cache scoping, ProfileState updates, Realtime synchronization, picker selection, and splash fallback.
@@ -156,8 +155,6 @@
 
 -- Raw
 CORREZIONI DOPO FULL TEST MANUALE:
-
--- riguardare codice refresh realtime di anniversary date e di coppia emoji, non usano lo stesso meccanismo simile al resto del codice. unificare il tutto.
 
 -- arriva la mail dell'invito, ma se nella mail clicco sul sito justus.serverfede.eu non mi da nulla, infatti da come come errore " CANNOT GET /" non mostrando nulla. servirebbe una pagina statica con delle info (a cui in seguito inseriremo privacy, policy e altre cose)
 
@@ -288,29 +285,21 @@ CORREZIONI DOPO FULL TEST MANUALE:
   - Existing retry, polling-fallback and Realtime synchronization behavior remains unchanged.
 
 ### 28.5 Fix realtime propagation of anniversary date and partner name (🟡 MEDIUM)
-- [ ] **Status**: 🔴 OPEN — Confirmed in the current code:
-  - `partnerships` events trigger a refetch of `PartnerState` and `AuthState`, but not `ProfileState`. However, `ProfileState` owns `_anniversaryDate`, which is updated only by `loadProfile()`. The homepage and profile screen read this value from `ProfileState`, so the other device retains the old date.
-  - The homepage reads `AuthState.partnerDisplayName` through `context.read<AuthState>()` inside a `Selector<ProfileState>`. The selector does not include the partner name, so changes to `AuthState` alone do not rebuild the widget. `ProfileScreen` correctly uses `context.watch<AuthState>()`.
-  - Existing Realtime tests cover partnership DELETE events, but not anniversary UPDATE propagation or homepage name rebuilding.
+- [ ] **Status: ⚠️ PARTIAL (2026-11-30, on `dev`)** — unified the `partnerships` refresh: `ProfileState.refreshFromRealtime()` replaces the bespoke `refreshCoupleEmojis()` and applies both `anniversary_date` and `couple_emojis` from one `getPartnership()` read (cancellation-aware, generation-guarded, emoji cache updated), and `RealtimeSyncService` calls it like every other state (partnership handler + inside `_refreshAll()`'s `Future.wait`). A partner's anniversary/emoji change now reaches `ProfileState` on the other device. **Remaining**: the homepage still reads `AuthState.partnerDisplayName` through `context.read<AuthState>()` inside `Selector<ProfileState, …>`, so a realtime display-name change does not rebuild it, and no homepage widget test covers the rebuild · **Verification**: `flutter analyze` clean; `flutter test test/profile_state_test.dart test/realtime_sync_service_test.dart` 51 passed (the three refresh tests now assert the anniversary too); full `flutter test` 509 passed; grep `refreshCoupleEmojis` 0 matches in `lib`/`test`/`docs`
 - **Sources**:
   - `RealtimeSyncService` partnership and user-profile handlers.
   - `ProfileState.loadProfile()` and `_anniversaryDate`.
   - `HomepageScreen._buildProfileSection()` and `ProfileScreen.build()`.
 - **Files**:
-  - `Flutter/lib/core/realtime/realtime_sync_service.dart`
-  - `Flutter/lib/features/settings/profile_state.dart`
   - `Flutter/lib/features/home/screens/homepage_screen.dart`
-  - `Flutter/test/realtime_sync_service_test.dart`
   - Add a focused homepage realtime widget test under `Flutter/test/`.
-- **Defect**: Partnership updates do not refresh the anniversary value stored in `ProfileState`. Separately, the homepage does not subscribe to `AuthState` changes, leaving the partner's displayed name stale even when the realtime handler successfully updates it.
+- **Defect**: The homepage does not subscribe to `AuthState` changes, leaving the partner's displayed name stale even when the realtime handler successfully updates it.
 - **Fix**:
-  - Refresh the anniversary value in `ProfileState` when a relevant `partnerships` UPDATE arrives. Prefer a targeted refresh rather than unnecessarily reloading unrelated profile data.
   - Make the homepage observe `AuthState.partnerDisplayName`, including it in the selector or using an equivalent reactive provider subscription.
   - Preserve the existing realtime flow for profile images and display names.
 - **Acceptance**:
-  - Changing the anniversary on either device updates the date and days-together counter on the other device without manually refreshing or reopening the screen.
   - Changing the display name updates the partner's name on the homepage and profile screen in realtime.
-  - Tests verify the partnership UPDATE refresh path and homepage rebuild after an `AuthState` name change, without requiring an unrelated `ProfileState` mutation.
+  - Tests verify homepage rebuild after an `AuthState` name change, without requiring an unrelated `ProfileState` mutation.
 
 ### 28.6 Keep Realtime connected while a partnership cancellation is pending (🟡 MEDIUM)
 - [ ] **Status**: 🔴 OPEN — Confirmed in the current code:

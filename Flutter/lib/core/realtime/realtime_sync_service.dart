@@ -44,7 +44,7 @@ class RealtimeSyncService {
         }
         await _partnerState.refreshFromRealtime();
         await _authState.refreshPartnershipFromRealtime();
-        await _profileState.refreshCoupleEmojis();
+        await _profileState.refreshFromRealtime();
       },
     );
     _missYouHandler = MissYouRealtimeHandler(
@@ -255,8 +255,8 @@ class RealtimeSyncService {
       _bucketState.refreshFromRealtime(),
       _gameState.refreshFromRealtime(),
       _driveState.refreshFromRealtime(),
+      _profileState.refreshFromRealtime(),
     ]);
-    await _profileState.refreshCoupleEmojis();
     AnsiLogger.realtime('_refreshAll() - done');
   }
 

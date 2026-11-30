@@ -139,7 +139,7 @@ All ten providers are created **eagerly at startup**, regardless of which screen
 - `AuthState.register()` performs only signup; it **does not** set login data even when Supabase auto-confirms (so no session bootstrap happens on register).
 - `PartnerState` re-fetches partnership on realtime events and holds the parallel `PartnershipCancellation? cancellation` (fetched after the accepted-partnership read). While cancelled the active view is empty, so `AuthState.hasPartner` stays false.
 - `ProfileState.loadProfile()` has a 1-minute throttle (`_fetchThrottle`) and coalesces concurrent loads: a caller that arrives while another load is in flight awaits that same load (cache read + network fetch run once), and a forced caller chains a fresh load after it — no caller is left with empty state. `clear()` (logout/wipe) bumps a generation counter and drops the in-flight reference, so a load that completes afterwards discards its state and storage writes instead of resurrecting the previous account's profile.
-- `ProfileState` also owns the shared couple emoji (`coupleEmojis`, default `❤️`). `updateCoupleEmojis()` writes `partnerships.couple_emojis` and refreshes the local cache; `refreshCoupleEmojis()` is the realtime/full-refresh path (a pending cancellation or failed read keeps the cached value, only a gone pair resets it). `SplashScreen` reads the partnership-scoped cache directly in parallel with auth, so the splash emoji never waits for the network.
+- `ProfileState` also owns the partnership-derived values: `anniversaryDate` and the shared couple emoji (`coupleEmojis`, default `❤️`). `updateCoupleEmojis()` writes `partnerships.couple_emojis` and refreshes the local cache; `refreshFromRealtime()` is the realtime/full-refresh path, named like every other state's hook, and applies both values (a pending cancellation or failed read keeps them, only a gone pair resets the emoji to `❤️` and clears the anniversary). `SplashScreen` reads the partnership-scoped cache directly in parallel with auth, so the splash emoji never waits for the network.
 
 ---
 
@@ -254,7 +254,7 @@ gotrue's internal `_pendingRefreshes` map makes both sources share a single netw
 
 - `MainShell` lazily builds tab widgets via `_builtPages`; `TabIndexNotifier`/`TabScreenMixin` trigger per-tab data loads on activation.
 - States themselves are eager (created in `MultiProvider`), so the "laziness" is UI-only.
-- Realtime events refresh feature states regardless of which tab is active (`RealtimeSyncService._refreshAll()` fans out to all seven feature states, then `ProfileState.refreshCoupleEmojis()` for the shared couple emoji).
+- Realtime events refresh feature states regardless of which tab is active (`RealtimeSyncService._refreshAll()` fans out to all seven feature states, including `ProfileState.refreshFromRealtime()` for the anniversary date and shared couple emoji).
 - `IndexedStack` keeps all visited tabs alive (state preserved when switching); only the active tab is visible, so tab state is never disposed during a session.
 
 ---
@@ -291,7 +291,7 @@ The realtime stack was split by responsibility (files under `lib/core/realtime/`
   - `game_answers` events and `game_questions` **updates** are buffered FIFO in `GameEventBuffer` (`core/realtime/game_event_buffer.dart`) and flushed as a whole — a burst (answer INSERT + `both_answered` UPDATE within 150 ms) is applied completely, never reduced to its last event.
   - Mood events are coalesced in `MoodChangeBatch` (`core/realtime/mood_change_batch.dart`): the flush refreshes the **union of distinct `changedUserId`s** in the burst, so own + partner mood events landing within 120 ms are both refreshed — not just the last.
   - Miss-you **insert** optimistically increments `HomepageState.addMissYou()`; **delete** triggers a full refresh.
-  - Partnership events trigger BOTH `PartnerState.refreshFromRealtime()` and `AuthState.refreshPartnershipFromRealtime()`, `ProfileState.refreshCoupleEmojis()`, plus `BaseRepository.clearPartnershipCache()`.
+  - Partnership events trigger BOTH `PartnerState.refreshFromRealtime()` and `AuthState.refreshPartnershipFromRealtime()`, `ProfileState.refreshFromRealtime()` (anniversary + shared emoji), plus `BaseRepository.clearPartnershipCache()`.
 - **Reconnection**: exponential backoff 1s -> 60s (`1 << clamp(0..7)`, base 3s for close code 1002, jitter up to +/-25%), max 20 attempts (in `RealtimeSyncConnection._reconnectAttempt`), de-duplicated by the `_subscribing` guard and a generation counter (`realtime_connection.dart`) such that stale channel callbacks are ignored.
 - **Polling fallback** (`realtime_connection.dart`): after 3 consecutive failures, `activatePollingFallback()` starts `Timer.periodic(15s)` -> `_refreshAll()` (7 table queries), deactivated on a successful subscribe or on `configure`.
 - **Lifecycle** (`realtime_connection.dart` `didChangeAppLifecycleState`): resumed -> 300ms debounce then `scheduleReconnect(refreshAfterSubscribe: true)`; paused/hidden/detached -> `unsubscribe()`; inactive -> no-op. `_foreground` and `_signedOut` guard all subscribe/reconnect/polling paths.

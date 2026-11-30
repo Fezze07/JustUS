@@ -215,7 +215,7 @@ void main() {
     when(() => profileState.loadProfile(force: any(named: 'force')))
         .thenAnswer((_) async {});
     when(profileState.clearPartnerProfile).thenReturn(null);
-    when(profileState.refreshCoupleEmojis).thenAnswer((_) async {});
+    when(profileState.refreshFromRealtime).thenAnswer((_) async {});
 
     service = RealtimeSyncService(
       authState: authState,
@@ -351,7 +351,7 @@ void main() {
       verify(partnerState.refreshFromRealtime).called(1);
     });
 
-    test('a partnership event refreshes the shared couple emoji', () async {
+    test('a partnership event refreshes the shared profile values', () async {
       await connect();
       clearInteractions(profileState);
 
@@ -363,7 +363,7 @@ void main() {
       });
       await Future<void>.delayed(_afterDebounce);
 
-      verify(profileState.refreshCoupleEmojis).called(1);
+      verify(profileState.refreshFromRealtime).called(1);
     });
   });
 
