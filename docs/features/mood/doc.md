@@ -32,7 +32,7 @@ The mood subsystem allows users to select or input Unicode emojis to express the
 
 1. **Flutter Frontend**:
    - [mood_screen.dart](file:///f:/JustUS/Flutter/lib/features/mood/screens/mood_screen.dart): Renders recent emojis horizontal bar, update status button, timeline list with date/time formatting, and load more pagination.
-   - [emoji_picker_sheet.dart](file:///f:/JustUS/Flutter/lib/features/mood/widgets/emoji_picker_sheet.dart): Modal bottom sheet rendering a single-emoji custom text field and a grid of predefined defaults plus unique emojis from the couple's 10 most recent mood rows.
+   - [emoji_picker_sheet.dart](file:///f:/JustUS/Flutter/lib/features/mood/widgets/emoji_picker_sheet.dart): Reusable modal bottom sheet (configurable title, optional highlighted initial emoji, recent emojis, selection callback) rendering a single-emoji custom text field and a grid of predefined defaults plus the recent emojis passed by the caller.
    - [mood_state.dart](file:///f:/JustUS/Flutter/lib/features/mood/mood_state.dart): State manager maintaining `_userMood`, `_partnerMood`, `_recentEmojis`, and `_timeline`. Implements optimistic UI updates and rollback on failure.
    - [mood_repository.dart](file:///f:/JustUS/Flutter/lib/features/mood/mood_repository.dart): Interacts with Supabase database (`mood_set` RPC, queries on `moods` joined with `emojis`) and triggers FCM notifications (`notifyPartnerOnce`).
    - [mood_models.dart](file:///f:/JustUS/Flutter/lib/features/mood/mood_models.dart): Data models `MoodEntry` and `MoodResponse`.
@@ -113,12 +113,12 @@ User Action (Select Emoji in Sheet or Custom Input)
 ### Detailed Component Steps
 
 1. **Emoji Selection & Validation**
-   - File: [emoji_picker_sheet.dart:113-158](file:///f:/JustUS/Flutter/lib/features/mood/widgets/emoji_picker_sheet.dart#L113-L158)
-   - **Predefined Emoji Tap**: Calls `_selectPredefinedEmoji(emoji)`.
+   - Files: [emoji_picker_sheet.dart:96-118](file:///f:/JustUS/Flutter/lib/features/mood/widgets/emoji_picker_sheet.dart#L96-L118), [mood_screen.dart:36-67](file:///f:/JustUS/Flutter/lib/features/mood/screens/mood_screen.dart#L36-L67)
+   - **Predefined Emoji Tap**: Calls `_select(emoji)` and hands the emoji to the `onEmojiSelected` callback; the sheet closes only when the callback returns `true`.
    - **Custom TextField Input**: User enters text in `TextField` and taps Add. `_addEmoji()` validates:
      - `input.isNotEmpty` (if empty -> `context.loc.mood_enterEmoji`).
      - `input.characters.length == 1` (using `characters` getter to correctly validate Unicode grapheme clusters; if > 1 -> `context.loc.mood_enterSingleEmoji`).
-   - **Duplicate Validation**: Compares selected emoji against `context.read<MoodState>().userMood`. If equal, triggers `ErrorCodes.localMoodDuplicate` ("Hai già impostato questa emoji come mood attuale") and aborts.
+   - **Duplicate Validation**: The picker is state-agnostic; `MoodScreen._selectMood()` compares the selected emoji against `MoodState.userMood`. If equal, it triggers `ErrorCodes.localMoodDuplicate` ("Hai già impostato questa emoji come mood attuale"), keeps the sheet open, and aborts.
 
 2. **Optimistic Local State Update**
    - File: [mood_state.dart:288-335](file:///f:/JustUS/Flutter/lib/features/mood/mood_state.dart#L288-L335)
@@ -160,8 +160,8 @@ User Action (Select Emoji in Sheet or Custom Input)
 ## Functional Features & Requirements Analysis
 
 ### 1. Default & User Emojis
-- **Default Emojis**: A static array of 49 curated Unicode emojis (`_defaultEmojis`) is defined in [emoji_picker_sheet.dart:20-69](file:///f:/JustUS/Flutter/lib/features/mood/widgets/emoji_picker_sheet.dart#L20-L69).
-- **User Emojis**: `_loadUserEmojis()` calls `MoodRepository.fetchRecentCoupleEmojis()`, which returns unique emojis from the couple's 10 most recent mood rows in recency order, and prepends them to the picker grid before the default emojis ([emoji_picker_sheet.dart:77-103](file:///f:/JustUS/Flutter/lib/features/mood/widgets/emoji_picker_sheet.dart#L77-L103)).
+- **Default Emojis**: A static array of 49 curated Unicode emojis (`_defaultEmojis`) is defined in [emoji_picker_sheet.dart:28-77](file:///f:/JustUS/Flutter/lib/features/mood/widgets/emoji_picker_sheet.dart#L28-L77).
+- **User Emojis**: The picker is reusable and receives the recent emojis through its `recentEmojis` parameter; `MoodScreen` passes `MoodState.recentEmojis`, which `MoodRepository.fetchRecentCoupleEmojis()` fills with the unique emojis from the couple's 10 most recent mood rows in recency order. They are prepended to the grid before the default emojis ([emoji_picker_sheet.dart:79-94](file:///f:/JustUS/Flutter/lib/features/mood/widgets/emoji_picker_sheet.dart#L79-L94)).
 
 ### 2. Custom Text & Single-Emoji Validation
 - Users can input any valid Unicode emoji in the text field in `EmojiPickerSheet`.

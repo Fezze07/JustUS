@@ -1,10 +1,21 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:justus/all_imports.dart';
 
 class EmojiPickerSheet extends StatefulWidget {
-  const EmojiPickerSheet({super.key});
+  const EmojiPickerSheet({
+    super.key,
+    required this.title,
+    required this.onEmojiSelected,
+    this.initialEmoji,
+    this.recentEmojis = const [],
+  });
+
+  final String title;
+  final String? initialEmoji;
+  final List<String> recentEmojis;
+
+  /// Returns true when the selection was accepted; the sheet closes only then.
+  final bool Function(String emoji) onEmojiSelected;
 
   @override
   State<EmojiPickerSheet> createState() => _EmojiPickerSheetState();
@@ -13,8 +24,6 @@ class EmojiPickerSheet extends StatefulWidget {
 class _EmojiPickerSheetState extends State<EmojiPickerSheet> {
   final TextEditingController _emojiController = TextEditingController();
   String? _errorText;
-  List<String> _userEmojis = [];
-  bool _isLoadingEmojis = true;
 
   final List<String> _defaultEmojis = [
     '😀',
@@ -67,33 +76,9 @@ class _EmojiPickerSheetState extends State<EmojiPickerSheet> {
     '🤕',
   ];
 
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_loadUserEmojis());
-  }
-
-  Future<void> _loadUserEmojis() async {
-    final repo = context.read<MoodState>().repository;
-    final result = await repo.fetchRecentCoupleEmojis();
-    if (mounted) {
-      final emojis = result.valueOrNull;
-      if (emojis != null) {
-        setState(() {
-          _userEmojis = emojis;
-          _isLoadingEmojis = false;
-        });
-      } else {
-        setState(() {
-          _isLoadingEmojis = false;
-        });
-      }
-    }
-  }
-
   List<String> get _displayEmojis {
     final display = <String>[];
-    for (final emoji in _userEmojis) {
+    for (final emoji in widget.recentEmojis) {
       if (!display.contains(emoji)) {
         display.add(emoji);
       }
@@ -122,37 +107,13 @@ class _EmojiPickerSheetState extends State<EmojiPickerSheet> {
       return;
     }
 
-    final currentMood = context.read<MoodState>().userMood;
-    if (input == currentMood) {
-      ErrorHandler.handle(
-        AppError(
-            code: ErrorCodes.localMoodDuplicate,
-            message: context.loc.error_localMoodDuplicate),
-        context: context,
-      );
-
-      return;
-    }
-
-    unawaited(context.read<MoodState>().updateMood(input));
-    Navigator.pop(context);
+    _select(input);
   }
 
-  void _selectPredefinedEmoji(String emoji) {
-    final currentMood = context.read<MoodState>().userMood;
-    if (emoji == currentMood) {
-      ErrorHandler.handle(
-        AppError(
-            code: ErrorCodes.localMoodDuplicate,
-            message: context.loc.error_localMoodDuplicate),
-        context: context,
-      );
-
-      return;
+  void _select(String emoji) {
+    if (widget.onEmojiSelected(emoji)) {
+      Navigator.pop(context);
     }
-
-    unawaited(context.read<MoodState>().updateMood(emoji));
-    Navigator.pop(context);
   }
 
   @override
@@ -166,7 +127,7 @@ class _EmojiPickerSheetState extends State<EmojiPickerSheet> {
     final emojisToDisplay = _displayEmojis;
 
     return VPSheet(
-      title: context.loc.mood_sheetTitle,
+      title: widget.title,
       maxHeightFactor: 0.85,
       children: [
         Row(
@@ -219,33 +180,32 @@ class _EmojiPickerSheetState extends State<EmojiPickerSheet> {
         Divider(color: context.palette.overlay),
         const SizedBox(height: 16),
         Expanded(
-          child: _isLoadingEmojis
-              ? Center(
-                  child:
-                      CircularProgressIndicator(color: context.palette.primary))
-              : GridView.builder(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 6,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
+          child: GridView.builder(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 6,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+            ),
+            itemCount: emojisToDisplay.length,
+            itemBuilder: (context, index) {
+              final emoji = emojisToDisplay[index];
+
+              return GestureDetector(
+                onTap: () => _select(emoji),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: context.palette.border,
+                    shape: BoxShape.circle,
+                    border: emoji == widget.initialEmoji
+                        ? Border.all(color: context.palette.primary, width: 2)
+                        : null,
                   ),
-                  itemCount: emojisToDisplay.length,
-                  itemBuilder: (context, index) {
-                    return GestureDetector(
-                      onTap: () =>
-                          _selectPredefinedEmoji(emojisToDisplay[index]),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: context.palette.border,
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(emojisToDisplay[index],
-                            style: const TextStyle(fontSize: 24)),
-                      ),
-                    );
-                  },
+                  alignment: Alignment.center,
+                  child: Text(emoji, style: const TextStyle(fontSize: 24)),
                 ),
+              );
+            },
+          ),
         ),
       ],
     );

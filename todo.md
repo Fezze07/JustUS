@@ -70,7 +70,7 @@
 - **Acceptance**: An emoji changed on one device appears on the other through Realtime. A reversible cancellation preserves the cached value, while a confirmed partnership deletion clears it.
 
 ### 26.6 Make the existing emoji picker reusable (🟡 MEDIUM)
-- [ ] **Status: ⬜ TODO**
+- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `EmojiPickerSheet` is now state-agnostic: it takes `title`, `initialEmoji` (highlighted in the grid), `recentEmojis` and a `bool Function(String)` selection callback, and pops only when the callback returns `true`. Every `MoodState` read/write moved to `MoodScreen._selectMood()`, which keeps the duplicate guard and calls `updateMood()`. The picker no longer fetches recents itself; `MoodScreen` passes `MoodState.recentEmojis`, already loaded by `initMoodScreen()` · **Verification**: `flutter analyze` clean; `flutter test test/emoji_picker_sheet_test.dart test/mood_screen_test.dart` 5 passed; full `flutter test` 471 passed / 16 failed, all 16 pre-existing and tracked as 26.13 · **Residual**: the full suite stays red until 26.13; the file stays under `features/mood/widgets/` (26.7/26.8 import it from there)
 - **Sources**: Current-code review.
 - **Files**: `Flutter/lib/features/mood/widgets/emoji_picker_sheet.dart`, `Flutter/lib/features/mood/screens/mood_screen.dart`.
 - **Defect**: `EmojiPickerSheet` is coupled directly to `MoodState`, so it cannot be reused by other features.
@@ -124,6 +124,14 @@
 - **Defect**: The new shared emoji flow has no regression coverage across its persistence and UI lifecycle.
 - **Fix**: Add focused tests covering model parsing, repository updates, local cache scoping, ProfileState updates, Realtime synchronization, picker selection, and splash fallback.
 - **Acceptance**: Tests verify that both partners receive the same emoji, cached values survive app restarts, reversible cancellation does not clear the value, confirmed partnership deletion and logout clear it, and a new partnership falls back to `❤️`.
+
+### 26.13 Repair the Flutter suite left red by the couple-emoji/profile changes (🟠 HIGH)
+- [ ] **Status**: 🔴 OPEN — Confirmed on `dev` (2026-11-30): `flutter test` reports **471 passed / 16 failed**. 14 failures are in `realtime_sync_service_test.dart` with `type 'Null' is not a subtype of type 'Future<void>'` from `_MockProfileState.refreshCoupleEmojis`: commit `28aac40` removed the `when(profileState.refreshCoupleEmojis).thenAnswer((_) async {})` stub that `dbd9361` had added to the shared `setUp`, while `RealtimeSyncService._refreshAll()` and the partnership handler still call it. The other 2 are `logout_state_reset_test.dart` ("profile.clear() resets all in-memory profile data", expected `partnerProfile?.username == 'Alex'`, got `null`) and `profile_state_test.dart` ("wipeAppData clears checkpoints and caches, then re-syncs the profile", expected the partner display name `Sam`, got `null`).
+- **Sources**: `flutter test` on `dev` (2026-11-30).
+- **Files**: `Flutter/test/realtime_sync_service_test.dart`, `Flutter/test/logout_state_reset_test.dart`, `Flutter/test/profile_state_test.dart`, `Flutter/lib/features/settings/profile_state.dart`.
+- **Defect**: The 26.4/26.5 profile-state work left the suite red, so the "481 passed" verification in those status lines is not reproducible.
+- **Fix**: Restore the missing `refreshCoupleEmojis` mock stub in the shared `setUp`, then make the two profile tests match the current `loadProfile`/`clear`/`wipeAppData` behaviour — or fix `ProfileState` if it really stopped loading the partner profile.
+- **Acceptance**: `flutter test` is green with no skips, and the 26.4/26.5 behaviour still holds.
 
 ## Phase 27 — Adjust drive bugs and non-correct behavior
 

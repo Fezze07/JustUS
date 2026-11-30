@@ -144,10 +144,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Scegli il tuo Mood'), findsOneWidget);
-    expect(repo.fetchRecentCoupleEmojisCalls, 2,
-        reason: 'the picker must load its bounded recent-emoji list');
+    expect(repo.fetchRecentCoupleEmojisCalls, 1,
+        reason: 'the screen loads the list and passes it to the picker');
     expect(find.text('🎉'), findsWidgets,
-        reason: 'a repository recent emoji must be available in the picker');
+        reason: 'the screen recent emojis must be available in the picker');
 
     await tester.tap(find.text('😀').first);
     await tester.pumpAndSettle();

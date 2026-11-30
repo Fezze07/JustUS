@@ -34,12 +34,36 @@ class _MoodScreenState extends State<MoodScreen>
   }
 
   void _showEmojiPicker() {
+    final moodState = context.read<MoodState>();
     unawaited(showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => const EmojiPickerSheet(),
+      builder: (context) => EmojiPickerSheet(
+        title: context.loc.mood_sheetTitle,
+        initialEmoji: moodState.userMood,
+        recentEmojis: moodState.recentEmojis,
+        onEmojiSelected: _selectMood,
+      ),
     ));
+  }
+
+  bool _selectMood(String emoji) {
+    final moodState = context.read<MoodState>();
+    if (emoji == moodState.userMood) {
+      ErrorHandler.handle(
+        AppError(
+            code: ErrorCodes.localMoodDuplicate,
+            message: context.loc.error_localMoodDuplicate),
+        context: context,
+      );
+
+      return false;
+    }
+
+    unawaited(moodState.updateMood(emoji));
+
+    return true;
   }
 
   @override
