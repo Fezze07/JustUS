@@ -54,7 +54,7 @@
 - **Acceptance**: The emoji can be retrieved without a network request, an old partnership's emoji cannot appear in a new pairing, and logout clears the cache.
 
 ### 26.4 Add couple emoji state management to ProfileState (🟡 MEDIUM)
-- [ ] **Status: ⬜ TODO**
+- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `ProfileState` now owns `coupleEmojis` (default `'❤️'`): `_loadProfile` seeds it from the partnership-scoped cache and then from `v_active_partnership` whenever the row carries a `partnershipId`, so an empty view (reversible cancellation) keeps the cached value; the new `updateCoupleEmojis()` calls `PartnershipRepository.updateCoupleEmojis` and mutates the in-memory value plus the local cache only inside `handleResult`'s `onSuccess`, so a failed update leaves the previous emoji untouched; `_coupleEmojis` is persisted keyed by the partnership id stored in secure storage, and `clear()` resets it to `'❤️'` (logout and wipe already call it) · **Verification**: `flutter analyze` clean; `flutter test` 481 passed · **Residual**: nothing consumes the value yet — UI is 26.8 / 26.9, splash 26.10, Realtime 26.5, tests 26.12
 - **Sources**: Current-code review.
 - **Files**: `Flutter/lib/features/settings/profile_state.dart`.
 - **Defect**: `ProfileState` manages the anniversary date but does not expose or update the shared couple emoji.

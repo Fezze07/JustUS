@@ -21,6 +21,7 @@ class ProfileState extends BaseState {
   bool _isUploading = false;
   DateTime? _lastFetch;
   DateTime? _anniversaryDate;
+  String _coupleEmojis = '❤️';
   int? _profilePicVersion;
 
   // Throttling duration to avoid spamming the server
@@ -30,6 +31,7 @@ class ProfileState extends BaseState {
   User? get partnerProfile => _partnerProfile;
   bool get isUploading => _isUploading;
   DateTime? get anniversaryDate => _anniversaryDate;
+  String get coupleEmojis => _coupleEmojis;
   int? get profilePicVersion => _profilePicVersion;
 
   /// Own profile picture URL carrying the stored `profile_pic_version` as a
@@ -72,9 +74,16 @@ class ProfileState extends BaseState {
       final cachedUser = await StorageService.getUserProfile();
       final cachedPartner = await StorageService.getPartnerProfile();
       final cachedVersion = await StorageService.getProfilePicVersion();
+      final cachedPartnershipId = await StorageService.getPartnershipId();
+      final cachedCoupleEmojis = cachedPartnershipId == null
+          ? null
+          : await StorageService.getCoupleEmojis(cachedPartnershipId);
       if (generation != _generation || !await hasActiveSession()) return;
 
       _profilePicVersion = cachedVersion;
+      if (cachedCoupleEmojis != null) {
+        _coupleEmojis = cachedCoupleEmojis;
+      }
 
       if (cachedUser != null) {
         _userProfile = cachedUser;
@@ -107,7 +116,14 @@ class ProfileState extends BaseState {
 
         final partnershipResult =
             results[2] as ResultWrapper<PartnershipResponse>;
-        _anniversaryDate = partnershipResult.valueOrNull?.anniversaryDate;
+        final partnership = partnershipResult.valueOrNull;
+        _anniversaryDate = partnership?.anniversaryDate;
+        final partnershipId = partnership?.partnershipId;
+        if (partnershipId != null) {
+          _coupleEmojis = partnership!.coupleEmojis;
+          await StorageService.saveCoupleEmojis(
+              partnershipId, partnership.coupleEmojis);
+        }
       }
     });
   }
@@ -163,6 +179,21 @@ class ProfileState extends BaseState {
     });
   }
 
+  Future<void> updateCoupleEmojis(String emojis) async {
+    await runSafe(() async {
+      final result = await _partnershipRepo.updateCoupleEmojis(emojis);
+
+      await handleResult(result, onSuccess: (_) async {
+        _coupleEmojis = emojis;
+        final partnershipId = await StorageService.getPartnershipId();
+        if (partnershipId != null) {
+          await StorageService.saveCoupleEmojis(partnershipId, emojis);
+        }
+        setMessage(LanguageHelper.appLoc.profile_saved);
+      });
+    });
+  }
+
   Future<bool> wipeAppData() async {
     return runSafe(() async {
       final result = await _userRepo.debugWipeData();
@@ -189,6 +220,7 @@ class ProfileState extends BaseState {
     _isUploading = false;
     _lastFetch = null;
     _anniversaryDate = null;
+    _coupleEmojis = '❤️';
     _profilePicVersion = null;
     notifyListeners();
   }
