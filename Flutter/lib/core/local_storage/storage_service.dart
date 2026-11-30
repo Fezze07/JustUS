@@ -31,6 +31,7 @@ class StorageService {
   static const String _keyPartnerId = 'partner_id';
   static const String _keyPartnershipId = 'partnership_id';
   static const String _keyPartnerDisplayName = 'partner_display_name';
+  static const String _keyCoupleEmojis = 'couple_emojis';
   static const String _keyMissYouTotal = 'miss_you';
   static const String _keyBucketList = 'bucket_list';
   static const String _keyGameQuestion = 'game_question';
@@ -243,6 +244,39 @@ class StorageService {
     final id = val != null ? int.tryParse(val) : null;
 
     return id != null && id != -1 ? id : null;
+  }
+
+  // -------------------- Couple Emoji --------------------
+
+  static Future<void> saveCoupleEmojis(
+      int partnershipId, String emojis) async {
+    final p = await prefs;
+    await p.setString(
+      _keyCoupleEmojis,
+      jsonEncode({'partnership_id': partnershipId, 'emojis': emojis}),
+    );
+  }
+
+  /// Returns the cached emoji only when it was stored for [partnershipId].
+  static Future<String?> getCoupleEmojis(int partnershipId) async {
+    final raw = (await prefs).getString(_keyCoupleEmojis);
+    if (raw == null) {
+      return null;
+    }
+    try {
+      final stored = jsonDecode(raw) as Map<String, dynamic>;
+      if (stored['partnership_id'] != partnershipId) {
+        return null;
+      }
+
+      return stored['emojis'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> clearCoupleEmojis() async {
+    await (await prefs).remove(_keyCoupleEmojis);
   }
 
   // -------------------- Miss You --------------------

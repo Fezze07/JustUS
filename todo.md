@@ -46,7 +46,7 @@
 - **Acceptance**: The model correctly reads the value returned by Supabase, and the repository can update it without changing unrelated partnership fields.
 
 ### 26.3 Add partnership-scoped local storage for the couple emoji (🟡 MEDIUM)
-- [ ] **Status: ⬜ TODO**
+- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `StorageService` stores one `couple_emojis` preference holding `{partnership_id, emojis}`; `saveCoupleEmojis(partnershipId, emojis)` writes it, `getCoupleEmojis(partnershipId)` returns `null` unless the stored id matches the requested one, and `clearCoupleEmojis()` removes it. Logout already drops it because `clearAll()` wipes SharedPreferences. Deliberately **not** added to `_partnershipScopedCacheKeys`: `clearPartner()` runs whenever `v_active_partnership` has no accepted row, which includes a reversible cancellation, and 26.5 requires the cached emoji to survive that · **Verification**: `flutter analyze` clean; `flutter test` 481 passed · **Residual**: no caller yet (26.4 / 26.10), and clearing when a partnership definitively ends is wired in 26.5; the key format is not covered by a test until 26.12
 - **Sources**: Current storage architecture.
 - **Files**: `Flutter/lib/core/local_storage/storage_service.dart`.
 - **Defect**: The shared emoji is not available locally before remote data is loaded.
