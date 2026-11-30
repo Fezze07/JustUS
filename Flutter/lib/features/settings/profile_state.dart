@@ -194,6 +194,39 @@ class ProfileState extends BaseState {
     });
   }
 
+  /// Applies the shared emoji after a Realtime partnership event or a full
+  /// refresh, touching no other profile data. A failed read keeps the current
+  /// value, and the cached emoji is cleared only once the partnership is
+  /// really gone — a pending cancellation keeps it.
+  Future<void> refreshCoupleEmojis() async {
+    final partnership = (await _partnershipRepo.getPartnership()).valueOrNull;
+    if (partnership == null) {
+      return;
+    }
+
+    final partnershipId = partnership.partnershipId;
+    if (partnershipId != null) {
+      _coupleEmojis = partnership.coupleEmojis;
+      await StorageService.saveCoupleEmojis(
+          partnershipId, partnership.coupleEmojis);
+      notifyListeners();
+      return;
+    }
+
+    final cancellation = await _partnershipRepo.getCancellation();
+    if (cancellation is! Success<PartnershipCancellation?> ||
+        cancellation.value != null) {
+      return;
+    }
+    await clearCoupleEmojis();
+  }
+
+  Future<void> clearCoupleEmojis() async {
+    _coupleEmojis = '❤️';
+    await StorageService.clearCoupleEmojis();
+    notifyListeners();
+  }
+
   Future<bool> wipeAppData() async {
     return runSafe(() async {
       final result = await _userRepo.debugWipeData();

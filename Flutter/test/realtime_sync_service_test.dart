@@ -213,6 +213,7 @@ void main() {
     final profileState = _MockProfileState();
     when(() => profileState.loadProfile(force: any(named: 'force')))
         .thenAnswer((_) async {});
+    when(profileState.refreshCoupleEmojis).thenAnswer((_) async {});
 
     service = RealtimeSyncService(
       authState: authState,

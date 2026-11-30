@@ -62,7 +62,7 @@
 - **Acceptance**: Both the cached and remotely loaded values are reflected in the state, successful changes notify listeners, and failed updates do not overwrite the current value.
 
 ### 26.5 Synchronize couple emoji changes through Realtime (🟡 MEDIUM)
-- [ ] **Status: ⬜ TODO**
+- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — the partnership `RefetchRealtimeHandler` closure and the paired branch of `_refreshAll()` now end with `ProfileState.refreshCoupleEmojis()`, which re-reads `v_active_partnership` and applies + persists `couple_emojis` without reloading user/partner profiles. When the view has no row it reads `partnership_get_cancellation`: a live cancellation, or a failed read, keeps the cached emoji; it is cleared only when the row is gone and no cancellation exists. `_refreshAll()` clears the partnership cache first so resume/polling refresh observes the current value instead of the static cache · **Verification**: `flutter analyze` clean; `flutter test` 481 passed (mock stub added in `realtime_sync_service_test.dart`) · **Residual**: a partnership deleted while the device is fully offline keeps the stored blob until the next successful sync or logout — it can never be displayed because reads validate the partnership id; direct regression coverage is 26.12
 - **Sources**: Current Realtime implementation.
 - **Files**: `Flutter/lib/core/realtime/realtime_sync_service.dart`, `Flutter/lib/core/realtime/refetch_realtime_handler.dart`, `Flutter/lib/features/settings/profile_state.dart`, `Flutter/lib/core/local_storage/storage_service.dart`.
 - **Defect**: Partnership events refresh `PartnerState` and `AuthState`, but do not refresh the shared emoji in `ProfileState`.
