@@ -30,7 +30,7 @@
 ## Phase 26 — Change Splash Screen Behavior
 
 ### 26.1 Add the shared couple emoji to Supabase schema (🟡 MEDIUM)
-- [ ] **Status: ⬜ TODO**
+- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — added `couple_emojis text NOT NULL DEFAULT '❤️'` to `public.partnerships` and exposed it in `v_active_partnership` (column placed after `anniversary_date`; view recreated because Postgres only allows adding columns at the end of `CREATE OR REPLACE VIEW`) · **Verification**: applied to the linked project with `npx supabase@3.4.0 db query --remote --yes --file`; read-only check returned `col_default = '❤️'::text`, `is_nullable = NO`, `null_rows = 0` of `total_rows = 1`, `view_columns` includes `couple_emojis`, `view_options = security_invoker=true`, `authenticated` still has `SELECT` · **Residual**: the Flutter model/repository still ignore the column (26.2); the change is additive, so clients selecting `*` keep working · **Not changed**: no column length limit — emoji strings are free-form `text` as specified
 - **Sources**: Agreed feature requirements.
 - **Files**: `supabase/schemas/public/tables/partnerships.sql`, `supabase/schemas/public/views/v_active_partnership.sql`.
 - **Defect**: `public.partnerships` does not store a shared couple emoji, and `v_active_partnership` does not expose one.

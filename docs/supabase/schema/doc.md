@@ -67,6 +67,7 @@ This document presents the reverse-engineering analysis of the **Supabase Postgr
   - `user_id_2`: `integer`
   - `status`: `character varying(50)` DEFAULT `'accepted'`
   - `anniversary_date`: `date`
+  - `couple_emojis`: `text` NOT NULL DEFAULT `'❤️'` — shared couple emoji shown between the avatars
   - `created_at`: `timestamp with time zone` DEFAULT `now()`
   - `updated_at`: `timestamp with time zone` DEFAULT `now()`
   - `cancel_requested_by`: `integer` (FK -> `users.id` ON DELETE CASCADE) — member who requested cancellation
@@ -165,7 +166,7 @@ All five log tables carry a btree index on `created_at`, and `request_nonces` ca
 ### 1. `v_active_partnership`
 - **SQL Source:** `supabase/schemas/public/views/v_active_partnership.sql`
 - **Security:** `WITH (security_invoker = true)`.
-- **Query:** Joins `partnerships` and `user_profiles` to expose active partner details for `user_current_id()`. The partner's `users` row is not read; `partner_id` is derived from `user_id_1`/`user_id_2`.
+- **Query:** Joins `partnerships` and `user_profiles` to expose active partner details for `user_current_id()`, including the shared `couple_emojis` value. The partner's `users` row is not read; `partner_id` is derived from `user_id_1`/`user_id_2`.
 
 ### 2. `v_drive_dashboard`
 - **SQL Source:** `supabase/schemas/public/views/v_drive_dashboard.sql`

@@ -5,6 +5,7 @@ CREATE TABLE "public"."partnerships" (
   "status"              character varying(50)    DEFAULT 'accepted'::character varying,
   "created_at"          timestamp with time zone DEFAULT now(),
   "anniversary_date"    date,
+  "couple_emojis"       text                     NOT NULL DEFAULT '❤️',
   "updated_at"          timestamp with time zone DEFAULT now(),
   "cancel_requested_by" integer,
   "cancel_expires_at"   timestamp with time zone,

@@ -10,11 +10,11 @@ This document provides a technical specification and analysis of all **Supabase-
 
 ### `v_active_partnership`
 * **SQL Source:** `supabase/schemas/public/views/v_active_partnership.sql`
-* **Purpose:** Provides a single, unified view of the current user's active relationship, including status, anniversary date, and the partner's profile details (display name, profile picture). The partner's `users` row is intentionally not read.
+* **Purpose:** Provides a single, unified view of the current user's active relationship, including status, anniversary date, the shared couple emoji, and the partner's profile details (display name, profile picture). The partner's `users` row is intentionally not read.
 * **Security Context:** `WITH (security_invoker = true)`
   - Inherits RLS policies of underlying tables (`partnerships`, `user_profiles`) based on the authenticated caller's JWT token.
 * **Inputs:** None (Implicitly uses `public.user_current_id()` derived from `auth.uid()`).
-* **Outputs:** `partnership_id`, `status`, `anniversary_date`, `partner_id`, `partner_display_name`, `partner_profile_pic_url`, `user_id_a`, `user_id_b`.
+* **Outputs:** `partnership_id`, `status`, `anniversary_date`, `couple_emojis`, `partner_id`, `partner_display_name`, `partner_profile_pic_url`, `user_id_a`, `user_id_b`.
 * **Tables Touched:** `public.partnerships` (READ), `public.user_profiles` (READ).
 * **Execution Condition:** `(user_id_1 = user_current_id() OR user_id_2 = user_current_id()) AND status = 'accepted'`.
 * **Caller:** Flutter Frontend ([partnership_repository.dart](file:///f:/JustUS/Flutter/lib/features/partnership/partnership_repository.dart)).

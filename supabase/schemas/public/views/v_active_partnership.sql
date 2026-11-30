@@ -2,6 +2,7 @@ CREATE VIEW "public"."v_active_partnership" WITH (security_invoker=true) AS
  SELECT p.id AS partnership_id,
     p.status,
     p.anniversary_date,
+    p.couple_emojis,
     (
       CASE
         WHEN p.user_id_1 = public.user_current_id() THEN p.user_id_2
