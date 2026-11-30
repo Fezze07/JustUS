@@ -102,7 +102,8 @@
 - **Acceptance**: Both screens display the same shared emoji and update automatically when `ProfileState` changes.
 
 ### 26.10 Display the cached couple emoji on the splash screen (🟡 MEDIUM)
-- [ ] **Status: ⬜ TODO**
+- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `SplashScreen` now holds `_coupleEmojis` (default `❤️`) and renders it in the 80 px hero instead of the hardcoded `💖`; `initState` fires `_loadCoupleEmojis()` alongside `_checkAuth()`. It reads the active `partnershipId` from secure storage, then `StorageService.getCoupleEmojis(partnershipId)` from the partnership-scoped prefs cache, and repaints only when a matching value exists. No Supabase call, no `await` on the auth/routing path · **Verification**: `flutter analyze` clean; new `flutter test test/splash_screen_test.dart` 2 passed (cached 💜 shown; `❤️` fallback with no cache); full `flutter test` 493 passed · **Residual**: the splash shows the last cached value, so a partner's change is only visible after `ProfileState` refreshes the cache (splash never waits for the network, as required)
+- **Sources**: Agreed feature requirements.
 - **Sources**: Agreed feature requirements.
 - **Files**: `Flutter/lib/features/auth/screens/splash_screen.dart`, `Flutter/lib/core/local_storage/storage_service.dart`.
 - **Defect**: The splash screen always displays a hardcoded heart.

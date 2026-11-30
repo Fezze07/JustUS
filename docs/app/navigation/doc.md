@@ -50,7 +50,12 @@ There is no `onGenerateInitialRoutes`; a cold-start deep link would be resolved 
 `splash_screen.dart:15-41`:
 
 ```
-initState -> unawaited(_checkAuth())
+initState -> unawaited(_loadCoupleEmojis()); unawaited(_checkAuth())
+_loadCoupleEmojis:
+  partnershipId = await StorageService.getPartnershipId()
+  if partnershipId == null return
+  emojis = await StorageService.getCoupleEmojis(partnershipId)
+  if emojis != null -> setState (hero emoji)
 _checkAuth:
   try { await authState.init().timeout(8s) } catch { log only }
   if !mounted return
@@ -61,6 +66,7 @@ _checkAuth:
 
 Observations:
 
+- The hero emoji comes from the partnership-scoped local cache (`StorageService.getCoupleEmojis`); the read runs alongside `_checkAuth` and never blocks or delays routing. With no cached value for the active partnership the hero falls back to `❤️`, so the splash works offline.
 - The splash **blocks navigation until `AuthState.init()` completes** (secure-storage reads + optional session-bind + optional device-token registration), capped at 8 s.
 - `_checkAuth()` wraps only `init()` in a `try/catch`: an initialization error (slow session-bind, lost connection) is **logged and then routed by the same post-auth decision as the happy path**. The catch does **not** force `LoginScreen`; the session state decides. A user whose local session is still valid keeps it (the runtime symptom of the old forced-login was a slow `/auth/session-bind` timing out at 8 s while the JWT was still good).
 - The 8 s cap does not cancel the in-flight `init()`: the abandoned future still completes, and a later `session-bind` response is still stored.

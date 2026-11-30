@@ -13,10 +13,23 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
+  String _coupleEmojis = '❤️';
+
   @override
   void initState() {
     super.initState();
+    unawaited(_loadCoupleEmojis());
     unawaited(_checkAuth());
+  }
+
+  Future<void> _loadCoupleEmojis() async {
+    final partnershipId = await StorageService.getPartnershipId();
+    if (partnershipId == null) return;
+
+    final emojis = await StorageService.getCoupleEmojis(partnershipId);
+    if (emojis != null && mounted) {
+      setState(() => _coupleEmojis = emojis);
+    }
   }
 
   Future<void> _checkAuth() async {
@@ -45,9 +58,9 @@ class _SplashScreenState extends State<SplashScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Text(
-              '💖',
-              style: TextStyle(fontSize: 80),
+            Text(
+              _coupleEmojis,
+              style: const TextStyle(fontSize: 80),
             ),
             const SizedBox(height: 24),
             Text(

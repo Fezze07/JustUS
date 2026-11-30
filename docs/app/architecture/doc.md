@@ -78,7 +78,8 @@ All ten providers are created **eagerly at startup**, regardless of which screen
 
 `lib/features/auth/screens/splash_screen.dart`:
 
-- `initState()` -> `unawaited(_checkAuth())`.
+- `initState()` -> `unawaited(_loadCoupleEmojis())` and `unawaited(_checkAuth())`.
+- `_loadCoupleEmojis()` reads the partnership-scoped local cache (`StorageService.getCoupleEmojis`) and repaints the hero emoji; it runs in parallel with auth and never gates routing. Missing cache -> `❤️`.
 - `_checkAuth()`:
   1. `await authState.init().timeout(8s)` - full session bootstrap (see Session Initialization).
   2. Destination is resolved by `AuthNavigationUtils.determinePostAuthRouteName` (logged in + partner present -> `AppRoutes.mainShell`; logged in + no partner -> `AppRoutes.partner`; not logged in -> `AppRoutes.login`), then `Navigator.pushReplacementNamed`.
