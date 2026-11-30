@@ -196,6 +196,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 ## Realtime / Synchronization
 
 - **Profile Edit Propagation**: `user_profiles` is part of the `supabase_realtime` publication; `RefetchRealtimeHandler` (150 ms debounce, update-only) reacts to self/partner `UPDATE`s by clearing the partnership cache and refreshing `ProfileState.loadProfile(force: true)` + `PartnerState.refreshFromRealtime()` + `AuthState.refreshPartnershipFromRealtime()`. Display name/profile pic changes appear on the partner device without re-entering the screen.
+- **Couple Emoji Propagation**: `partnerships` events also run `ProfileState.refreshCoupleEmojis()`, which applies `couple_emojis` to the state and the partnership-scoped cache, so the profile header, the setting tile and the homepage link node update on both devices. A pending cancellation or a failed read keeps the cached value; only a gone partnership with no cancellation resets it to `❤️`.
 - **Account Wipe Suppression**: Prior to executing account wipe, `ProfileScreen` calls `RealtimeSyncService.suppress()` to prevent incoming database change events from triggering state re-syncs mid-deletion.
 - **Post-Wipe Refresh**: On success, `RealtimeSyncService.refreshChannel()` re-establishes the WebSocket sync channel. If the wipe fails, `RealtimeSyncService.resume()` clears the suppression flag and runs a full state refresh, so realtime processing resumes without waiting for a foreground/reconnect.
 
@@ -330,6 +331,7 @@ No known bugs remain in the account-wipe flow. The R2 object cleanup and the del
 | Profile Picture Cache Busting | **IMPLEMENTED** | `profile_pic_version` appended as `?v=` to the own-avatar URL; superseded file evicted from `MediaCacheManager` on upload |
 | Display Name Viewing | **IMPLEMENTED** | Displayed on profile screen |
 | Display Name Editing UI | **IMPLEMENTED** | "IDENTITY" setting group on the profile screen: edit dialog wired to `ProfileState.updateDisplayName`; partner devices see the change in realtime (`user_profiles` subscription) |
+| Couple Emoji Selection | **IMPLEMENTED** | "CONNECTION" setting tile shows `ProfileState.coupleEmojis` and opens the shared `EmojiPickerSheet`; `updateCoupleEmojis` writes `partnerships.couple_emojis`, refreshes the partnership-scoped cache and syncs to the partner via the `partnerships` realtime event |
 | Language Selection & Persistence | **IMPLEMENTED** | `/localization` screen, `SharedPreferences`, dynamic locale |
 | App Version Display | **IMPLEMENTED** | `v{info.version}` read fresh from `package_info_plus` on every load; no cache |
 | Automatic Update Checker | **IMPLEMENTED** | Executed on `HomepageScreen` startup via `UpdateService`, silent by design; covered by `test/version_update_test.dart` |

@@ -272,7 +272,7 @@ finalDelay  = delayMs + jitter,  jitter = ±25%
 ## Polling Fallback (`RealtimeSyncConnection.activatePollingFallback`)
 
 - Activated when `_consecutiveFailures >= 3` — i.e. after three failed subscribe/reconnect cycles.
-- `Timer.periodic(15 s)` calling `_refreshAll()` (full refresh of all seven feature states) plus an immediate `_refreshAll()` on activation.
+- `Timer.periodic(15 s)` calling `_refreshAll()` (full refresh of all seven feature states plus `ProfileState.refreshCoupleEmojis()`) plus an immediate `_refreshAll()` on activation.
 - Stops when `_disposed || !_foreground || _signedOut`; deactivated on `subscribed` or on `configure()`.
 - **Result**: even with Realtime completely down, data converges within 15 s. This is the eventual-synchronization guarantee.
 

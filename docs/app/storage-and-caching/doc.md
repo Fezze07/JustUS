@@ -58,7 +58,7 @@ There are **three coordinated logout/invalidation mechanisms** — `StorageServi
 
 ### SharedPreferences — Feature Caches
 
-> When a partnership is active, every key below is stored as `base:<partnership_id>` (`StorageService._feat`); with no partnership (single user) the unqualified `base` key is used. All variants are purged on partnership transitions (F-SC8, see §Cross-partnership checkpoint contamination). `user_profile` and `profile_pic_version` stay account/device-scoped and are never namespaced.
+> When a partnership is active, every key below is stored as `base:<partnership_id>` (`StorageService._feat`); with no partnership (single user) the unqualified `base` key is used. All variants are purged on partnership transitions (F-SC8, see §Cross-partnership checkpoint contamination). `user_profile`, `profile_pic_version` and `couple_emojis` stay account/device-scoped and are never namespaced; `couple_emojis` instead embeds its partnership id in the stored JSON and rejects a mismatch on read.
 
 | Key constant | Storage key string | Data type | Producer | Consumer | Lifetime | Logout | Wipe | Invalidation | Notes |
 |---|---|---|---|---|---|---|---|---|---|
@@ -74,6 +74,7 @@ There are **three coordinated logout/invalidation mechanisms** — `StorageServi
 | `_keyUserProfile` | `user_profile` | `User` (JSON) | `ProfileState.loadProfile`, `ProfileState.updateDisplayName`, `ProfileState.uploadProfilePhoto` | `ProfileState.loadProfile` (cache-first) | Until overwrite | `p.clear()` | `clearAppCache` | **None** — only overwritten on explicit `loadProfile(force)` | Plaintext, written by `User.toCacheJson` (`auth_models.dart:59-68`): keeps display metadata and `partnershipCode`, omits `email`/`auth_id` |
 | `_keyPartnerProfile` | `partner_profile` | `User` (JSON) | `ProfileState.loadProfile` | `ProfileState.loadProfile` (cache-first) | Until overwrite | `p.clear()` | `clearAppCache` | **None** | Same cache serializer as `user_profile` |
 | `_keyProfilePicVersion` | `profile_pic_version` | `int` (millisecondsSinceEpoch) | `ProfileState.uploadProfilePhoto` | `ProfileState.versionedProfilePicUrl` (via `ApiService.versionedMediaUrl`), rendered by `ProfileScreen`, `HomepageScreen`, `GameScreen` | Until overwrite | `p.clear()` | `clearAppCache` | Appended as `?v=<version>` to the own-avatar media URL so `MediaCacheManager` keys on the latest picture; on upload the superseded entry is dropped with `evictAppMediaFile(previousUrl, version: previousVersion)` |
+| `_keyCoupleEmojis` | `couple_emojis` | `{partnership_id, emojis}` (JSON) | `ProfileState.updateCoupleEmojis`, `ProfileState.refreshCoupleEmojis` | `SplashScreen._loadCoupleEmojis`, `ProfileState.loadProfile` | Until overwrite / partnership gone | `p.clear()` | Not removed by `clearAppCache`; the post-wipe `loadProfile` re-saves the current value | Overwritten by `refreshCoupleEmojis`; `clearCoupleEmojis()` resets to `❤️` only when the partnership is gone with no pending cancellation | Read only when the stored `partnership_id` matches the active one, so a stale value from a previous pair is ignored |
 
 ### SharedPreferences — Checkpoints (CacheService)
 
