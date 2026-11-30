@@ -576,6 +576,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get drive_fromGallery => 'From Gallery';
 
   @override
+  String get drive_fromVideo => 'Video';
+
+  @override
   String get drive_fromAudio => 'Audio';
 
   @override

@@ -109,10 +109,10 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
 ### Detailed Component Steps
 
 1. **File Selection & Picker Bottom Sheet**
-   - File: [media_picker_service.dart:41-122](file:///f:/JustUS/Flutter/lib/shared/utils/ui/media_picker_service.dart#L41-L122)
+   - File: [media_picker_service.dart:48-147](file:///f:/JustUS/Flutter/lib/shared/utils/ui/media_picker_service.dart#L48-L147)
    - User taps the FAB (`+` icon) on `DriveScreen`.
-   - `MediaPickerService.showPickerSheet(context)` opens a modal bottom sheet offering "Take Photo" (`ImageSource.camera`), "From Gallery" (`ImageSource.gallery`), "Audio" (`FileType.audio`), and "Document (PDF)" (`FileType.custom` with `['pdf']` extensions). The same sheet is used by the profile avatar with `imagesOnly: true`, which hides the audio and PDF tiles.
-   - Uses `image_picker` for camera/gallery; `file_picker` for audio/PDF; returns an `XFile` with a MIME type (inferred from the file extension when the platform does not provide one).
+   - `MediaPickerService.showPickerSheet(context)` opens a modal bottom sheet offering "Take Photo" (`ImageSource.camera`), "From Gallery" (`ImageSource.gallery`), "Video" (`ImagePicker.pickVideo` with `ImageSource.gallery`), "Audio" (`FileType.audio`), and "Document (PDF)" (`FileType.custom` with `['pdf']` extensions). The same sheet is used by the profile avatar with `imagesOnly: true`, which hides the video, audio and PDF tiles.
+   - Uses `image_picker` for camera/gallery/video; `file_picker` for audio/PDF; returns an `XFile` with a MIME type (inferred from the file extension when the platform does not provide one, including the video formats the upload pipeline accepts).
 
 2. **Client Validation & Compression Order**
    - File: [media_service.dart:33-67](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L33-L67) & [compression_service.dart:9-93](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart#L9-L93)
@@ -334,7 +334,7 @@ During reverse-engineering analysis, the following technical findings were ident
 ### 1. INFORMATION: Audio and PDF uploads exposed; grid renders static type icons
 
 * **WHAT**: The drive bottom sheet now exposes "Audio" and "Document (PDF)" pickers via `file_picker`, so audio/PDF files can be uploaded through the same R2 presigned flow. `MediaService` treats `MediaType.audio`/`MediaType.file` as already-compressed (no re-compression). In the grid, audio and PDF items render static icons (`Icons.audiotrack` / `Icons.picture_as_pdf`) and never download the payload; the actual payload is only loaded in `DriveItemScreen` (audio is playable with `audioplayers`, PDFs display as a file card).
-* **WHERE**: [media_picker_service.dart:89-105](file:///f:/JustUS/Flutter/lib/shared/utils/ui/media_picker_service.dart#L89-L105), [drive_screen.dart:298-332](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart#L298-L332), [drive_grid_item.dart:70-121](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_grid_item.dart#L70-L121)
+* **WHERE**: [media_picker_service.dart:113-140](file:///f:/JustUS/Flutter/lib/shared/utils/ui/media_picker_service.dart#L113-L140), [drive_screen.dart:298-332](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart#L298-L332), [drive_grid_item.dart:70-121](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_grid_item.dart#L70-L121)
 * **WHY**: Gallery tiles deliberately avoid downloading non-image payloads; a dedicated preview would need a generated waveform or PDF thumbnail.
 * **WHEN**: Browsing the grid after uploading audio or a PDF.
 * **IMPACT**: Audio/PDF items consume a grid cell with a type icon; acceptable for a media gallery, but a dedicated tile (e.g. waveform/PDF preview) would better signal the type.
@@ -346,7 +346,7 @@ During reverse-engineering analysis, the following technical findings were ident
 
 | Subsystem / Feature | Status | Notes |
 |---|---|---|
-| Camera / Gallery / Audio / PDF Bottom Sheet | **IMPLEMENTED** | `MediaPickerService`: `image_picker` (camera/gallery) + `file_picker` (audio/PDF) |
+| Camera / Gallery / Video / Audio / PDF Bottom Sheet | **IMPLEMENTED** | `MediaPickerService`: `image_picker` (camera/gallery/video) + `file_picker` (audio/PDF) |
 | Image Upload & Compression | **IMPLEMENTED** | `FlutterImageCompress` (~80% quality JPEG) |
 | Video Upload & Compression | **IMPLEMENTED** | `LightCompressor` (`VideoQuality.medium`) |
 | Audio & Document Upload API | **IMPLEMENTED** | Supported in `MediaService` & Backend API; now reachable from the bottom sheet via `file_picker` |
@@ -362,4 +362,4 @@ During reverse-engineering analysis, the following technical findings were ident
 | Failed Upload-Completion Orphan Cleanup | **IMPLEMENTED** | PUT-to-R2-then-`/complete-upload` interruption (`media_service.dart`) leaves an object for ≤24 h; `retentionJob.sweepStaleOrphanObjects` (6-hour cadence, `ORPHAN_MAX_AGE_MS` 24 h, `uploads/` + `profile/` prefixes vs `drive_items.name` / `user_profiles.profile_pic_url`) reclaims it — no permanent orphan accumulation (todo 5.3) |
 | 15 MB Upload Size Cap | **IMPLEMENTED** | Deliberate 15 MB hard cap on source files: client fast-fail pre-compression (`CompressionService.isWithinSizeLimit`, media_service.dart:54) + backend presign validation on the post-compression `size` (`env.maxUploadBytes`) — intended behavior (todo 5.4), not a defect |
 | Media Thumbnail Generation | **IMPLEMENTED** | Client-side ≤320 px JPEG (`CompressionService.createThumbnail`, `FlutterImageCompress`) generated at upload for image and video drive items (videos extract their first frame with `LightCompressor.getVideoThumbnail` first), stored as a `*_thumb.jpg` object in R2 (2nd presigned URL, best-effort) with its key in `drive_items.metadata.thumbnail` (JSONB); grid + favorites render `DriveItem.contentThumb` and show a type placeholder when it is missing — never the full-size object. Tap loads the full file |
-| Audio / PDF Picker Button in UI | **IMPLEMENTED** | Added to media picker sheet via `file_picker` |
+| Video / Audio / PDF Picker Buttons in UI | **IMPLEMENTED** | Video via `image_picker.pickVideo`; audio/PDF via `file_picker` |

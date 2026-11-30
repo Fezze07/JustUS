@@ -33,6 +33,13 @@ class MediaPickerService {
       'wav': 'audio/wav',
       'aac': 'audio/aac',
       'flac': 'audio/flac',
+      'mp4': 'video/mp4',
+      'mov': 'video/quicktime',
+      'm4v': 'video/x-m4v',
+      'webm': 'video/webm',
+      'avi': 'video/x-msvideo',
+      'mkv': 'video/x-matroska',
+      '3gp': 'video/3gpp',
     };
 
     return map[ext] ?? 'application/octet-stream';
@@ -84,6 +91,25 @@ class MediaPickerService {
             },
           ),
           if (!imagesOnly) ...[
+            ListTile(
+              leading:
+                  Icon(Icons.video_library, color: context.palette.accentPink),
+              title: Text(
+                context.loc.drive_fromVideo,
+                style:
+                    VpWidgets.googleFont(color: context.palette.contentPrimary),
+              ),
+              onTap: () async {
+                final video = await _picker.pickVideo(
+                  source: ImageSource.gallery,
+                );
+                if (video != null) {
+                  pickedFile =
+                      XFile(video.path, mimeType: _mimeFromName(video.name));
+                }
+                if (context.mounted) Navigator.pop(context);
+              },
+            ),
             ListTile(
               leading:
                   Icon(Icons.library_music, color: context.palette.accentPurple),

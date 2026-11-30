@@ -1166,6 +1166,12 @@ abstract class AppLocalizations {
   /// **'Dalla galleria'**
   String get drive_fromGallery;
 
+  /// No description provided for @drive_fromVideo.
+  ///
+  /// In it, this message translates to:
+  /// **'Video'**
+  String get drive_fromVideo;
+
   /// No description provided for @drive_fromAudio.
   ///
   /// In it, this message translates to:

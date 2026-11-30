@@ -25,7 +25,7 @@ Design tokens are centralized in `core/theme/`:
 | `core/error_handling/error_handler.dart` | The app's single feedback mechanism: `showSnackBar` (root-overlay toast, `isError` + optional `backgroundColor`), plus the error dialog and reauth dialog. `navigatorKey` doubles as the fallback context so feedback survives a route pop |
 | `shared/utils/ui/dialog_utils.dart` | `DialogUtils.showError` (wraps `ErrorDialog`), `showPartnerInvite` |
 | `shared/utils/ui/validators.dart` | `Validators.validateEmail/Password/Required` - localized form validation used by auth screens |
-| `shared/utils/ui/media_picker_service.dart` | Camera/gallery bottom sheet (`VPSheet` + `ListTile`s, localized labels) |
+| `shared/utils/ui/media_picker_service.dart` | Camera/gallery/video bottom sheet (`VPSheet` + `ListTile`s, localized labels) |
 | `shared/utils/auth/logout_utils.dart` | Logout confirm dialog (`VPDialog`) |
 | `shared/widgets/tab_screen.dart` | `TabScreen`/`TabScreenMixin` - tab activation infrastructure |
 | `features/home/widgets/home_bottom_nav.dart` | Floating 7-item bottom nav (shell component, uses tokens + `Semantics(label:)`, not part of the DS barrel) |
