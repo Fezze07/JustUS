@@ -120,7 +120,8 @@
 - **Acceptance**: Documentation matches the implemented behavior and does not describe the old fixed icons or separate Drive picker.
 
 ### 26.12 Add regression tests for the shared couple emoji flow (🟡 MEDIUM)
-- [ ] **Status: ⬜ TODO**
+- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — added `Flutter/test/couple_emoji_test.dart` (model parsing incl. `❤️` default; `PartnershipRepository.updateCoupleEmojis` writes `couple_emojis` on the active partnership and fails without writing when none; cache reads only the matching partnership id, survives `clearPartner()` for a reversible cancellation, and is removed by `clearAll()` on logout), extended `profile_state_test.dart` (cache restore for the active partnership, old-partnership cache ignored, update success/rollback, realtime apply, cancellation keeps, gone pair clears, `clear()` resets) and `realtime_sync_service_test.dart` (a `partnerships` UPDATE calls `ProfileState.refreshCoupleEmojis` once). Picker selection and splash fallback were already covered by `profile_screen_test.dart` / `emoji_picker_sheet_test.dart` / `splash_screen_test.dart` · **Verification**: `flutter analyze` clean; focused `flutter test test/couple_emoji_test.dart test/profile_state_test.dart test/realtime_sync_service_test.dart` 51 passed (16 new); full `flutter test` 509 passed · **Residual**: the repository test stubs `getActivePartnership` instead of exercising the `v_active_partnership` query (already covered by `partnership_cache_logout_test.dart`), and no true two-device end-to-end test exists
+- **Sources**: Phase 26 implementation.
 - **Sources**: Phase 26 implementation.
 - **Files**: `Flutter/test/`.
 - **Defect**: The new shared emoji flow has no regression coverage across its persistence and UI lifecycle.

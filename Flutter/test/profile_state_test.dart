@@ -53,10 +53,25 @@ class FakeUserRepository extends UserRepository {
 
 class FakePartnerRepository extends PartnershipRepository {
   ResultWrapper<PartnershipResponse>? partnershipResult;
+  ResultWrapper<PartnershipCancellation?> cancellationResult =
+      const Success<PartnershipCancellation?>(null);
+  ResultWrapper<void> coupleEmojiResult = const Success<void>(null);
+  final List<String> coupleEmojiUpdates = [];
 
   @override
   Future<ResultWrapper<PartnershipResponse>> getPartnership() async {
     return partnershipResult ?? Success(PartnershipResponse(success: true));
+  }
+
+  @override
+  Future<ResultWrapper<PartnershipCancellation?>> getCancellation() async {
+    return cancellationResult;
+  }
+
+  @override
+  Future<ResultWrapper<void>> updateCoupleEmojis(String emojis) async {
+    coupleEmojiUpdates.add(emojis);
+    return coupleEmojiResult;
   }
 }
 
@@ -355,5 +370,138 @@ void main() {
 
     expect(state.userProfile?.username, 'Alex');
     expect(state.partnerProfile, isNull);
+  });
+
+  group('couple emoji', () {
+    test('loadProfile restores the cached emoji for the active partnership',
+        () async {
+      await StorageService.savePartnershipId(5);
+      await StorageService.saveCoupleEmojis(5, '💜');
+      final state = ProfileState(
+        userRepo: FakeUserRepository(),
+        partnershipRepo: FakePartnerRepository(),
+      );
+
+      await state.loadProfile(force: true);
+
+      expect(state.coupleEmojis, '💜');
+    });
+
+    test('a cached emoji from another partnership is ignored', () async {
+      await StorageService.saveCoupleEmojis(5, '💜');
+      await StorageService.savePartnershipId(9);
+      final state = ProfileState(
+        userRepo: FakeUserRepository(),
+        partnershipRepo: FakePartnerRepository(),
+      );
+
+      await state.loadProfile(force: true);
+
+      expect(state.coupleEmojis, '❤️');
+    });
+
+    test('updateCoupleEmojis saves the value and refreshes the cache',
+        () async {
+      await StorageService.savePartnershipId(5);
+      final repo = FakePartnerRepository();
+      final state = ProfileState(
+        userRepo: FakeUserRepository(),
+        partnershipRepo: repo,
+      );
+
+      await state.updateCoupleEmojis('🔥');
+
+      expect(repo.coupleEmojiUpdates, ['🔥']);
+      expect(state.coupleEmojis, '🔥');
+      expect(await StorageService.getCoupleEmojis(5), '🔥');
+      expect(state.message, LanguageHelper.appLoc.profile_saved);
+    });
+
+    test('a failed update keeps the previous emoji', () async {
+      await StorageService.savePartnershipId(5);
+      final repo = FakePartnerRepository();
+      final state = ProfileState(
+        userRepo: FakeUserRepository(),
+        partnershipRepo: repo,
+      );
+      await state.updateCoupleEmojis('🔥');
+      repo.coupleEmojiResult =
+          const GenericError<void>(message: 'DB error', code: 500);
+
+      await state.updateCoupleEmojis('😂');
+
+      expect(state.coupleEmojis, '🔥');
+      expect(await StorageService.getCoupleEmojis(5), '🔥');
+    });
+
+    test('refreshCoupleEmojis applies the server value and cache', () async {
+      await StorageService.savePartnershipId(5);
+      final state = ProfileState(
+        userRepo: FakeUserRepository(),
+        partnershipRepo: FakePartnerRepository()
+          ..partnershipResult = Success(PartnershipResponse(
+            success: true,
+            partnershipId: 5,
+            status: 'accepted',
+            partner: User(id: 7, displayName: 'Sam'),
+            coupleEmojis: '😍',
+          )),
+      );
+
+      await state.refreshCoupleEmojis();
+
+      expect(state.coupleEmojis, '😍');
+      expect(await StorageService.getCoupleEmojis(5), '😍');
+    });
+
+    test('refreshCoupleEmojis keeps the value during a reversible cancellation',
+        () async {
+      await StorageService.savePartnershipId(5);
+      await StorageService.saveCoupleEmojis(5, '💜');
+      final state = ProfileState(
+        userRepo: FakeUserRepository(),
+        partnershipRepo: FakePartnerRepository()
+          ..cancellationResult = Success(PartnershipCancellation(
+            partnershipId: 5,
+            partnerId: 7,
+            requestedByMe: true,
+          )),
+      );
+      await state.loadProfile(force: true);
+
+      await state.refreshCoupleEmojis();
+
+      expect(state.coupleEmojis, '💜');
+      expect(await StorageService.getCoupleEmojis(5), '💜');
+    });
+
+    test('refreshCoupleEmojis clears the value once the partnership is gone',
+        () async {
+      await StorageService.savePartnershipId(5);
+      await StorageService.saveCoupleEmojis(5, '💜');
+      final state = ProfileState(
+        userRepo: FakeUserRepository(),
+        partnershipRepo: FakePartnerRepository(),
+      );
+      await state.loadProfile(force: true);
+
+      await state.refreshCoupleEmojis();
+
+      expect(state.coupleEmojis, '❤️');
+      expect(await StorageService.getCoupleEmojis(5), isNull);
+    });
+
+    test('clear resets the in-memory emoji', () async {
+      await StorageService.savePartnershipId(5);
+      final state = ProfileState(
+        userRepo: FakeUserRepository(),
+        partnershipRepo: FakePartnerRepository(),
+      );
+      await state.updateCoupleEmojis('🔥');
+
+      state.clear();
+
+      expect(state.coupleEmojis, '❤️');
+    });
   });
 }

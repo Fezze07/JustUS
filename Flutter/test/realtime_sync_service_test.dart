@@ -350,6 +350,21 @@ void main() {
 
       verify(partnerState.refreshFromRealtime).called(1);
     });
+
+    test('a partnership event refreshes the shared couple emoji', () async {
+      await connect();
+      clearInteractions(profileState);
+
+      emit('partnerships', sb.PostgresChangeEvent.update, newRecord: {
+        'id': 9001,
+        'user_id_1': 42,
+        'status': 'accepted',
+        'couple_emojis': '💜',
+      });
+      await Future<void>.delayed(_afterDebounce);
+
+      verify(profileState.refreshCoupleEmojis).called(1);
+    });
   });
 
   group('RealtimeSyncService connection lifecycle', () {
