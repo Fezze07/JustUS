@@ -27,6 +27,7 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
   final Future<void> Function() _refreshAll;
 
   sb.RealtimeChannel? _channel;
+  Future<void>? _inFlightUnsubscribe;
   StreamSubscription<dynamic>? _authSubscription;
   Timer? _reconnectTimer;
   Timer? _pollingFallbackTimer;
@@ -35,6 +36,8 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
   bool _foreground = true;
   bool _signedOut = false;
   bool _subscribing = false;
+  bool _resubscribePending = false;
+  bool _pendingRefreshAfterSubscribe = false;
   bool _usePollingFallback = false;
   int _generation = 0;
   int _reconnectAttempt = 0;
@@ -81,6 +84,8 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
   void handleSignedOut() {
     if (_disposed || _signedOut) return;
     _signedOut = true;
+    _resubscribePending = false;
+    _pendingRefreshAfterSubscribe = false;
     _generation++;
     cancelPending();
     deactivatePollingFallback();
@@ -219,12 +224,21 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
 
   Future<void> subscribe({required bool refreshAfterSubscribe}) async {
     if (_disposed ||
-        _subscribing ||
         !_foreground ||
         _signedOut ||
         _session.userId == null) {
       AnsiLogger.realtime(
           '_subscribe() - SKIP: disposed=$_disposed subscribing=$_subscribing foreground=$_foreground signedOut=$_signedOut userId=${_session.userId}');
+      return;
+    }
+
+    if (_subscribing) {
+      _resubscribePending = true;
+      _pendingRefreshAfterSubscribe =
+          _pendingRefreshAfterSubscribe || refreshAfterSubscribe;
+      _generation += 1;
+      AnsiLogger.realtime(
+          '_subscribe() - queued behind active subscribe (gen=$_generation)');
       return;
     }
 
@@ -234,13 +248,15 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
     _session.suppressProcessing = false;
     try {
       _generation += 1;
+      final myGen = _generation;
       AnsiLogger.realtime(
-          '_subscribe() - subscribing generation=$_generation userId=${_session.userId} refreshAfterSubscribe=$refreshAfterSubscribe');
+          '_subscribe() - subscribing generation=$myGen userId=${_session.userId} refreshAfterSubscribe=$refreshAfterSubscribe');
       await unsubscribe();
       if (_disposed ||
           !_foreground ||
           _signedOut ||
-          _session.userId == null) {
+          _session.userId == null ||
+          myGen != _generation) {
         return;
       }
 
@@ -252,7 +268,7 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
       }
 
       var channel =
-          _client.channel('justus-sync-${_session.userId}-$_generation');
+          _client.channel('justus-sync-${_session.userId}-$myGen');
       for (final binding in bindings) {
         channel = channel.onPostgresChanges(
           event: sb.PostgresChangeEvent.all,
@@ -263,7 +279,7 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
       }
 
       _channel = channel;
-      final int subscribedGeneration = _generation;
+      final int subscribedGeneration = myGen;
       try {
         channel.subscribe((status, error) {
           if (_disposed) return;
@@ -318,6 +334,19 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
       }
     } finally {
       _subscribing = false;
+      if (_resubscribePending &&
+          !_disposed &&
+          _foreground &&
+          !_signedOut &&
+          _session.userId != null) {
+        _resubscribePending = false;
+        final nextRefresh = _pendingRefreshAfterSubscribe;
+        _pendingRefreshAfterSubscribe = false;
+        unawaited(subscribe(refreshAfterSubscribe: nextRefresh));
+      } else {
+        _resubscribePending = false;
+        _pendingRefreshAfterSubscribe = false;
+      }
     }
   }
 
@@ -326,16 +355,28 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
     final channel = _channel;
     _channel = null;
     if (channel == null) {
+      final pending = _inFlightUnsubscribe;
+      if (pending != null) {
+        await pending;
+        return;
+      }
       AnsiLogger.realtime('_unsubscribe() - no active channel');
       return;
     }
 
     AnsiLogger.realtime('_unsubscribe() - removing channel');
-    try {
-      await _client.removeChannel(channel);
+    final op = _client.removeChannel(channel).then((_) {
       AnsiLogger.realtime('_unsubscribe() - channel removed');
-    } catch (e) {
+    }).catchError((Object e) {
       AnsiLogger.error('removeChannel failed: $e', tag: 'RealtimeSync');
+    });
+    _inFlightUnsubscribe = op;
+    try {
+      await op;
+    } finally {
+      if (identical(_inFlightUnsubscribe, op)) {
+        _inFlightUnsubscribe = null;
+      }
     }
   }
 

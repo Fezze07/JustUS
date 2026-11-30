@@ -106,16 +106,17 @@ class PartnerState extends BaseState {
 
   Future<void> _applyPartnership(PartnershipResponse value) async {
     _partnershipInfo = value;
-    if (value.partner != null) {
+    if (value.status == 'accepted' && value.partner != null) {
       await StorageService.savePartner(
         value.partner!.id,
         value.partner!.username,
       );
+      final pid = value.partnershipId;
+      if (pid != null && pid > 0) {
+        await StorageService.savePartnershipId(pid);
+      }
     } else {
       await StorageService.clearPartner();
-    }
-    if (value.partnershipId != null) {
-      await StorageService.savePartnershipId(value.partnershipId!);
     }
   }
 

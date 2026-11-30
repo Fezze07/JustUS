@@ -279,6 +279,8 @@ Trigger UI state refreshes:
 
 When the refresh proves that a known cancellation is gone because the partner accepted (no accepted partnership and no cancellation row), `PartnerState` replaces the stack with `PartnerScreen` through `ErrorHandler.navigatorKey`; the redirect is not limited to `MainShell` and shows no dialog. The redirect lands on the empty PartnerScreen — the `partner_cancellationEnded` snackbar is only shown to the member who accepts (or whose lost response proves the row is gone), while the requester is informed by the `cancellationAccepted` push. A requester restore/partner decline keeps the pair `accepted`, and an expiry reverts the same way, so neither triggers the redirect.
 
+When a partnership is dissolved (removed or cancelled and confirmed), the Realtime service automatically transitions from `PAIRED` to `UNPAIRED`: `configure()` detects the mode change, tears down the 9-table channel, starts a `partnerships`-only channel, and calls `ProfileState.clearPartnerProfile()`. Accepting an invitation triggers the reverse: once `AuthState.syncPartnership` sets a valid `partnershipId`, `configure()` switches to `PAIRED`, opens the full 9-table channel, and loads the partner profile.
+
 ### Automatic Redirection to PartnerScreen
 
 App entry navigation routing is governed by `SplashScreen` ([splash_screen.dart:22-41](file:///f:/JustUS/Flutter/lib/features/auth/screens/splash_screen.dart#L22-L41)):

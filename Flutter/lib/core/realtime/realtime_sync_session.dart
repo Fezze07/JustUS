@@ -22,10 +22,13 @@ class RealtimeSyncSession {
   int? partnerId;
   int? partnershipId;
   bool suppressProcessing = false;
+  int configGeneration = 0;
 
   RealtimeSyncMode get mode {
     if (userId == null) return RealtimeSyncMode.unauthenticated;
-    if (partnershipId == null) return RealtimeSyncMode.unpaired;
+    if (partnershipId == null || partnershipId! <= 0) {
+      return RealtimeSyncMode.unpaired;
+    }
     return RealtimeSyncMode.paired;
   }
 

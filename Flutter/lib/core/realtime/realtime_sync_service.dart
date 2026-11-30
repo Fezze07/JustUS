@@ -175,6 +175,9 @@ class RealtimeSyncService {
     if (_disposed) return;
 
     final wasSignedOut = _connection.signedOut;
+    final previousMode = _session.mode;
+    final previousPartnerId = _session.partnerId;
+    final previousPartnershipId = _session.partnershipId;
     final changed = (wasSignedOut && userId != null) ||
         _session.userId != userId ||
         _session.partnerId != partnerId ||
@@ -189,11 +192,15 @@ class RealtimeSyncService {
 
     if (!changed) return;
 
+    _session.configGeneration++;
     _gameHandler.clear();
     _moodHandler.clear();
+    _partnershipHandler.clear();
+    _driveHandler.clear();
+    _userProfileHandler.clear();
 
     AnsiLogger.realtime(
-        'configure() - CHANGE: userId=$userId partnerId=$partnerId partnershipId=$partnershipId foreground=${_connection.foreground}');
+        'configure() - CHANGE: userId=$userId partnerId=$partnerId partnershipId=$partnershipId mode=${_session.mode} foreground=${_connection.foreground}');
 
     if (_connection.usePollingFallback) {
       _connection.deactivatePollingFallback();
@@ -202,11 +209,24 @@ class RealtimeSyncService {
     if (userId == null) {
       AnsiLogger.realtime('configure() - no user, disconnecting');
       _connection.handleSignedOut();
+      _profileState.clearPartnerProfile();
       return;
     }
 
+    final modeChanged = previousMode != _session.mode;
+    if (_session.mode == RealtimeSyncMode.unpaired) {
+      _profileState.clearPartnerProfile();
+    } else if (previousPartnerId != partnerId ||
+        previousPartnershipId != partnershipId) {
+      unawaited(_profileState.loadProfile(force: true));
+    }
+
+    if (modeChanged) {
+      unawaited(_connection.unsubscribe());
+    }
+
     if (_connection.foreground) {
-      _connection.scheduleReconnect();
+      _connection.scheduleReconnect(refreshAfterSubscribe: modeChanged);
     }
   }
 

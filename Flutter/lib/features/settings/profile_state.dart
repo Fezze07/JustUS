@@ -37,8 +37,8 @@ class ProfileState extends BaseState {
   /// Own profile picture URL carrying the stored `profile_pic_version` as a
   /// `v=` cache-buster, so every render of the current user's avatar is keyed
   /// on the picture that was uploaded last (F-SC2).
-  String? get versionedProfilePicUrl =>
-      ApiService.versionedMediaUrl(_userProfile?.profilePicUrl, _profilePicVersion);
+  String? get versionedProfilePicUrl => ApiService.versionedMediaUrl(
+      _userProfile?.profilePicUrl, _profilePicVersion);
 
   Future<void>? _inFlightLoad;
   int _generation = 0;
@@ -108,21 +108,24 @@ class ProfileState extends BaseState {
           _lastFetch = DateTime.now();
         });
 
-        final partnerResult = results[1] as ResultWrapper<User>;
-        await handleResult(partnerResult, onSuccess: (value) async {
-          _partnerProfile = value;
-          await StorageService.savePartnerProfile(value);
-        });
-
         final partnershipResult =
             results[2] as ResultWrapper<PartnershipResponse>;
         final partnership = partnershipResult.valueOrNull;
         _anniversaryDate = partnership?.anniversaryDate;
-        final partnershipId = partnership?.partnershipId;
-        if (partnershipId != null) {
-          _coupleEmojis = partnership!.coupleEmojis;
-          await StorageService.saveCoupleEmojis(
-              partnershipId, partnership.coupleEmojis);
+
+        final partnerResult = results[1] as ResultWrapper<User>;
+        if (partnership != null &&
+            (partnership.status != 'accepted' ||
+                partnership.partnershipId == null ||
+                partnership.partner == null)) {
+          _partnerProfile = null;
+          _anniversaryDate = null;
+          await StorageService.clearPartner();
+        } else {
+          await handleResult(partnerResult, onSuccess: (value) async {
+            _partnerProfile = value;
+            await StorageService.savePartnerProfile(value);
+          });
         }
       }
     });
@@ -243,6 +246,13 @@ class ProfileState extends BaseState {
         throw result;
       }
     });
+  }
+
+  void clearPartnerProfile() {
+    if (_partnerProfile == null && _anniversaryDate == null) return;
+    _partnerProfile = null;
+    _anniversaryDate = null;
+    notifyListeners();
   }
 
   void clear() {

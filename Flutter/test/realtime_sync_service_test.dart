@@ -101,6 +101,7 @@ void main() {
   late _MockPartnerState partnerState;
   late _MockAuthState authState;
   late _MockDriveState driveState;
+  late _MockProfileState profileState;
 
   /// Configure the identity, then subscribe without waiting for the reconnect
   /// backoff timer (`refreshChannel` cancels it and subscribes right away).
@@ -210,10 +211,10 @@ void main() {
     when(() => game.refreshFromRealtime()).thenAnswer((_) async {});
     driveState = _MockDriveState();
     when(driveState.refreshFromRealtime).thenAnswer((_) async {});
-    final profileState = _MockProfileState();
+    profileState = _MockProfileState();
     when(() => profileState.loadProfile(force: any(named: 'force')))
         .thenAnswer((_) async {});
-    when(profileState.refreshCoupleEmojis).thenAnswer((_) async {});
+    when(profileState.clearPartnerProfile).thenReturn(null);
 
     service = RealtimeSyncService(
       authState: authState,
@@ -492,7 +493,8 @@ void main() {
       verifyNever(driveState.refreshFromRealtime);
     });
 
-    test('unpaired partnership INSERT, UPDATE, and PK-only DELETE refresh invitations and coalesce bursts',
+    test(
+        'unpaired partnership INSERT, UPDATE, and PK-only DELETE refresh invitations and coalesce bursts',
         () async {
       await connectUnpaired();
       clearInteractions(authState);
@@ -573,6 +575,91 @@ void main() {
       await firstFuture;
 
       expect(realAuth.receivedInvitations.map((i) => i.id).toList(), [2]);
+    });
+  });
+
+  group('RealtimeSyncService mode transitions (28.2)', () {
+    test(
+        'unpaired -> paired switches to 9-table channel and loads partner profile',
+        () async {
+      service.configure(userId: 42, partnerId: null, partnershipId: null);
+      await service.refreshChannel();
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await pumpEventQueue();
+      expect(callbacks.keys.toSet(), {'partnerships'});
+
+      callbacks.clear();
+      service.configure(userId: 42, partnerId: 77, partnershipId: 9001);
+      await service.refreshChannel();
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await pumpEventQueue();
+
+      expect(callbacks.keys.toSet(), {
+        'moods',
+        'partnerships',
+        'missyou',
+        'bucket_items',
+        'game_questions',
+        'game_answers',
+        'drive_items',
+        'drive_item_reactions',
+        'user_profiles',
+      });
+      verify(() => profileState.loadProfile(force: true)).called(1);
+      verify(() => client.removeChannel(channel)).called(1);
+    });
+
+    test(
+        'paired -> unpaired restores partnerships-only channel and clears partner profile',
+        () async {
+      await connect();
+      expect(callbacks.length, 9);
+
+      callbacks.clear();
+      service.configure(userId: 42, partnerId: null, partnershipId: null);
+      await service.refreshChannel();
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await pumpEventQueue();
+
+      expect(callbacks.keys.toSet(), {'partnerships'});
+      verify(profileState.clearPartnerProfile).called(1);
+      verify(() => client.removeChannel(channel)).called(1);
+    });
+
+    test('invalid partnershipId (<= 0) stays in unpaired mode', () async {
+      service.configure(userId: 42, partnerId: 77, partnershipId: 0);
+      await service.refreshChannel();
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await pumpEventQueue();
+
+      expect(callbacks.keys.toSet(), {'partnerships'});
+    });
+
+    test(
+        'mode change during in-flight subscribe serializes and applies latest mode',
+        () async {
+      await connect();
+
+      final removeGate = Completer<String>();
+      when(() => client.removeChannel(any()))
+          .thenAnswer((_) => removeGate.future);
+
+      // Start a refreshChannel (which awaits removeChannel inside subscribe/refreshChannel).
+      service.configure(userId: 42, partnerId: null, partnershipId: null);
+      final firstRefresh = service.refreshChannel();
+      await pumpEventQueue();
+
+      // While removeChannel is still pending, transition back to paired and refresh.
+      callbacks.clear();
+      service.configure(userId: 42, partnerId: 77, partnershipId: 9001);
+      final secondRefresh = service.refreshChannel();
+
+      removeGate.complete('removed');
+      await firstRefresh;
+      await secondRefresh;
+      await pumpEventQueue();
+
+      expect(callbacks.length, 9);
     });
   });
 }

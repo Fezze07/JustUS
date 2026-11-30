@@ -713,12 +713,8 @@ class AuthState extends BaseState
 
       AnsiLogger.auth('Partnership data: $partnershipResult', tag: 'AuthState');
 
-      final partner = partnershipResult.valueOrNull?.partner;
-      if (partner != null) {
-        await setPartner(
-          partnerId: partner.id,
-          displayName: partner.username,
-        );
+      await syncPartnership(partnershipResult.valueOrNull);
+      if (hasPartner) {
         AnsiLogger.auth('Partner set successfully', tag: 'AuthState');
       }
       setMessage(LanguageHelper.appLoc.partner_requestAccepted);
@@ -773,11 +769,15 @@ class AuthState extends BaseState
     if (partnership == null) return;
 
     final partner = partnership.partner;
-    if (partner != null && partnership.status == 'accepted') {
+    final pid = partnership.partnershipId;
+    if (partner != null &&
+        partnership.status == 'accepted' &&
+        pid != null &&
+        pid > 0) {
       await setPartner(
         partnerId: partner.id,
         displayName: partner.username,
-        partnershipId: partnership.partnershipId,
+        partnershipId: pid,
       );
     } else {
       _partnerId = null;

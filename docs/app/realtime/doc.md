@@ -208,16 +208,21 @@ All filters gate on the session ids (`RealtimeSyncSession.userId/partnerId/partn
 
 - Called post-frame by `RealtimeSyncScope` after every `AuthState`/`PartnerState` change (login, logout, partnership accepted/rejected).
 - **No-op when IDs are unchanged**: retry/failure counters are reset and fields re-assigned (`RealtimeSyncSession` ids mutated), but if nothing changed the method returns before any log, reconnect, or unsubscribe — so the routine rebuilds of the `Consumer2` (e.g. after a profile edit's refresh batch) log **nothing**.
-- On a real change: logs `configure() - CHANGE: ...`, resets `_reconnectAttempt` and `_consecutiveFailures`, clears the game-event FIFO buffer + mood batch, deactivates polling fallback.
-- `userId == null` → `handleSignedOut()` (immediate disconnect; no work while signed out); `userId != null` (`unpaired` with `partnershipId == null`, or `paired` with `partnershipId != null`) → `scheduleReconnect()` when in foreground.
-- `_refreshAll()` is also mode-scoped: `unauthenticated` is a no-op; `unpaired` refreshes only `AuthState.fetchInvitations()`, `PartnerState.refreshFromRealtime()`, and `AuthState.refreshPartnershipFromRealtime()` (never couple-specific data); `paired` clears the partnership cache, refreshes all 7 states and then syncs the shared couple emoji through `ProfileState.refreshCoupleEmojis()`.
-- A non-null `userId` clears the signed-out flag (`handleSignedIn()`); a previously signed-out connection counts as changed, so the next authenticated `configure()` reconnects.
-- On id change in foreground → `scheduleReconnect()`.
+- On a real change: logs `configure() - CHANGE: ...`, resets `_reconnectAttempt` and `_consecutiveFailures`, clears all handler debounce buffers (game-event FIFO, mood batch, partnership/drive/userProfile debounce timers), deactivates polling fallback.
+- `userId == null` → `handleSignedOut()` (immediate disconnect; no work while signed out) + `ProfileState.clearPartnerProfile()`.
+- `userId != null` → clears the signed-out flag (`handleSignedIn()`), determines mode from `partnershipId`:
+  - Mode change (`unpaired` ↔ `paired`) or `partnershipId` change → `unsubscribe()` immediately to drop the stale channel, then `scheduleReconnect(refreshAfterSubscribe: true)`.
+  - Transitioning to `unpaired` → `ProfileState.clearPartnerProfile()`.
+  - Transitioning to `paired` with a new partner → `ProfileState.loadProfile(force: true)`.
+- `_refreshAll()` is mode-scoped: `unauthenticated` is a no-op; `unpaired` refreshes only `AuthState.fetchInvitations()`, `PartnerState.refreshFromRealtime()`, and `AuthState.refreshPartnershipFromRealtime()` (never couple-specific data); `paired` refreshes all 7 states.
+- A previously signed-out connection counts as changed, so the next authenticated `configure()` reconnects.
 
 ### subscribe (`RealtimeSyncConnection.subscribe`)
 
-- Guarded by `_disposed || _subscribing || !_foreground || _signedOut || userId == null`.
-- Increments `_generation`, calls `unsubscribe()`, then builds the 9-binding channel (from the facade's `RealtimeTableBinding` list) and `subscribe` with a status callback.
+- Guarded by `_disposed || !_foreground || _signedOut || userId == null`.
+- If a subscribe is already in-flight (`_subscribing == true`), the new call sets `_resubscribePending = true` and bumps `_generation`, then returns. When the in-flight subscribe finishes, it checks `_resubscribePending` and re-runs `subscribe()` with the latest mode — ensuring the most recently requested configuration always wins without overlapping channels.
+- Increments `_generation`, calls `unsubscribe()`, then picks bindings via `_bindingsForMode()` (1 binding for `unpaired`, 9 for `paired`, 0 for `unauthenticated`). If bindings are empty the method returns without creating a channel.
+- Builds the channel as `justus-sync-{userId}-{generation}` and calls `subscribe` with a status callback.
 - Status handling:
   - `subscribed` → reset attempt/failure counters, deactivate polling, optionally `_refreshAll()` (when `refreshAfterSubscribe`).
   - `channelError` + `RealtimeCloseEvent` → `scheduleReconnect(closeEvent: ...)` (code-1002 → 3 s base delay).
@@ -226,7 +231,7 @@ All filters gate on the session ids (`RealtimeSyncSession.userId/partnerId/partn
 
 ### unsubscribe (`RealtimeSyncConnection.unsubscribe`)
 
-- Cancels `_reconnectTimer`, removes channel via `_client.removeChannel`. Guarded against no-op.
+- Cancels `_reconnectTimer`, removes channel via `_client.removeChannel`. Guarded against no-op. If a remove is already in-flight (`_inFlightUnsubscribe`), awaits it instead of issuing a duplicate call.
 
 ### Resume / Pause / Detach (`RealtimeSyncConnection.didChangeAppLifecycleState`)
 

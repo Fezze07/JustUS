@@ -65,14 +65,27 @@ class _RealtimeSyncScopeState extends State<RealtimeSyncScope> {
             _configureScheduled = false;
             if (!mounted) return;
 
-            final resolvedPartnershipId = authState.partnershipId ??
-                partnerState.partnershipInfo?.partnershipId;
+            final info = partnerState.partnershipInfo;
+            final hasAcceptedInfo = info != null &&
+                info.status == 'accepted' &&
+                info.partnershipId != null &&
+                info.partnershipId! > 0 &&
+                info.partner != null;
+            final resolvedPartnershipId = info != null
+                ? (hasAcceptedInfo ? info.partnershipId : null)
+                : (authState.partnerId != null &&
+                        authState.partnershipId != null &&
+                        authState.partnershipId! > 0
+                    ? authState.partnershipId
+                    : null);
+            final resolvedPartnerId = info != null
+                ? (hasAcceptedInfo ? info.partner!.id : null)
+                : (resolvedPartnershipId != null ? authState.partnerId : null);
             AnsiLogger.realtime(
-                'configure called - userId=${authState.userId} partnerId=${authState.partnerId ?? partnerState.partnershipInfo?.partner?.id} partnershipId=$resolvedPartnershipId');
+                'configure called - userId=${authState.userId} partnerId=$resolvedPartnerId partnershipId=$resolvedPartnershipId');
             _service?.configure(
               userId: authState.userId,
-              partnerId: authState.partnerId ??
-                  partnerState.partnershipInfo?.partner?.id,
+              partnerId: resolvedPartnerId,
               partnershipId: resolvedPartnershipId,
             );
           });

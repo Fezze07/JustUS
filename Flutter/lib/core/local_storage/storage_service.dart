@@ -442,6 +442,7 @@ class StorageService {
     await _secureStorage.delete(key: _keyPartnershipId);
     final p = await prefs;
     await p.remove(_keyPartnerDisplayName);
+    await p.remove(_feat(_keyPartnerProfile));
     setActivePartnership(null);
   }
 
