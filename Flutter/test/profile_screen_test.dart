@@ -49,12 +49,18 @@ class _FakeAuthState extends AuthState {
 class _FakeProfileState extends ProfileState {
   bool wipeResult = true;
   int wipeCalls = 0;
+  final List<String> coupleEmojiUpdates = [];
 
   @override
   User? get userProfile => User(id: 1, displayName: 'Me');
 
   @override
   Future<void> loadProfile({bool force = false}) async {}
+
+  @override
+  Future<void> updateCoupleEmojis(String emojis) async {
+    coupleEmojiUpdates.add(emojis);
+  }
 
   @override
   Future<bool> wipeAppData() async {
@@ -166,6 +172,25 @@ void main() {
     expect(find.text('Dalla galleria'), findsOneWidget);
     expect(find.text('Audio'), findsNothing);
     expect(find.text('Documento (PDF)'), findsNothing);
+  });
+
+  testWidgets('the couple emoji setting opens the shared picker and saves',
+      (tester) async {
+    final profile = _FakeProfileState();
+    await pumpProfile(tester, hasPartner: true, profileState: profile);
+
+    final tile = find.text('Emoji della coppia');
+    await tester.scrollUntilVisible(tile, 400,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(EmojiPickerSheet), findsOneWidget);
+
+    await tester.tap(find.text('😀').first);
+    await tester.pumpAndSettle();
+
+    expect(profile.coupleEmojiUpdates, ['😀']);
   });
 
   testWidgets('the cancellation button is hidden without a partner',

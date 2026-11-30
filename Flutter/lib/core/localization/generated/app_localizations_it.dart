@@ -335,6 +335,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get profile_anniversaryEmpty => 'Imposta la data dell\'anniversario';
 
   @override
+  String get profile_coupleEmojiTitle => 'Emoji della coppia';
+
+  @override
+  String get profile_coupleEmojiSubtitle => 'Emoji condivisa con il partner';
+
+  @override
   String get profile_wipeDataTitle => 'Cancella dati app';
 
   @override

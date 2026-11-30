@@ -138,6 +138,8 @@
   "profile_changePasswordSubtitle": "Cambia la password del tuo account",
   "profile_anniversaryTitle": "Anniversario",
   "profile_anniversaryEmpty": "Imposta la data dell'anniversario",
+  "profile_coupleEmojiTitle": "Emoji della coppia",
+  "profile_coupleEmojiSubtitle": "Emoji condivisa con il partner",
   "profile_wipeDataTitle": "Cancella dati app",
   "profile_wipeDataSubtitle": "Resetta tutti i dati tranne l’account",
   "profile_wipeConfirmTitle": "CANCELLARE TUTTI I DATI?",

@@ -704,6 +704,18 @@ abstract class AppLocalizations {
   /// **'Imposta la data dell\'anniversario'**
   String get profile_anniversaryEmpty;
 
+  /// No description provided for @profile_coupleEmojiTitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Emoji della coppia'**
+  String get profile_coupleEmojiTitle;
+
+  /// No description provided for @profile_coupleEmojiSubtitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Emoji condivisa con il partner'**
+  String get profile_coupleEmojiSubtitle;
+
   /// No description provided for @profile_wipeDataTitle.
   ///
   /// In it, this message translates to:

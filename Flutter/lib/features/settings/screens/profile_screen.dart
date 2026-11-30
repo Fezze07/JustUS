@@ -74,6 +74,27 @@ class _ProfileScreenState extends State<ProfileScreen>
     }
   }
 
+  void _showCoupleEmojiPicker(String current) {
+    final profileState = context.read<ProfileState>();
+
+    unawaited(showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => EmojiPickerSheet(
+        title: context.loc.profile_coupleEmojiTitle,
+        initialEmoji: current,
+        onEmojiSelected: (emoji) {
+          if (emoji != current) {
+            unawaited(profileState.updateCoupleEmojis(emoji));
+          }
+
+          return true;
+        },
+      ),
+    ));
+  }
+
   void _logout() {
     LogoutUtils.showLogoutDialog(
         context, () => LogoutUtils.performLogout(context));
@@ -165,13 +186,15 @@ class _ProfileScreenState extends State<ProfileScreen>
     return VPScaffold(
       backgroundColor: context.palette.surfaceSunken,
       showAppBar: false,
-      body: Selector<ProfileState, (User?, User?, bool, DateTime?, String?)>(
+      body: Selector<ProfileState,
+          (User?, User?, bool, DateTime?, String?, String)>(
         selector: (_, s) => (
           s.userProfile,
           s.partnerProfile,
           s.isUploading,
           s.anniversaryDate,
-          s.versionedProfilePicUrl
+          s.versionedProfilePicUrl,
+          s.coupleEmojis
         ),
         builder: (context, profileData, _) {
           final user = profileData.$1;
@@ -451,6 +474,16 @@ class _ProfileScreenState extends State<ProfileScreen>
                           unawaited(profileState.updateAnniversaryDate(picked));
                         }
                       },
+                    ),
+                    const VPDivider(),
+                    VPSettingTile(
+                      icon: Icons.emoji_emotions_outlined,
+                      title: context.loc.profile_coupleEmojiTitle,
+                      subtitle: context.loc.profile_coupleEmojiSubtitle,
+                      trailing:
+                          Text(profileData.$6, style: const TextStyle(fontSize: 24)),
+                      color: context.palette.accentPink,
+                      onTap: () => _showCoupleEmojiPicker(profileData.$6),
                     ),
                   ]),
 

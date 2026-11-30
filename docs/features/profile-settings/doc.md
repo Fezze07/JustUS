@@ -15,13 +15,14 @@ This document provides a reverse-engineering technical analysis of the end-to-en
 3. **Display Name Editing**: An "IDENTITY" setting group lets the user edit their display name (required, max 60 chars) through an edit dialog wired to `ProfileState.updateDisplayName`. Edits persist to `user_profiles`, update local caches, and propagate to partner devices in realtime.
 4. **Partner Code Sharing**: Displays the user's unique partnership code with a single-tap copy action to the system clipboard.
 5. **Anniversary Date Selection**: Interactive date picker allowing users to set or update their partnership anniversary date.
-6. **Language & Localization Management**: Navigates to `/localization` to select between supported languages (Italian and English), persisting the preference across app restarts and dynamically switching localized string lookup.
-7. **Notification Preference Toggle**: VPSettingTile switch allowing users to toggle push/local notifications on or off, persisted locally via `StorageService` (`notifications_enabled`) and mirrored to `user_devices.notifications_enabled` so the backend stops targeting a disabled installation in foreground, background and terminated state.
-8. **Password Change Navigation**: Navigates to `/change-password` screen with current, new, and confirm password fields.
-9. **Session Disconnection (Logout)**: Displays confirmation dialog and terminates the active session, clearing the SDK session, cached data, and real-time WebSocket subscriptions.
-10. **App Version Display & Interactive Update Check**: Displays the live app version (`v{version}`) read from `package_info_plus` on every screen load, with no local cache. Manual update checks display an immediate inline loading spinner on the tile and footer.
-11. **Account Data Wipe (Debug)**: In debug builds (`kDebugMode`), provides an operation to purge all user domain data (drive files, moods, game history, bucket items, miss-you records) from PostgreSQL, Cloudflare R2, and local storage without invalidating authentication tokens.
-12. **Partnership Cancellation Request**: When paired (`AuthState.hasPartner`), a danger-styled tile above Logout opens a simple confirmation dialog and calls `partnership_request_cancel`. The couple is frozen, the partner is pushed, and the requester lands on `PartnerScreen` in the waiting state; a cooldown/error response keeps the user on Profile.
+6. **Couple Emoji Selection**: A "Couple emoji" tile under the "CONNECTION" group shows the shared emoji and opens the reusable `EmojiPickerSheet`; a pick calls `ProfileState.updateCoupleEmojis`, which writes `partnerships.couple_emojis` on the active partnership, updates the in-memory value and refreshes the partnership-scoped local cache.
+7. **Language & Localization Management**: Navigates to `/localization` to select between supported languages (Italian and English), persisting the preference across app restarts and dynamically switching localized string lookup.
+8. **Notification Preference Toggle**: VPSettingTile switch allowing users to toggle push/local notifications on or off, persisted locally via `StorageService` (`notifications_enabled`) and mirrored to `user_devices.notifications_enabled` so the backend stops targeting a disabled installation in foreground, background and terminated state.
+9. **Password Change Navigation**: Navigates to `/change-password` screen with current, new, and confirm password fields.
+10. **Session Disconnection (Logout)**: Displays confirmation dialog and terminates the active session, clearing the SDK session, cached data, and real-time WebSocket subscriptions.
+11. **App Version Display & Interactive Update Check**: Displays the live app version (`v{version}`) read from `package_info_plus` on every screen load, with no local cache. Manual update checks display an immediate inline loading spinner on the tile and footer.
+12. **Account Data Wipe (Debug)**: In debug builds (`kDebugMode`), provides an operation to purge all user domain data (drive files, moods, game history, bucket items, miss-you records) from PostgreSQL, Cloudflare R2, and local storage without invalidating authentication tokens.
+13. **Partnership Cancellation Request**: When paired (`AuthState.hasPartner`), a danger-styled tile above Logout opens a simple confirmation dialog and calls `partnership_request_cancel`. The couple is frozen, the partner is pushed, and the requester lands on `PartnerScreen` in the waiting state; a cooldown/error response keeps the user on Profile.
 
 ---
 
@@ -119,7 +120,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 - [`change_password_screen.dart`](file:///f:/JustUS/Flutter/lib/features/auth/screens/change_password_screen.dart): Form with text fields for current password, new password, and confirmation password.
 
 ### Key Logic & Repositories
-- [`profile_state.dart`](file:///f:/JustUS/Flutter/lib/features/settings/profile_state.dart): Manages `_userProfile`, `_partnerProfile`, `_isUploading`, `_anniversaryDate`, throttling server profile fetches (1-minute window), uploading profile photos, updating the display name, and calling `wipeAppData()`.
+- [`profile_state.dart`](file:///f:/JustUS/Flutter/lib/features/settings/profile_state.dart): Manages `_userProfile`, `_partnerProfile`, `_isUploading`, `_anniversaryDate`, `_coupleEmojis`, throttling server profile fetches (1-minute window), uploading profile photos, updating the display name, the anniversary date and the couple emoji, and calling `wipeAppData()`.
 - `PartnerState` / `PartnershipRepository` (partnership feature): the cancellation call `requestCancellation(partnershipId)` runs the RPC and fires the `cancellationRequested` push; the screen then refreshes both states and navigates to `PartnerScreen`.
 - [`user_repository.dart`](file:///f:/JustUS/Flutter/lib/features/settings/user_repository.dart): Contains API calls:
   - `fetchProfileByAuthId(authId)`: Queries `users` joined with `user_profiles`.
@@ -163,7 +164,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 
 ## State Management
 
-- `ProfileState`: Listens to user profile data, partner profile data, upload states, anniversary date, and the own-avatar cache version (`profilePicVersion`). `versionedProfilePicUrl` returns the user's `profilePicUrl` with `?v=<profile_pic_version>` appended (via `ApiService.versionedMediaUrl`) and is what `ProfileScreen`, `HomepageScreen` and `GameScreen` render. Notifies listeners on profile changes.
+- `ProfileState`: Listens to user profile data, partner profile data, upload states, anniversary date, the shared couple emoji (`coupleEmojis`), and the own-avatar cache version (`profilePicVersion`). `versionedProfilePicUrl` returns the user's `profilePicUrl` with `?v=<profile_pic_version>` appended (via `ApiService.versionedMediaUrl`) and is what `ProfileScreen`, `HomepageScreen` and `GameScreen` render. Notifies listeners on profile changes.
 - `LanguageProvider`: Extends `ChangeNotifier`, providing `locale` and notifying UI components when language changes.
 - `AuthState`: Manages session tokens and credentials. Provides `logout()` which revokes sessions and clears local storage.
 
@@ -211,7 +212,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 ## Error Handling
 
 - **Media Upload Failures**: Caught in `MediaService.uploadMedia()` with logging and exception rethrowing. `ProfileState` catches errors via `runSafe()`, clearing uploading status and presenting user feedback.
-- **Status Messages**: `ProfileState` owns the user-facing status text — `profile_photoUploading` while the photo upload runs, `profile_saved` on a completed display-name, photo, or anniversary update, and `profile_dataWiped` after a wipe — and `ProfileScreen` renders it through the `StateMessageListener` mixin (`clearMessage` after display). The wipe confirmation is state-owned too: `wipeAppData` runs the whole flow (wipe → `clear()` → `loadProfile(force: true)`) and sets `profile_dataWiped` last, so the reload no longer clips the message before the listener fires.
+- **Status Messages**: `ProfileState` owns the user-facing status text — `profile_photoUploading` while the photo upload runs, `profile_saved` on a completed display-name, photo, anniversary or couple-emoji update, and `profile_dataWiped` after a wipe — and `ProfileScreen` renders it through the `StateMessageListener` mixin (`clearMessage` after display). The wipe confirmation is state-owned too: `wipeAppData` runs the whole flow (wipe → `clear()` → `loadProfile(force: true)`) and sets `profile_dataWiped` last, so the reload no longer clips the message before the listener fires.
 - **Wipe Failures**: Handled via `ResultWrapper`. If backend returns non-success, an exception is thrown and an error SnackBar is displayed without clearing local state.
 - **Cancellation Request Failures**: `PartnerState.requestCancellation` returns the RPC error; `ErrorHandler` maps `API-VALIDATION-010` (not requestable) and `-013` (24h cooldown) to EN/IT messages and the screen stays on Profile.
 - **No Linked Partner**: `PartnershipRepository.fetchPartnerProfile()` raises `LOCAL-PARTNER-001` (`Partner non trovato.` / `Partner not found.`) only when the partnership lookup succeeds but contains no partner. A failed lookup keeps its original error (`DB-READ-001` etc.), and unrelated `DB-NOT_FOUND-001` cases still show the generic resource message.

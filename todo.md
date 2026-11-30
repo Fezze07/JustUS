@@ -86,7 +86,7 @@
 - **Acceptance**: Drive reactions use the shared picker and continue to save and display reactions correctly.
 
 ### 26.8 Add the couple emoji setting to ProfileScreen (🟡 MEDIUM)
-- [ ] **Status: ⬜ TODO**
+- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — added a `VPSettingTile` ("Emoji della coppia") under `CONNECTION` after the anniversary tile: it shows the current `ProfileState.coupleEmojis` in the trailing slot and opens the shared `EmojiPickerSheet` (title = the setting name, `initialEmoji` = the current value); picking a different emoji calls `ProfileState.updateCoupleEmojis`, picking the same one closes silently. The `Selector` now carries `coupleEmojis` as a sixth field. New IT/EN keys `profile_coupleEmojiTitle` / `profile_coupleEmojiSubtitle` and regenerated l10n · **Verification**: `flutter analyze` clean; `flutter gen-l10n`; `flutter test test/profile_screen_test.dart` 11 passed (new test taps the tile, picks 😀 and asserts `updateCoupleEmojis`); full `flutter test` 473 passed / 16 failed, all 16 pre-existing (26.13) · **Residual**: the tile is always shown (same convention as the anniversary tile), so without an accepted partnership the update surfaces the repository error; rendering the emoji between the avatars is 26.9
 - **Sources**: Agreed feature requirements.
 - **Files**: `Flutter/lib/features/settings/screens/profile_screen.dart`, `Flutter/lib/core/localization/intl_*.arb`.
 - **Defect**: Partners have no interface for changing their shared emoji.

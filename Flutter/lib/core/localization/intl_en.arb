@@ -108,6 +108,8 @@
   "profile_changePasswordSubtitle": "Change your account password",
   "profile_anniversaryTitle": "Anniversary",
   "profile_anniversaryEmpty": "Set your anniversary date",
+  "profile_coupleEmojiTitle": "Couple emoji",
+  "profile_coupleEmojiSubtitle": "Emoji shared with your partner",
   "profile_wipeDataTitle": "Wipe App Data",
   "profile_wipeDataSubtitle": "Reset all app data except your account",
   "profile_wipeConfirmTitle": "WIPE ALL DATA?",
