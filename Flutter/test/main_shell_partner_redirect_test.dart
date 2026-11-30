@@ -25,6 +25,9 @@ class _NoopProfileState extends ProfileState {
 
   @override
   User? get userProfile => User(id: 1, displayName: 'Me');
+
+  @override
+  String get coupleEmojis => '💜';
 }
 
 class _NoopHomepageState extends HomepageState {
@@ -149,6 +152,19 @@ void main() {
     expect(find.text('login-route'), findsOneWidget);
     expect(find.text('partner-route'), findsNothing);
     expect(auth.isLoggedIn, isFalse);
+  });
+
+  testWidgets('the homepage link node shows the shared couple emoji',
+      (tester) async {
+    _useLargeSurface(tester);
+    final auth = AuthState(authRepo: _NoopAuthRepository());
+    await _login(auth);
+    await auth.setPartner(partnerId: 7, displayName: 'Alex', partnershipId: 5);
+
+    await tester.pumpWidget(_app(auth));
+    await _pumpFrames(tester);
+
+    expect(find.text('💜'), findsOneWidget);
   });
 
   testWidgets('an authenticated user who loses the partner lands on Partner',

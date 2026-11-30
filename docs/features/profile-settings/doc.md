@@ -10,7 +10,7 @@ This document provides a reverse-engineering technical analysis of the end-to-en
 
 ## Functional Behavior
 
-1. **Connected Avatar & Partner Info**: Displays linked user and partner avatars in a dual-hero avatar badge connected by a neon gradient line. Displays user and partner usernames and the anniversary date badge.
+1. **Connected Avatar & Partner Info**: Displays linked user and partner avatars in a dual-hero avatar badge connected by the shared couple emoji and a neon gradient line. Displays user and partner usernames and the anniversary date badge.
 2. **Profile Image Picker & Upload**: Tapping the user avatar opens a camera/gallery bottom sheet (`MediaPickerService`), crops/resizes the image to max 512x512 pixels, compresses it to 80% JPEG quality, uploads it directly to Cloudflare R2 via a backend-signed PUT URL, and updates the `user_profiles` database record.
 3. **Display Name Editing**: An "IDENTITY" setting group lets the user edit their display name (required, max 60 chars) through an edit dialog wired to `ProfileState.updateDisplayName`. Edits persist to `user_profiles`, update local caches, and propagate to partner devices in realtime.
 4. **Partner Code Sharing**: Displays the user's unique partnership code with a single-tap copy action to the system clipboard.

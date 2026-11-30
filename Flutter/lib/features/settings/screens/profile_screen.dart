@@ -239,10 +239,11 @@ class _ProfileScreenState extends State<ProfileScreen>
                             ),
                           ),
                         ),
-                        // Heart Icon
+                        // Couple Emoji Node
                         Container(
                           width: 48,
                           height: 48,
+                          alignment: Alignment.center,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             gradient: LinearGradient(colors: [
@@ -257,8 +258,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                               ),
                             ],
                           ),
-                          child: Icon(Icons.favorite,
-                              color: context.palette.onPrimary, size: 28),
+                          child: Text(profileData.$6,
+                              style: const TextStyle(fontSize: 24)),
                         ),
                         // User Avatar (Left)
                         Positioned(

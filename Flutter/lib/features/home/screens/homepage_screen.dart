@@ -197,11 +197,12 @@ class _HomepageScreenState extends State<HomepageScreen>
 
   // ── Profile Section ────────────────────────────────────────────────────────
   Widget _buildProfileSection() {
-    return Selector<ProfileState, (String?, String?, DateTime?)>(
+    return Selector<ProfileState, (String?, String?, DateTime?, String)>(
       selector: (_, p) => (
         p.versionedProfilePicUrl,
         p.partnerProfile?.profilePicUrl,
         p.anniversaryDate,
+        p.coupleEmojis,
       ),
       builder: (context, profileData, _) {
         final auth = context.read<AuthState>();
@@ -254,7 +255,7 @@ class _HomepageScreenState extends State<HomepageScreen>
                               imageUrl: profileData.$1,
                               size: 72,
                             ),
-                            _GlassLinkNode(),
+                            _GlassLinkNode(emoji: profileData.$4),
                             VPUserAvatar(
                               name: auth.partnerDisplayName ??
                                   context.loc.common_partnerUpper,
@@ -651,13 +652,19 @@ class _NavIconButton extends StatelessWidget {
   }
 }
 
-/// The glassmorphic link node between the two avatars.
+/// The glassmorphic link node between the two avatars, showing the shared
+/// couple emoji.
 class _GlassLinkNode extends StatelessWidget {
+  final String emoji;
+
+  const _GlassLinkNode({required this.emoji});
+
   @override
   Widget build(BuildContext context) {
     return Container(
       width: 40,
       height: 40,
+      alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: context.palette.contentPrimary.withValues(alpha: 0.06),
@@ -671,11 +678,7 @@ class _GlassLinkNode extends StatelessWidget {
           ),
         ],
       ),
-      child: Icon(
-        Icons.link_rounded,
-        color: context.palette.homePrimary,
-        size: 20,
-      ),
+      child: Text(emoji, style: const TextStyle(fontSize: 20)),
     );
   }
 }

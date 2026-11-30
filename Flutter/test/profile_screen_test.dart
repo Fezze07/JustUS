@@ -49,10 +49,14 @@ class _FakeAuthState extends AuthState {
 class _FakeProfileState extends ProfileState {
   bool wipeResult = true;
   int wipeCalls = 0;
+  String coupleEmojiValue = '❤️';
   final List<String> coupleEmojiUpdates = [];
 
   @override
   User? get userProfile => User(id: 1, displayName: 'Me');
+
+  @override
+  String get coupleEmojis => coupleEmojiValue;
 
   @override
   Future<void> loadProfile({bool force = false}) async {}
@@ -191,6 +195,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(profile.coupleEmojiUpdates, ['😀']);
+  });
+
+  testWidgets('the header node and the setting show the shared couple emoji',
+      (tester) async {
+    final profile = _FakeProfileState()..coupleEmojiValue = '💜';
+    await pumpProfile(tester, hasPartner: true, profileState: profile);
+
+    expect(find.text('💜'), findsNWidgets(2));
   });
 
   testWidgets('the cancellation button is hidden without a partner',

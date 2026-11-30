@@ -122,10 +122,10 @@ User A (Sender)          HomepageState         Supabase DB         Realtime WS  
 
 ## Partner Avatar Rendering & Profile Linking
 
-- File: [homepage_screen.dart:204-282](file:///f:/JustUS/Flutter/lib/features/home/screens/homepage_screen.dart#L204-L282)
-- **Layout**: Renders two circular avatar columns (`VPUserAvatar`) connected by a central glass node (`_GlassLinkNode`) and gradient line.
+- File: [homepage_screen.dart:199-280](file:///f:/JustUS/Flutter/lib/features/home/screens/homepage_screen.dart#L199-L280)
+- **Layout**: Renders two circular avatar columns (`VPUserAvatar`) connected by a central glass node (`_GlassLinkNode`) that shows the shared couple emoji, plus a gradient line.
 - **Data Binding**:
-  - `ProfileState` selector listens for changes to user profile picture URL, partner profile picture URL, and anniversary date.
+  - `ProfileState` selector listens for changes to user profile picture URL, partner profile picture URL, anniversary date, and the shared couple emoji (`coupleEmojis`).
   - User avatar displays `context.loc.common_you` and user profile picture.
   - Partner avatar displays `auth.partnerDisplayName` and partner profile picture.
   - Images are loaded via `VPAvatar` → `ProtectedNetworkImage` (resolved signed R2 URL + auth headers, cached) with a person-icon placeholder.

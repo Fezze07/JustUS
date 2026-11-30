@@ -94,7 +94,7 @@
 - **Acceptance**: Both partners can open the setting, select an emoji, and update the same partnership value.
 
 ### 26.9 Display the shared emoji between the avatars (🟡 MEDIUM)
-- [ ] **Status: ⬜ TODO**
+- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `HomepageScreen._buildProfileSection()` now selects `ProfileState.coupleEmojis` as a fourth selector field and passes it to `_GlassLinkNode`, which renders the emoji inside its 40×40 glass circle instead of `Icons.link_rounded`; `ProfileScreen`'s 48×48 gradient node renders the emoji (already selected as `$6` in 26.8) instead of the fixed heart. Both screens read through `Selector<ProfileState>`, so a state/Realtime change repaints them · **Verification**: `flutter analyze` clean; `flutter test test/profile_screen_test.dart test/main_shell_partner_redirect_test.dart` 16 passed (new assertions: the homepage node shows 💜 and the profile header node + setting tile both show 💜); full `flutter test` 491 passed · **Residual**: unpaired users now see the default ❤️ on the homepage where the static link icon used to be
 - **Sources**: Agreed feature requirements.
 - **Files**: `Flutter/lib/features/home/screens/homepage_screen.dart`, `Flutter/lib/features/settings/screens/profile_screen.dart`.
 - **Defect**: The HomeScreen uses a fixed link icon between the avatars, while ProfileScreen uses a fixed heart icon.
