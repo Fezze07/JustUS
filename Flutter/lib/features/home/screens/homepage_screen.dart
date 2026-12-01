@@ -205,7 +205,8 @@ class _HomepageScreenState extends State<HomepageScreen>
         p.coupleEmojis,
       ),
       builder: (context, profileData, _) {
-        final auth = context.read<AuthState>();
+        final partnerDisplayName = context
+            .select<AuthState, String?>((auth) => auth.partnerDisplayName);
         return Container(
           padding: const EdgeInsets.symmetric(vertical: 32),
           child: Column(
@@ -257,7 +258,7 @@ class _HomepageScreenState extends State<HomepageScreen>
                             ),
                             _GlassLinkNode(emoji: profileData.$4),
                             VPUserAvatar(
-                              name: auth.partnerDisplayName ??
+                              name: partnerDisplayName ??
                                   context.loc.common_partnerUpper,
                               imageUrl: profileData.$2,
                               size: 72,

@@ -127,7 +127,7 @@ User A (Sender)          HomepageState         Supabase DB         Realtime WS  
 - **Data Binding**:
   - `ProfileState` selector listens for changes to user profile picture URL, partner profile picture URL, anniversary date, and the shared couple emoji (`coupleEmojis`).
   - User avatar displays `context.loc.common_you` and user profile picture.
-  - Partner avatar displays `auth.partnerDisplayName` and partner profile picture.
+  - Partner avatar displays `AuthState.partnerDisplayName`, observed via `context.select` so a realtime name change rebuilds the avatar without a `ProfileState` mutation, plus the partner profile picture.
   - Images are loaded via `VPAvatar` → `ProtectedNetworkImage` (resolved signed R2 URL + auth headers, cached) with a person-icon placeholder.
 - **Days Together Pill**: Below avatars, if `anniversaryDate` is set, calculates days elapsed since anniversary using `AppDateUtils.daysSince(anniversary)` and displays total days together.
 

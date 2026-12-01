@@ -167,6 +167,27 @@ void main() {
     expect(find.text('💜'), findsOneWidget);
   });
 
+  testWidgets('the homepage partner name rebuilds on an AuthState change',
+      (tester) async {
+    _useLargeSurface(tester);
+    final auth = AuthState(authRepo: _NoopAuthRepository());
+    await _login(auth);
+    await auth.setPartner(partnerId: 7, displayName: 'Alex', partnershipId: 5);
+
+    await tester.pumpWidget(_app(auth));
+    await _pumpFrames(tester);
+
+    expect(find.text('Alex'), findsOneWidget);
+
+    await auth.setPartner(
+        partnerId: 7, displayName: 'Bianca', partnershipId: 5);
+    await _pumpFrames(tester);
+
+    // No ProfileState mutation: only the AuthState name changed.
+    expect(find.text('Bianca'), findsOneWidget);
+    expect(find.text('Alex'), findsNothing);
+  });
+
   testWidgets('an authenticated user who loses the partner lands on Partner',
       (tester) async {
     _useLargeSurface(tester);
