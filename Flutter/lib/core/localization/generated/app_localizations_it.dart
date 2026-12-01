@@ -770,6 +770,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get game_noQuestionAvailable => 'Nessuna domanda disponibile';
 
   @override
+  String get game_allQuestionsCompleted =>
+      'Avete terminato tutte le domande, attendete nuovi aggiornamenti.';
+
+  @override
   String get update_availableTitle => 'Aggiornamento disponibile!';
 
   @override

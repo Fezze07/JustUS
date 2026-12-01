@@ -32,10 +32,10 @@ The game engages linked couples with relationship quiz questions ("Who is more l
 ### Component Roles
 
 1. **Flutter Frontend**:
-   - [game_screen.dart](file:///f:/JustUS/Flutter/lib/features/games/screens/game_screen.dart): Game tab UI. Renders the current-question card (`GameNewQuestionResponse`), the Option A / Option B voting buttons, the "you vs partner" answer status avatars, and the history entries (`GameHistoryItem`) via `GameHistoryCard`: the first page (five games), then a `mood_showMore` button ("Show more") fetches and appends the next page from the server. Empty states: `game_noQuestionAvailable` when the catalog has no question for the couple's locale, `game_allCaughtUp` otherwise. Header bell: sends an `answerReminder` push while the user is waiting for the partner, disabled the rest of the time.
-   - [game_state.dart](file:///f:/JustUS/Flutter/lib/features/games/game_state.dart): `GameState extends BaseState with CheckpointMixin`. Owns `_currentQuestion`, `_history`, `_historyOffset`, `_hasMoreHistory`, `_noQuestionAvailable` and the realtime handlers. `loadMoreHistory()` fetches the next page; the offset is the number of games already loaded, so local inserts/deletes cannot make the next page skip a game. Subscribes to `LanguageProvider` and refetches the active question + history (read-only) when the language changes; never inserts a question on a locale switch. Owns the reminder gate (`canRemindPartner`) and its 30-minute cooldown.
+   - [game_screen.dart](file:///f:/JustUS/Flutter/lib/features/games/screens/game_screen.dart): Game tab UI. Renders the current-question card (`GameNewQuestionResponse`), the Option A / Option B voting buttons, the "you vs partner" answer status avatars, and the history entries (`GameHistoryItem`) via `GameHistoryCard`: the first page (five games), then a `mood_showMore` button ("Show more") fetches and appends the next page from the server. Empty states: `game_noQuestionAvailable` when the catalog is empty for the couple's locale chain, `game_allQuestionsCompleted` when every catalog code was already played (no "new question" action), `game_allCaughtUp` otherwise. Header bell: sends an `answerReminder` push while the user is waiting for the partner, disabled the rest of the time.
+   - [game_state.dart](file:///f:/JustUS/Flutter/lib/features/games/game_state.dart): `GameState extends BaseState with CheckpointMixin`. Owns `_currentQuestion`, `_history`, `_historyOffset`, `_hasMoreHistory`, `_noQuestionAvailable`, `_allQuestionsCompleted` and the realtime handlers. `loadMoreHistory()` fetches the next page; the offset is the number of games already loaded, so local inserts/deletes cannot make the next page skip a game. Subscribes to `LanguageProvider` and refetches the active question + history (read-only) when the language changes; never inserts a question on a locale switch. Owns the reminder gate (`canRemindPartner`) and its 30-minute cooldown.
    - [game_repository.dart](file:///f:/JustUS/Flutter/lib/features/games/game_repository.dart): `GameRepository extends BaseRepository`. Game data access goes through Supabase (no backend route): `fetchActiveQuestion` (read-only), `fetchNewGameQuestion` (create-from-catalog-if-missing), `submitAnswer`, `fetchAnswerStatus`, `hasNewGameActivity` (checkpoint gate), `fetchGameHistory` (paged by game, newest first: `game_questions` page of `historyPageSize` = 5 with embedded `game_answers`, `.range(offset, offset + limit - 1)`). `sendAnswerReminder` is the exception: it posts to the backend `/notify/partner` endpoint.
-   - [game_question_bank_repository.dart](file:///f:/JustUS/Flutter/lib/features/games/game_question_bank_repository.dart): `GameQuestionBankRepository` — catalog access: `fetchQuestionText`, `fetchTextsForCodes`, and `pickQuestionForGame` (one-row `game_pick_question` RPC), all with locale fallback.
+   - [game_question_bank_repository.dart](file:///f:/JustUS/Flutter/lib/features/games/game_question_bank_repository.dart): `GameQuestionBankRepository` — catalog access: `fetchQuestionText`, `fetchTextsForCodes`, `pickQuestionForGame` (one-row `game_pick_question` RPC) and `checkAvailability` (same RPC, then a catalog count to tell "all played" from "empty"), all with locale fallback.
    - [game_models.dart](file:///f:/JustUS/Flutter/lib/features/games/game_models.dart): `GameQuestionBankItem` (catalog row), `GameNewQuestionResponse` (active question), `GameHistoryItem` (history row, with `isMatched`/`isDisagreed`), plus the shared helpers `resolvePlayerName` and `optionLabelFor`.
    - Realtime: [game_realtime_handler.dart](file:///f:/JustUS/Flutter/lib/core/realtime/handlers/game_realtime_handler.dart) routes `game_questions`/`game_answers` events into `GameState`; `game_questions` **insert/delete** dispatch immediately, every other game event is buffered FIFO in `game_event_buffer.dart` and flushed in delivery order.
 
@@ -86,6 +86,8 @@ The game engages linked couples with relationship quiz questions ("Who is more l
          │     ├── game_answers.updated_at (user_id IN [uid, partnerId]) via CacheService.kGameAnswers
          │     └── else game_questions.created_at (partnership_id) via CacheService.kGameQuestions
          └── _fetchAllInBackground (unawaited): Future.wait([fetchHistory, _fetchActiveQuestion])
+               └── if no active question remains → _checkQuestionAvailability()
+                     (distinguishes unused / all-played / empty catalog)
 
 2. Read the active question (read-only, never inserts)
    │
@@ -93,11 +95,21 @@ The game engages linked couples with relationship quiz questions ("Who is more l
          ├── getActivePartnership() → partnershipId + partnerId (throws if none)
          ├── SELECT game_questions WHERE partnership_id = ? AND status != 'both_answered'
          │     ORDER BY created_at DESC LIMIT 1
-         ├── if none → return null (GameState sets _noQuestionAvailable)
+         ├── if none → return null (GameState sets _noQuestionAvailable, then
+         │     refines it via _checkQuestionAvailability)
          ├── SELECT game_answers.user_id WHERE game_id = ? → hasAnswered / partnerAnswered
          ├── resolve text via GameQuestionBankRepository.fetchQuestionText(question_code, locale)
          │     (walks LanguageHelper.localeChain: requested locale → app fallback)
          └── build GameNewQuestionResponse with optionA/optionB = partner display names
+
+2b. Refine the empty state (read-only)
+   │
+   └── GameState._checkQuestionAvailability → GameRepository.checkQuestionAvailability
+         → GameQuestionBankRepository.checkAvailability:
+           ├── game_pick_question(partnership_id, locale chain) returns a row → available
+           ├── no row, catalog count > 0 → allCompleted (every code was played)
+           └── no row, catalog count = 0 → emptyCatalogue
+         A failed request keeps the current empty state (never assumes exhausted).
 
 3. Create a question if the couple has none (user taps "find another one")
    │
@@ -107,7 +119,8 @@ The game engages linked couples with relationship quiz questions ("Who is more l
          │     one unused row, preferring the first locale with an unused code;
          │     codes already played by the couple are excluded in every locale
          ├── if no unused question remains (or no catalogue row) → Success(null)
-         │     → GameState sets noQuestionAvailable and clears any cached question
+         │     → GameState sets noQuestionAvailable, clears any cached question and
+         │       re-checks availability (all-completed vs empty catalog)
          ├── random swap: userIdA / userIdB = (child, partner) or (partner, child)
          ├── INSERT game_questions (partnership_id, question_code, status: 'pending',
          │     user_id_a, user_id_b) → RETURN id, status, users
@@ -205,6 +218,7 @@ The game engages linked couples with relationship quiz questions ("Who is more l
 | Runtime language switch | **IMPLEMENTED** | `GameState` read-only refetch on `LanguageProvider` change |
 | Read-only active-question fetch | **IMPLEMENTED** | `fetchActiveQuestion` never inserts/notifies |
 | Empty-catalog state | **IMPLEMENTED** | `pickQuestionForGame` → `Success(null)` → `noQuestionAvailable` |
+| All-questions-completed state | **IMPLEMENTED** | `checkQuestionAvailability` → `allCompleted` → `game_allQuestionsCompleted` with no "new question" action |
 | Partner A/B option mapping | **IMPLEMENTED** | Random creator/partner order; display names |
 | Realtime answer sync + FIFO burst handling | **IMPLEMENTED** | `GameRealtimeHandler` + `GameEventBuffer` |
 | Server-side completion trigger | **IMPLEMENTED** | `tr_game_answers_update_question_status` → `'both_answered'` |

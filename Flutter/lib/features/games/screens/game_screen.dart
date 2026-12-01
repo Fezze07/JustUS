@@ -64,12 +64,13 @@ class _GameScreenState extends State<GameScreen>
 
                       // Daily Game Card
                       Selector<GameState,
-                          (GameNewQuestionResponse?, bool, bool, bool)>(
+                          (GameNewQuestionResponse?, bool, bool, bool, bool)>(
                         selector: (_, s) => (
                           s.currentQuestion,
                           s.isFetchingQuestion,
                           s.isLoading,
-                          s.noQuestionAvailable
+                          s.noQuestionAvailable,
+                          s.allQuestionsCompleted,
                         ),
                         builder: (context, _, __) =>
                             _buildDailyGameCard(context.read<GameState>()),
@@ -331,23 +332,28 @@ class _GameScreenState extends State<GameScreen>
                             size: 64, color: context.palette.accentGreen),
                         const SizedBox(height: 16),
                         Text(
-                          state.noQuestionAvailable
-                              ? context.loc.game_noQuestionAvailable
-                              : context.loc.game_allCaughtUp,
+                          state.allQuestionsCompleted
+                              ? context.loc.game_allQuestionsCompleted
+                              : state.noQuestionAvailable
+                                  ? context.loc.game_noQuestionAvailable
+                                  : context.loc.game_allCaughtUp,
                           textAlign: TextAlign.center,
                           style: GoogleFonts.plusJakartaSans(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
                               color: context.palette.contentPrimary),
                         ),
-                        const SizedBox(height: 8),
-                        TextButton(
-                          onPressed: () => state.fetchNewQuestion(),
-                          child: Text(
-                            context.loc.game_tryFetchingAgain,
-                            style: TextStyle(color: context.palette.accentBlue),
+                        if (!state.allQuestionsCompleted) ...[
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: () => state.fetchNewQuestion(),
+                            child: Text(
+                              context.loc.game_tryFetchingAgain,
+                              style:
+                                  TextStyle(color: context.palette.accentBlue),
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),

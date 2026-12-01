@@ -291,6 +291,7 @@
   "game_remindPartner": "Invia un promemoria",
   "game_reminderSent": "Promemoria inviato!",
   "game_noQuestionAvailable": "Nessuna domanda disponibile",
+  "game_allQuestionsCompleted": "Avete terminato tutte le domande, attendete nuovi aggiornamenti.",
   "update_availableTitle": "Aggiornamento disponibile!",
   "update_newVersion": "È disponibile una nuova versione di JustUS.",
   "update_changelogTitle": "Novità:",

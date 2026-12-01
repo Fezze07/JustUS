@@ -1538,6 +1538,12 @@ abstract class AppLocalizations {
   /// **'Nessuna domanda disponibile'**
   String get game_noQuestionAvailable;
 
+  /// No description provided for @game_allQuestionsCompleted.
+  ///
+  /// In it, this message translates to:
+  /// **'Avete terminato tutte le domande, attendete nuovi aggiornamenti.'**
+  String get game_allQuestionsCompleted;
+
   /// No description provided for @update_availableTitle.
   ///
   /// In it, this message translates to:
