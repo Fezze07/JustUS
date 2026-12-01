@@ -3,7 +3,7 @@
 > **Purpose**: the live worklist for verified defects. Everything already closed is archived in [`docs/fixing-phase-log.md`](docs/fixing-phase-log.md) (→ Outcome by phase, → Item index, → Decisions of record).
 > **This file is tracked and committed with each fix.** Rules for working an item: `.agents/skills/fix-workflow/SKILL.md`.
 > **How to use**: tick `[ ]` → `[x]` as you complete an item. Each item lists the source doc(s), target `file:line`, the exact defect, the concrete fix and acceptance criteria.
-> **Finding-ID prefixes**: `17.x` media delivery, `18.x` retention/backend safety, `21.x` schema/RLS/DB invariants, `22.x` docs/dead code, `23.x` regression tests, `24.x` first-use correctness/security, `25.x` auth/logout/session lifecycle.
+> **Finding-ID prefixes**: `17.x` media delivery, `18.x` retention/backend safety, `21.x` schema/RLS/DB invariants, `22.x` docs/dead code, `23.x` regression tests, `24.x` first-use correctness/security, `25.x` auth/logout/session lifecycle, `32.x` auth/navigation test fidelity, `33.x` lifecycle and async test reliability, `34.x` backend test infrastructure.
 >
 > **Priority tags**:
 > - 🔴 `CRITICAL` — breaks core flows or leaks data for real users
@@ -12,6 +12,8 @@
 > - 🟢 `LOW` — cleanup, dead code, docs, test coverage
 
 **Latest audit baseline (2026-11-24, branch `dev`)**: Flutter analysis clean and **439 tests passed**; `Backend/npm test` **305 passed / 27 suites**, lint 0 errors / 4 warnings; backend syntax and circular-dependency checks passed; duplication scan exited 0 (with reported clones). `npm run validate` could not start in this Windows PowerShell environment because `bash` is unavailable. SQL scripts were not run locally (no `bash` or `psql`); read-only checks against the linked Supabase project are documented in the audit. The Android debug build did not complete with the installed JDK 26; a build on the CI's JDK 21 and a signed release build remain unverified.
+
+**Test-suite fidelity audit (2026-12-01, branch `dev`)**: static/read-only review of 85 Flutter test files, 27 Backend Jest test files and 21 SQL test files. No tests were executed during this audit. Findings and coverage gaps are tracked in Phases 32–34; the SQL runner's optional-skip behavior is tracked in 34.2.
 
 ---
 
@@ -441,6 +443,165 @@ CORREZIONI DOPO FULL TEST MANUALE:
 - **Defect**: Returning to Favorites always triggers a full `v_drive_dashboard` request, causing an unnecessary loading cycle even when the list has not changed.
 - **Fix**: Add a persistent, partnership-scoped cache for favorites and a lightweight revalidation mechanism that detects changes in `public.favorites`. Restore cached favorites immediately and fetch the list again only when changes are detected or an explicit refresh is requested. Preserve independent pagination and optimistic favorite updates. Do not rely exclusively on `drive_change_probe()` unless it is extended to cover favorite changes.
 - **Acceptance**: The first Favorites visit loads and caches the list. Returning without changes displays cached content without another full favorites request. When favorites change, the list refreshes correctly. Pull-to-refresh forces a full fetch, and pagination, adding and removing favorites continue working correctly.
+
+
+## Phase 32 — Authentication & screen-flow test fidelity (🟡 MEDIUM)
+
+### 32.1 Exercise the production partnership route after login (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: `Flutter/test/auth_navigation_consistency_test.dart` manually calls `repo.getPartnership()` and `authState.syncPartnership(...)`, then supplies a custom `MaterialApp` route that reimplements `MainShell`'s post-frame redirect. The test can pass without exercising the production route resolver and `MainShell` together.
+- **Sources**: Test-suite audit (F-01); current-code review.
+- **Files**: `Flutter/test/auth_navigation_consistency_test.dart:58,68-86`, `Flutter/lib/shared/utils/auth/auth_navigation_utils.dart:9-31`, `Flutter/lib/features/home/screens/main_shell.dart:131-136`.
+- **Defect**: The test prepares the state and reproduces production navigation logic inside the test, so a regression in the real route table or `MainShell` redirect can remain undetected.
+- **Fix**: Drive the test through the production route table and real `MainShell`. Keep `AuthState`, `PartnerState` and their lifecycle behavior real; fake only the partnership repository response. Remove the manual `getPartnership()`/`syncPartnership()` setup and the custom redirect route.
+- **Acceptance**: The test starts from the real login/navigation flow, exercises the failed initial partnership lookup and subsequent successful route-time lookup, and verifies the actual app settles on the correct screen with `AuthState` and `PartnerState` reconciled.
+
+### 32.2 Keep the real AuthState logout teardown in the disposal-race test (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: `_ControllableLogoutAuthState.logout()` (`Flutter/test/logout_navigation_lifecycle_test.dart:14-25`) replaces the production method with a Completer gate and a boolean. The test therefore never runs installation revocation, Supabase sign-out, cache/storage clearing, identity invalidation or feature-state reset.
+- **Sources**: Test-suite audit (F-02); current-code review.
+- **Files**: `Flutter/test/logout_navigation_lifecycle_test.dart:14-25,71`, `Flutter/lib/features/auth/auth_state.dart:884-911`, `Flutter/lib/shared/utils/auth/logout_utils.dart:37-40`.
+- **Defect**: The test verifies navigation around a fake teardown, not whether the real logout sequence remains safe when the initiating screen is disposed during an awaited operation.
+- **Fix**: Use the production `AuthState.logout()` implementation and control only the external repository operation with a Completer-backed fake `AuthRepository`. Preserve the screen-disposal timing and assert the real teardown completes before navigation.
+- **Acceptance**: The test blocks the real sign-out/revocation boundary, disposes the caller screen, releases the Completer, and verifies that the production logout sequence clears the session and still reaches Login without using the disposed context.
+
+### 32.3 Trigger logout through the actual ProfileScreen controls (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: `main_shell_partner_redirect_test.dart` selects Profile using `MainShellState.switchToTab(6)` and invokes `LogoutUtils.performLogout(profileContext)` directly (`:141-149`). The stale-redirect test also changes a fake auth boolean in a post-frame callback instead of performing logout (`:191-203`).
+- **Sources**: Test-suite audit (F-03); current-code review.
+- **Files**: `Flutter/test/main_shell_partner_redirect_test.dart:141-149,191-203`, `Flutter/lib/features/settings/screens/profile_screen.dart:99-100`, `Flutter/lib/shared/utils/auth/logout_utils.dart:9-40`, `Flutter/lib/features/home/screens/main_shell.dart:131-136`.
+- **Defect**: These tests bypass the user's tab selection, logout button, confirmation dialog and production `AuthState.logout()` transition. They cannot catch a broken UI callback or a redirect that runs against a stale session.
+- **Fix**: Exercise the real tab control, tap the ProfileScreen logout action, confirm the dialog, and use real `AuthState` with only external auth/repository boundaries faked. Coordinate the in-flight teardown with Completers instead of toggling `isLoggedIn` manually.
+- **Acceptance**: A widget test reaches Profile through the actual tab UI, confirms logout through the visible dialog, waits for the real logout operation, and verifies that Login is the final route and no queued partnership redirect runs afterward.
+
+### 32.4 Register logout feature-state cleanup through RealtimeSyncScope (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: `logout_state_reset_test.dart:180-188` and `logout_unconditional_test.dart:142` assign `auth.onClearFeatureStates` directly. Production registers this callback inside `RealtimeSyncScope.didChangeDependencies()` and creates/starts the realtime service there.
+- **Sources**: Test-suite audit (F-04); missing RealtimeSyncScope integration coverage.
+- **Files**: `Flutter/test/logout_state_reset_test.dart:180-188`, `Flutter/test/logout_unconditional_test.dart:142-144`, `Flutter/test/realtime_sync_service_test.dart:239-270,370-454`, `Flutter/lib/core/realtime/realtime_sync_scope.dart:22-46,104-110`, `Flutter/lib/features/auth/auth_state.dart:910`.
+- **Defect**: Manually assigning the callback duplicates production wiring and allows the logout tests to pass even if the app root stops registering feature-state cleanup or fails to dispose the realtime service.
+- **Fix**: Mount the real `RealtimeSyncScope` in the logout integration tests and let it register `onClearFeatureStates`. Add focused scope-level coverage for provider wiring, service startup and disposal. Keep only external Supabase/realtime boundaries fake; do not recreate the callback in test setup.
+- **Acceptance**: With the production scope mounted, a real `AuthState.logout()` clears the registered feature states without test-assigned callbacks. Unmounting the scope disposes its service and subscriptions, and the test fails if either registration or cleanup is removed.
+
+### 32.5 Start logout reset coverage from a genuinely authenticated AuthState (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: `logout_state_reset_test.dart` saves `userId` to `StorageService` in setup (`:160-162`) but never establishes an access token in `AuthState`. `AuthState.isLoggedIn` is derived from `_accessToken`, not the stored user ID, so the test enters `logout()` already logged out and its final `isLoggedIn == false` assertion is vacuous. `_revokeInstallationId()` is skipped by its logged-in guard.
+- **Sources**: Test-suite audit (F-06); current-code review.
+- **Files**: `Flutter/test/logout_state_reset_test.dart:160-162,190-190,250-252`, `Flutter/lib/features/auth/auth_state.dart:92,735-746,961-963`.
+- **Defect**: The reset test does not exercise the authenticated logout path even though its storage fixture appears to represent a logged-in user; installation revocation and the before/after session transition are not verified.
+- **Fix**: Establish the session through `AuthState.setLoginData()` (or the same production login path used by the app), then configure the fake repository/installation-ID boundary to observe revocation. Keep stored profile data as test fixtures, not as a substitute for the in-memory auth session.
+- **Acceptance**: Assert `auth.isLoggedIn == true` before logout, verify the authenticated revoke/sign-out path is reached exactly as configured, and assert `auth.isLoggedIn == false` only after the real teardown completes. The test must fail if logout begins without a valid in-memory session.
+
+### 32.6 Exercise PartnerScreen startup with production feature states (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: `partner_screen_test.dart` supplies `_FakeAuthState` and `_FakeProfileState` (`:98-134`) even though `PartnerScreen.initState()` is responsible for calling `ProfileState.loadProfile()`, `AuthState.fetchInvitations()` and `PartnerState.fetchPartnership()` (`partner_screen.dart:29-36`). Its setup also writes a stored user ID for every test, including the signed-out case (`:172-174`).
+- **Sources**: Test-suite audit (F-05); current-code review.
+- **Files**: `Flutter/test/partner_screen_test.dart:98-134,172-190,218-220`, `Flutter/lib/features/partnership/screens/partner_screen.dart:29-36`.
+- **Defect**: Lifecycle-sensitive widget coverage bypasses the real auth/profile state implementations, and the signed-out fixture combines a stored user ID with a fake unauthenticated state. This can hide missing startup loads and inconsistent session bootstrap.
+- **Fix**: Add production-flow widget coverage using real `AuthState`, `ProfileState` and `PartnerState`, with fake external repositories only. Keep isolated presentation tests separate where useful, and seed stored user identity only in scenarios whose real auth session is authenticated.
+- **Acceptance**: Pumping `PartnerScreen` through the normal provider tree triggers the expected profile, invitation and partnership loads. The signed-out scenario has no authenticated storage/session residue and remains on the correct route without manual state preparation.
+
+### 32.7 Exercise ProfileScreen lifecycle and actions with production state (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: `profile_screen_test.dart` replaces `AuthState` and `ProfileState` with fakes and `RealtimeSyncService` with a mock (`:34-76,94-116`). Production `ProfileScreen.initState()` loads the profile, while the logout and wipe actions depend on the real auth, profile and realtime state contracts.
+- **Sources**: Test-suite audit (F-05); current-code review.
+- **Files**: `Flutter/test/profile_screen_test.dart:34-76,94-116,327-352`, `Flutter/lib/features/settings/screens/profile_screen.dart:43-47,99-100`, `Flutter/lib/core/realtime/realtime_sync_scope.dart:22-46`.
+- **Defect**: The screen tests can verify rendered controls against fake behavior while missing regressions in profile loading, session state, wipe/logout side effects and realtime-scope integration.
+- **Fix**: Add production-state widget scenarios for profile startup and the lifecycle-sensitive actions. Use real `AuthState`, `ProfileState` and the real scope; fake external repositories, storage plugins and platform services only. Retain narrow fake-backed tests only for presentation-only cases.
+- **Acceptance**: Mounting the screen triggers the real profile load; tapping the relevant actions runs the production state methods and produces the expected repository calls and state transitions. No test manually calls the state load method to compensate for a missing screen lifecycle.
+
+## Phase 33 — Lifecycle, realtime & async test determinism (🟢 LOW)
+
+### 33.1 Let MoodScreen load its own initial mood (🟢 LOW)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: `mood_screen_test.dart:168-172` calls `state.fetchMyMood()` before mounting `MoodScreen` so the picker duplicate guard sees an existing mood. Production screen loading goes through `MoodScreen.loadData()` and `MoodState.initMoodScreen()`.
+- **Sources**: Test-suite audit (F-07); current-code review.
+- **Files**: `Flutter/test/mood_screen_test.dart:168-184`, `Flutter/lib/features/mood/screens/mood_screen.dart:28-34`, `Flutter/lib/features/mood/mood_state.dart:46-58,174-185`, `Flutter/lib/core/realtime/realtime_sync_service.dart:233-260`.
+- **Defect**: The test manually performs the initial fetch that the production screen/bootstrap is responsible for, so it cannot detect a regression that leaves the current mood unloaded when the user opens MoodScreen.
+- **Fix**: Mount the screen under the same production bootstrap/scope used by the app and provide only a fake mood repository. Remove the pre-pump `fetchMyMood()` call and let the normal screen lifecycle populate `userMood`.
+- **Acceptance**: The duplicate-selection test begins with an empty in-memory `MoodState`, pumps the real screen/provider tree, and observes the initial mood load before tapping the already-selected emoji. No test-only fetch is required.
+
+### 33.2 Dispatch Bucket lifecycle changes through Flutter's binding (🟢 LOW)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: `bucket_flush_test.dart:41` directly calls `state.didChangeAppLifecycleState(AppLifecycleState.paused)`. Production relies on `BucketState` registering itself as a `WidgetsBindingObserver` in its constructor.
+- **Sources**: Test-suite audit (F-08); current-code review.
+- **Files**: `Flutter/test/bucket_flush_test.dart:41`, `Flutter/lib/features/bucket_list/bucket_state.dart:15,51-63`.
+- **Defect**: Directly invoking the observer callback tests its implementation but not the registration that makes Flutter deliver the lifecycle event in production.
+- **Fix**: Dispatch the pause event through `tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused)` (or the supported binding lifecycle dispatcher) while the real state/provider is mounted. Unmount the provider when verifying observer removal.
+- **Acceptance**: A binding-dispatched pause flushes pending bucket data without a direct call to `didChangeAppLifecycleState`; after disposal, later lifecycle events do not reach the state.
+
+### 33.3 Test MoodRealtimeHandler through its registered handle entry point (🟢 LOW)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: two tests call `MoodRealtimeHandler.onNewEvent()` directly (`mood_realtime_handler_test.dart:88-113`). The production `RealtimeSyncService` registers `MoodRealtimeHandler.handle`, whose relevance filter returns before `onNewEvent` for a payload without a relevant `user_id`; the test comment explicitly acknowledges that its null-ID case is unreachable through `handle()`.
+- **Sources**: Test-suite audit (F-09); current-code review.
+- **Files**: `Flutter/test/mood_realtime_handler_test.dart:88-113`, `Flutter/lib/core/realtime/handlers/mood_realtime_handler.dart:16-28`, `Flutter/lib/core/realtime/realtime_sync_service.dart:74-78`.
+- **Defect**: Calling an internal template-method hook bypasses the public event pipeline and creates coverage for a state the production binding cannot deliver.
+- **Fix**: Route test payloads through `handler.handle()` and cover only events that pass the production relevance filter. Remove the unreachable direct-hook null-ID test or move any genuinely shared decoding invariant to a separately testable helper; do not call `onNewEvent()` directly.
+- **Acceptance**: Every handler behavior test enters through `handle()` with production-shaped payloads. The tests verify relevant-user coalescing and ignored irrelevant events without directly invoking the subclass hook.
+
+### 33.4 Replace BaseState timing delays with observable completion signals (🟢 LOW)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: `base_state_test.dart` uses fixed `Future.delayed` waits (20–40 ms and repeated 20 ms waits at lines 489, 498, 512, 631, 680, 703 and 721) to observe fire-and-forget `loadWithChangeDetection()` work.
+- **Sources**: Test-suite audit (F-10); current-code review.
+- **Files**: `Flutter/test/base_state_test.dart:472,484-512,631,680,703,721`, `Flutter/lib/core/state/base_state.dart:56-69`.
+- **Defect**: The assertions depend on wall-clock timing rather than the completion of the network-fetch/error-handler operation. Slow CI can fail a correct implementation, while a scheduling change can make the test pass before the relevant work finishes.
+- **Fix**: Add Completer-backed signals to the fake cache/probe/fetch callbacks and await the exact started/completed/error-handled event. Keep a separate assertion that the public method returns before the fire-and-forget fetch finishes.
+- **Acceptance**: The tests deterministically prove both sides of the contract: `loadWithChangeDetection()` returns without waiting for the background fetch, and the test can then await that fetch or its handled error without arbitrary delays.
+
+### 33.5 Replace GameState polling loops with repository completion gates (🟢 LOW)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: `game_state_test.dart:245,262,286,326` polls cache/state up to 50 times with 10 ms delays while locale refresh and cold-start network work run in the background.
+- **Sources**: Test-suite audit (F-10); current-code review.
+- **Files**: `Flutter/test/game_state_test.dart:245-286,326`, `Flutter/lib/features/games/game_state.dart`.
+- **Defect**: The tests infer completion from repeated reads and elapsed time instead of synchronizing with the repository operations that cause the state change.
+- **Fix**: Give the fake `GameRepository` explicit Completers for active-question and history fetch start/completion, and await those signals before asserting cache and state transitions. Preserve assertions that the production listener starts the requests without the test calling internal refresh methods.
+- **Acceptance**: Locale refresh, partner-created cold-start restoration and stale-cache removal tests complete without polling loops or fixed sleeps, and each assertion runs only after the relevant repository operation has settled.
+
+### 33.6 Replace PartnerState started-flag polling with a Completer (🟢 LOW)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: `partner_state_test.dart:309-310,334-335,358-360` repeatedly yields with `Future.delayed(Duration.zero)` until `repository.started` becomes true, even though each operation already uses a result gate.
+- **Sources**: Test-suite audit (F-10); current-code review.
+- **Files**: `Flutter/test/partner_state_test.dart:309-310,334-335,358-360`.
+- **Defect**: The tests spin the event queue to detect request start, obscuring the exact ordering they intend to control.
+- **Fix**: Add a `Completer<void> started` to the fake repository and complete it at the request boundary. Await `started.future`, then release the existing result gate to control completion.
+- **Acceptance**: All three tests coordinate request start and result completion through explicit Completers and contain no `Duration.zero` polling loop.
+
+### 33.7 Await signup confirmation event handling instead of counting microtask turns (🟢 LOW)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test code: `signup_confirmation_prefill_test.dart:137-138,193-194,220-221` awaits two `Future.delayed(Duration.zero)` turns after emitting Supabase auth events to give the asynchronous listener time to run.
+- **Sources**: Test-suite audit (F-10); current-code review.
+- **Files**: `Flutter/test/signup_confirmation_prefill_test.dart:15-25,132-138,189-194,216-221`, `Flutter/lib/features/auth/auth_state.dart:884-910`.
+- **Defect**: The test relies on an assumed number of event-loop turns rather than knowing when the auth listener has completed the confirmation/revocation work.
+- **Fix**: Expose a test-observable completion signal at the fake auth repository/listener boundary, or await a Completer completed by the expected repository operation. Do not add delays or production-only test hooks.
+- **Acceptance**: Confirmation and unrelated-event tests await the specific observable event they care about and pass deterministically without double-zero delays.
+
+## Phase 34 — Backend test infrastructure & suite gates (🟡 MEDIUM)
+
+### 34.1 Make unconfigured Supabase mock operations fail closed (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current test helper: `mockSupabase.js` gives `upsert`, `maybeSingle` and `single` successful default results (`data: null, error: null`). An unexpected terminal database call can therefore look like a valid empty/successful response instead of failing the test.
+- **Sources**: Test-suite audit (F-11); current-code review.
+- **Files**: `Backend/test/support/mockSupabase.js:1-16`, `Backend/test/auth.routes.test.js`, `Backend/test/media.routes.test.js`, `Backend/test/partnership.routes.test.js`, `Backend/test/security-integration.test.js`.
+- **Defect**: The shared Supabase fake silently accepts unconfigured query endings, allowing route/security tests to pass when production performs a database operation the test did not explicitly expect.
+- **Fix**: Make unconfigured terminal operations (`upsert`, `maybeSingle`, `single`, and equivalent terminal methods) reject or throw by default. Configure the expected result explicitly in each test that reaches the operation; make unexpected table/query usage fail with an actionable message.
+- **Acceptance**: An unconfigured terminal call fails the test immediately. Existing route and security tests still pass after every expected query is explicitly configured, and a deliberately unexpected query cannot return a default success.
+
+### 34.2 Make full validation fail when the SQL suite is skipped (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current runner: `scripts/test-all.sh` invokes `run-sql-tests.sh` without setting `SQL_REQUIRED=1` (`:191`). When no database URL or `psql` is available, the SQL runner exits with status 0 and reports the SQL tests as skipped (`run-sql-tests.sh:21-22,89-113`). A green `npm run validate` can therefore omit all 21 SQL test files.
+- **Sources**: Test-suite audit; current-code review of the root test runner.
+- **Files**: `package.json:6-9`, `scripts/test-all.sh:187-196`, `scripts/run-sql-tests.sh:21-22,89-113`.
+- **Defect**: The full validation command does not distinguish an intentional offline run from a complete test run at its exit status; missing SQL prerequisites can leave the SQL suite unexecuted while validation succeeds.
+- **Fix**: Preserve an explicit offline/local mode, but make CI and the full validation path set `SQL_REQUIRED=1` when SQL coverage is expected. Ensure the final summary distinguishes `SKIPPED` from `PASSED`; do not silently treat a skipped SQL suite as a complete validation.
+- **Acceptance**: CI/full validation fails when SQL tests are required but the database URL or `psql` is unavailable, and passes only after all SQL files have run successfully. An explicitly selected offline run remains usable and reports the SQL stage as skipped.
+
+## Finding-to-section index — Test suite audit
+
+| Finding | Todo item(s) |
+| :--- | :--- |
+| F-01 | 32.1 |
+| F-02 | 32.2 |
+| F-03 | 32.3 |
+| F-04 + missing RealtimeSyncScope integration coverage | 32.4 |
+| F-05 | 32.6, 32.7 |
+| F-06 | 32.5 |
+| F-07 | 33.1 |
+| F-08 | 33.2 |
+| F-09 | 33.3 |
+| F-10 | 33.4–33.7 |
+| F-11 | 34.1 |
+| SQL runner skip gate | 34.2 |
+
+## Suggested fix order — Test suite
+
+1. **Auth and screen-flow fidelity** — 32.1 → 32.2 → 32.3 → 32.4 → 32.5 → 32.6 → 32.7. These protect the production login/logout/navigation lifecycle and its state cleanup.
+2. **Lifecycle and deterministic async tests** — 33.1 → 33.2 → 33.3 → 33.4 → 33.5 → 33.6 → 33.7. These remove test-only setup and timing assumptions from the app's normal execution paths.
+3. **Backend and full-suite gates** — 34.1 → 34.2. These make unexpected database calls and incomplete validation visible.
+
 
 ## Known non-bugs & deliberate decisions
 
