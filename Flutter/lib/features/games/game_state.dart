@@ -67,7 +67,7 @@ class GameState extends BaseState with CheckpointMixin {
   bool _hasMoreHistory = false;
   bool _isLoadingMoreHistory = false;
   bool _isFetchingQuestion = false;
-  bool _noQuestionAvailable = false;
+  bool _noQuestionAvailable = true;
   int? _currentUserId;
   Timer? _reminderCooldown;
   int? _remindedQuestionId;
@@ -110,6 +110,7 @@ class GameState extends BaseState with CheckpointMixin {
     final cached = await StorageService.getCachedGameQuestion();
     if (cached != null) {
       _currentQuestion = await _resolveCachedNames(cached);
+      _noQuestionAvailable = false;
     } else {
       // The language change clears the question cache (G3): make sure the
       // in-memory question in the old language does not survive an empty
@@ -647,7 +648,7 @@ class GameState extends BaseState with CheckpointMixin {
     _isLoadingMoreHistory = false;
     _currentUserId = null;
     _isFetchingQuestion = false;
-    _noQuestionAvailable = false;
+    _noQuestionAvailable = true;
     _reminderCooldown?.cancel();
     _remindedQuestionId = null;
     _isSendingReminder = false;

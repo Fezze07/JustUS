@@ -87,6 +87,57 @@ void main() {
         'Chi dei due organizza meglio i test?');
   });
 
+  test('a cold start starts in the no-question-available empty state', () {
+    final state = GameState(repository: FakeGameRepository());
+
+    expect(state.noQuestionAvailable, isTrue,
+        reason: 'the first active-question fetch has not run yet');
+  });
+
+  test('init() with a cached question leaves the catalogue available',
+      () async {
+    await StorageService.saveGameQuestion(GameNewQuestionResponse(
+        id: 500,
+        question: 'Cached question',
+        optionA: 'A',
+        optionB: 'B',
+        userIdA: 1,
+        userIdB: 2,
+        status: 'pending'));
+    final state = GameState(repository: FakeGameRepository());
+    expect(state.noQuestionAvailable, isTrue);
+
+    await state.init();
+
+    expect(state.currentQuestion?.id, 500);
+    expect(state.noQuestionAvailable, isFalse);
+  });
+
+  test('clear() restores the initial no-question-available state', () async {
+    final state = GameState(repository: FakeGameRepository());
+    await state.fetchNewQuestion();
+    expect(state.noQuestionAvailable, isFalse);
+
+    state.clear();
+
+    expect(state.currentQuestion, isNull);
+    expect(state.noQuestionAvailable, isTrue);
+  });
+
+  test('completing a question during the session keeps the all-caught-up state',
+      () async {
+    final state = GameState(repository: PartnerAnsweredGameRepository());
+    await state.fetchNewQuestion();
+    expect(state.noQuestionAvailable, isFalse);
+
+    await state.submitAnswer('A');
+
+    expect(state.currentQuestion, isNull);
+    expect(state.noQuestionAvailable, isFalse,
+        reason: 'a just-completed question shows game_allCaughtUp, '
+            'not the empty catalogue message');
+  });
+
   test('submitAnswer updates the local question state', () async {
     final state = GameState(repository: FakeGameRepository());
     await state.fetchNewQuestion();
@@ -510,6 +561,24 @@ class ConfigurableFakeGameRepository extends GameRepository {
   Future<ResultWrapper<List<GameHistoryItem>>> fetchGameHistory(
       {int limit = GameRepository.historyPageSize, int offset = 0}) async {
     return const Success<List<GameHistoryItem>>([]);
+  }
+}
+
+class PartnerAnsweredGameRepository extends FakeGameRepository {
+  @override
+  Future<ResultWrapper<GameNewQuestionResponse>> fetchNewGameQuestion() async {
+    return Success(
+      GameNewQuestionResponse(
+        id: 202,
+        question: 'Chi dei due arriva sempre in ritardo?',
+        optionA: 'Fede',
+        optionB: 'Claretta',
+        userIdA: 42,
+        userIdB: 77,
+        status: 'waiting',
+        partnerAnswered: true,
+      ),
+    );
   }
 }
 
