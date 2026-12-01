@@ -37,6 +37,8 @@
 | 23 | Regression tests | 23.1–23.4 | All fixed. 23.1–23.3 closed as *already clean* (existing Flutter and Jest suites already covered them). Added `M1` auth-user delete cascade SQL assertion |
 | 24 | First-use correctness & security | 24.1–24.4 | All fixed. Atomic `game_get_or_create_question` RPC + partial unique index, fail-closed Android release signing, canonical `AuthState.syncPartnership` post-auth routing, and logout-guarded FID registration |
 | 25 | Auth, logout & session lifecycle | 25.1–25.6 | All fixed. Logout and stale-navigation guards, session-guarded partner loading and generation invalidation, signed-out realtime disconnection, and signup-confirmation email prefill |
+| 26 | Change Splash Screen Behavior | 26.1–26.12 | All fixed. Shared couple emoji stored, cached, synchronized, editable, and shown across the app; reusable picker and regression coverage |
+| 29 | Partnership & Notifications | 29.1–29.5 | All fixed. Account invites reject existing users, installation-id registration is deduplicated, partner-specific errors are preserved, and ProfileScreen buttons wrap on narrow layouts |
 
 ---
 
@@ -268,6 +270,23 @@
 | 25.4 | Stale PartnerState requests restore cleared data | Fixed (failed-lookup short-circuit + generation invalidation) | 2026-11-27 |
 | 25.5 | RealtimeSync reconnects or polls after signedOut | Fixed (immediate signed-out disconnect and lifecycle guards) | 2026-11-27 |
 | 25.6 | Signup confirmation does not prefill the login email | Fixed (pending signup email + one-shot login prefill) | 2026-11-27 |
+| 26.1 | Add the shared couple emoji to Supabase schema | Fixed (`couple_emojis` column + active-partnership view) | 2026-11-30 |
+| 26.2 | Add couple emoji support to the partnership model and repository | Fixed (model parsing + update method) | 2026-11-30 |
+| 26.3 | Add partnership-scoped local storage for the couple emoji | Fixed (partnership-id-scoped preference) | 2026-11-30 |
+| 26.4 | Add couple emoji state management to `ProfileState` | Fixed (cached state + repository update flow) | 2026-11-30 |
+| 26.5 | Synchronize couple emoji changes through Realtime | Fixed (refresh with cancellation-aware cache retention) | 2026-11-30 |
+| 26.6 | Make the existing emoji picker reusable | Fixed (state-agnostic picker callback) | 2026-11-30 |
+| 26.7 | Replace the Drive reaction picker with the reusable emoji picker | Fixed (Drive reactions use shared picker) | 2026-11-30 |
+| 26.8 | Add the couple emoji setting to ProfileScreen | Fixed (profile setting and translated labels) | 2026-11-30 |
+| 26.9 | Display the shared emoji between the avatars | Fixed (emoji rendered in Home and Profile connectors) | 2026-11-30 |
+| 26.10 | Display the cached couple emoji on the splash screen | Fixed (partnership-scoped local cache read) | 2026-11-30 |
+| 26.11 | Update documentation for the shared couple emoji | Fixed (docs clarification; no code change) | 2026-11-30 |
+| 26.12 | Add regression tests for the shared couple emoji flow | Fixed (regression coverage added) | 2026-11-30 |
+| 29.1 | Show a partner-specific message when no partner is linked | Fixed (dedicated local error code; preserve lookup failures) | 2026-11-27 |
+| 29.2 | Block account-invite emails to existing JustUS users | Fixed (existing-account lookup before dispatch) | 2026-11-27 |
+| 29.3 | Fix partnership cancellation button overflow | Fixed (wrapped label in constrained row) | 2026-11-27 |
+| 29.5 | Prevent logout button overflow on narrow ProfileScreen widths | Fixed (wrapped label in constrained row) | 2026-11-27 |
+| 29.4 | Prevent duplicate installation-id requests when changing notification preferences | Fixed (pending FID lookup deduplication) | 2026-11-27 |
 
 ---
 
@@ -336,3 +355,4 @@ Non-obvious constraints that still bind the code. Each one now lives in its owni
 59. **An empty CORS allowlist denies every origin.** Failing open would let an unset `ALLOWED_ORIGINS` admit any website; only the development private-origin branch (localhost/`192.168.*`) remains unconditional. → `docs/backend/security/doc.md` § 12. Cross-Origin Resource Sharing (CORS).
 60. **The notification toggle is enforced on the server, not in the client handler.** A device-local preference cannot be read by FCM, and data-only payloads are not guaranteed to be delivered in the background on iOS, so each installation's `notifications_enabled` column decides delivery and a legacy body that omits it must not reset the stored value. → `docs/app/notifications/doc.md` § Backend Dispatch.
 61. **A reaction write is a drive item change.** The parent `drive_items.updated_at` must move on every reaction insert, update and delete, because the incremental cursor keys on `drive_items` and would otherwise miss a reaction made while the app was closed. → `docs/features/shared-drive/doc.md` § Revalidation Probe.
+62. **The shared emoji cache survives a reversible cancellation.** Clear it only after the partnership is gone and no pending cancellation exists, so a reversible cancellation does not lose the shared setting. → `docs/app/storage-and-caching/doc.md` § SharedPreferences — Feature Caches.

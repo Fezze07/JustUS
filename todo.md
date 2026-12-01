@@ -29,106 +29,6 @@
   - `supabase/schemas/**` is the source of truth; there are no tracked migrations. Applying a schema change means `npx supabase@3.4.0 db query --remote --yes --file <script>.sql` (fix-workflow §1.9).
   - Acceptance: the linked project is reachable, or every Phase 21 item is explicitly left `Unverified` with the query that still needs to run.
 
-## Phase 26 — Change Splash Screen Behavior
-
-### 26.1 Add the shared couple emoji to Supabase schema (🟡 MEDIUM)
-- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — added `couple_emojis text NOT NULL DEFAULT '❤️'` to `public.partnerships` and exposed it in `v_active_partnership` (column placed after `anniversary_date`; view recreated because Postgres only allows adding columns at the end of `CREATE OR REPLACE VIEW`) · **Verification**: applied to the linked project with `npx supabase@3.4.0 db query --remote --yes --file`; read-only check returned `col_default = '❤️'::text`, `is_nullable = NO`, `null_rows = 0` of `total_rows = 1`, `view_columns` includes `couple_emojis`, `view_options = security_invoker=true`, `authenticated` still has `SELECT` · **Residual**: the Flutter model/repository still ignore the column (26.2); the change is additive, so clients selecting `*` keep working · **Not changed**: no column length limit — emoji strings are free-form `text` as specified
-- **Sources**: Agreed feature requirements.
-- **Files**: `supabase/schemas/public/tables/partnerships.sql`, `supabase/schemas/public/views/v_active_partnership.sql`.
-- **Defect**: `public.partnerships` does not store a shared couple emoji, and `v_active_partnership` does not expose one.
-- **Fix**: Add `couple_emojis TEXT NOT NULL DEFAULT '❤️'` to `public.partnerships`, ensure existing rows receive the default, and expose the column through `v_active_partnership`. Apply the change using the repository's documented Supabase schema workflow; do not introduce a migrations directory.
-- **Acceptance**: Existing and newly created partnerships return `❤️` by default, and the active partnership view exposes `couple_emojis`.
-
-### 26.2 Add couple emoji support to the partnership model and repository (🟡 MEDIUM)
-- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `PartnershipResponse` now carries `coupleEmojis` (default `'❤️'`, parsed from `couple_emojis`, supported by `copyWith`); added `PartnershipRepository.updateCoupleEmojis()`, which clears the static cache and updates only `couple_emojis` on the active row via the existing `withPartnership` helper instead of duplicating `updateAnniversaryDate`'s id lookup · **Verification**: `flutter analyze` clean; `flutter test` 481 passed · **Residual**: the cached `_activePartnershipFuture` still holds the pre-update row until Realtime invalidates it (same convention as `updateAnniversaryDate`) — 26.5 closes the gap; state wiring is 26.4, feature docs are 26.11 · **Not changed**: `updateAnniversaryDate` was left as-is (no drive-by refactor)
-- **Sources**: Current-code review.
-- **Files**: `Flutter/lib/features/partnership/partnership_models.dart`, `Flutter/lib/features/partnership/partnership_repository.dart`.
-- **Defect**: `PartnershipResponse` does not read the shared emoji, and `PartnershipRepository` has no method to update it.
-- **Fix**: Add the `coupleEmojis` model field, parse `couple_emojis` from Supabase, and implement a repository method to update it on the current partnership. Preserve the existing repository error-handling and cache-invalidation conventions.
-- **Acceptance**: The model correctly reads the value returned by Supabase, and the repository can update it without changing unrelated partnership fields.
-
-### 26.3 Add partnership-scoped local storage for the couple emoji (🟡 MEDIUM)
-- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `StorageService` stores one `couple_emojis` preference holding `{partnership_id, emojis}`; `saveCoupleEmojis(partnershipId, emojis)` writes it, `getCoupleEmojis(partnershipId)` returns `null` unless the stored id matches the requested one, and `clearCoupleEmojis()` removes it. Logout already drops it because `clearAll()` wipes SharedPreferences. Deliberately **not** added to `_partnershipScopedCacheKeys`: `clearPartner()` runs whenever `v_active_partnership` has no accepted row, which includes a reversible cancellation, and 26.5 requires the cached emoji to survive that · **Verification**: `flutter analyze` clean; `flutter test` 481 passed · **Residual**: no caller yet (26.4 / 26.10), and clearing when a partnership definitively ends is wired in 26.5; the key format is not covered by a test until 26.12
-- **Sources**: Current storage architecture.
-- **Files**: `Flutter/lib/core/local_storage/storage_service.dart`.
-- **Defect**: The shared emoji is not available locally before remote data is loaded.
-- **Fix**: Add methods to save, retrieve, and clear the emoji together with its `partnershipId`. A cached emoji must only be returned for the matching partnership. Ensure `StorageService.clearAll()` also removes it on logout.
-- **Acceptance**: The emoji can be retrieved without a network request, an old partnership's emoji cannot appear in a new pairing, and logout clears the cache.
-
-### 26.4 Add couple emoji state management to ProfileState (🟡 MEDIUM)
-- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `ProfileState` now owns `coupleEmojis` (default `'❤️'`): `_loadProfile` seeds it from the partnership-scoped cache and then from `v_active_partnership` whenever the row carries a `partnershipId`, so an empty view (reversible cancellation) keeps the cached value; the new `updateCoupleEmojis()` calls `PartnershipRepository.updateCoupleEmojis` and mutates the in-memory value plus the local cache only inside `handleResult`'s `onSuccess`, so a failed update leaves the previous emoji untouched; `_coupleEmojis` is persisted keyed by the partnership id stored in secure storage, and `clear()` resets it to `'❤️'` (logout and wipe already call it) · **Verification**: `flutter analyze` clean; `flutter test` 481 passed · **Residual**: nothing consumes the value yet — UI is 26.8 / 26.9, splash 26.10, Realtime 26.5, tests 26.12
-- **Sources**: Current-code review.
-- **Files**: `Flutter/lib/features/settings/profile_state.dart`.
-- **Defect**: `ProfileState` manages the anniversary date but does not expose or update the shared couple emoji.
-- **Fix**: Add a `coupleEmojis` property, load it from local storage and partnership data, and provide an update method that uses `PartnershipRepository` and refreshes the local cache after a successful update.
-- **Acceptance**: Both the cached and remotely loaded values are reflected in the state, successful changes notify listeners, and failed updates do not overwrite the current value.
-
-### 26.5 Synchronize couple emoji changes through Realtime (🟡 MEDIUM)
-- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — the partnership `RefetchRealtimeHandler` closure and the paired branch of `_refreshAll()` now end with `ProfileState.refreshCoupleEmojis()`, which re-reads `v_active_partnership` and applies + persists `couple_emojis` without reloading user/partner profiles. When the view has no row it reads `partnership_get_cancellation`: a live cancellation, or a failed read, keeps the cached emoji; it is cleared only when the row is gone and no cancellation exists. `_refreshAll()` clears the partnership cache first so resume/polling refresh observes the current value instead of the static cache · **Verification**: `flutter analyze` clean; `flutter test` 481 passed (mock stub added in `realtime_sync_service_test.dart`) · **Residual**: a partnership deleted while the device is fully offline keeps the stored blob until the next successful sync or logout — it can never be displayed because reads validate the partnership id; direct regression coverage is 26.12
-- **Sources**: Current Realtime implementation.
-- **Files**: `Flutter/lib/core/realtime/realtime_sync_service.dart`, `Flutter/lib/core/realtime/refetch_realtime_handler.dart`, `Flutter/lib/features/settings/profile_state.dart`, `Flutter/lib/core/local_storage/storage_service.dart`.
-- **Defect**: Partnership events refresh `PartnerState` and `AuthState`, but do not refresh the shared emoji in `ProfileState`.
-- **Fix**: Extend the existing partnership event flow to refresh only partnership metadata, update `ProfileState`, and persist the received emoji locally. Do not clear the cached emoji when a cancellation is merely requested or is still reversible; clear it only after the partnership is definitively deleted or ended.
-- **Acceptance**: An emoji changed on one device appears on the other through Realtime. A reversible cancellation preserves the cached value, while a confirmed partnership deletion clears it.
-
-### 26.6 Make the existing emoji picker reusable (🟡 MEDIUM)
-- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `EmojiPickerSheet` is now state-agnostic: it takes `title`, `initialEmoji` (highlighted in the grid), `recentEmojis` and a `bool Function(String)` selection callback, and pops only when the callback returns `true`. Every `MoodState` read/write moved to `MoodScreen._selectMood()`, which keeps the duplicate guard and calls `updateMood()`. The picker no longer fetches recents itself; `MoodScreen` passes `MoodState.recentEmojis`, already loaded by `initMoodScreen()` · **Verification**: `flutter analyze` clean; `flutter test test/emoji_picker_sheet_test.dart test/mood_screen_test.dart` 5 passed; full `flutter test` 471 passed / 16 failed, all 16 pre-existing and tracked as 26.13 · **Residual**: the full suite stays red until 26.13; the file stays under `features/mood/widgets/` (26.7/26.8 import it from there)
-- **Sources**: Current-code review.
-- **Files**: `Flutter/lib/features/mood/widgets/emoji_picker_sheet.dart`, `Flutter/lib/features/mood/screens/mood_screen.dart`.
-- **Defect**: `EmojiPickerSheet` is coupled directly to `MoodState`, so it cannot be reused by other features.
-- **Fix**: Refactor the existing picker to accept a selection callback, an optional initial emoji, and a configurable title. Keep mood-specific behavior in the mood screen rather than inside the reusable picker.
-- **Acceptance**: The picker can return a selected emoji without directly modifying `MoodState`, and the existing mood selection flow continues to work.
-
-### 26.7 Replace the Drive reaction picker with the reusable emoji picker (🟡 MEDIUM)
-- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `DriveItemScreen._showReactionPicker()` now opens the shared `EmojiPickerSheet` (title `drive_reactTooltip`, the previous eight reaction emojis passed as `recentEmojis` so they stay first, any single emoji accepted) and hands the pick to `DriveState.addReaction`; the custom `VPSheet`/`InkWell` grid is gone · **Verification**: `flutter analyze` clean; `flutter test test/drive_item_screen_test.dart` 2 passed (the new test taps the reaction action, picks 🔥 and asserts both the repository call and the item reaction); full `flutter test` 472 passed / 16 failed, all 16 pre-existing (26.13) · **Residual**: reactions are no longer limited to the eight hardcoded emojis — intended by the reuse; the old per-emoji `Semantics(label: drive_reactTooltip)` is replaced by the emoji text as the label
-- **Sources**: Current-code review.
-- **Files**: `Flutter/lib/features/drive/screens/drive_item_screen.dart`.
-- **Defect**: Drive reactions use a separate bottom sheet with a hardcoded list of eight emojis.
-- **Fix**: Replace the custom reaction bottom sheet with the reusable emoji picker from 26.6. Pass the selected emoji to the existing Drive reaction flow.
-- **Acceptance**: Drive reactions use the shared picker and continue to save and display reactions correctly.
-
-### 26.8 Add the couple emoji setting to ProfileScreen (🟡 MEDIUM)
-- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — added a `VPSettingTile` ("Emoji della coppia") under `CONNECTION` after the anniversary tile: it shows the current `ProfileState.coupleEmojis` in the trailing slot and opens the shared `EmojiPickerSheet` (title = the setting name, `initialEmoji` = the current value); picking a different emoji calls `ProfileState.updateCoupleEmojis`, picking the same one closes silently. The `Selector` now carries `coupleEmojis` as a sixth field. New IT/EN keys `profile_coupleEmojiTitle` / `profile_coupleEmojiSubtitle` and regenerated l10n · **Verification**: `flutter analyze` clean; `flutter gen-l10n`; `flutter test test/profile_screen_test.dart` 11 passed (new test taps the tile, picks 😀 and asserts `updateCoupleEmojis`); full `flutter test` 473 passed / 16 failed, all 16 pre-existing (26.13) · **Residual**: the tile is always shown (same convention as the anniversary tile), so without an accepted partnership the update surfaces the repository error; rendering the emoji between the avatars is 26.9
-- **Sources**: Agreed feature requirements.
-- **Files**: `Flutter/lib/features/settings/screens/profile_screen.dart`, `Flutter/lib/core/localization/intl_*.arb`.
-- **Defect**: Partners have no interface for changing their shared emoji.
-- **Fix**: Add an `Emoji della coppia` setting under the existing `Connessione` section. Open the reusable picker and save the selected emoji through `ProfileState`. Add the required translations.
-- **Acceptance**: Both partners can open the setting, select an emoji, and update the same partnership value.
-
-### 26.9 Display the shared emoji between the avatars (🟡 MEDIUM)
-- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `HomepageScreen._buildProfileSection()` now selects `ProfileState.coupleEmojis` as a fourth selector field and passes it to `_GlassLinkNode`, which renders the emoji inside its 40×40 glass circle instead of `Icons.link_rounded`; `ProfileScreen`'s 48×48 gradient node renders the emoji (already selected as `$6` in 26.8) instead of the fixed heart. Both screens read through `Selector<ProfileState>`, so a state/Realtime change repaints them · **Verification**: `flutter analyze` clean; `flutter test test/profile_screen_test.dart test/main_shell_partner_redirect_test.dart` 16 passed (new assertions: the homepage node shows 💜 and the profile header node + setting tile both show 💜); full `flutter test` 491 passed · **Residual**: unpaired users now see the default ❤️ on the homepage where the static link icon used to be
-- **Sources**: Agreed feature requirements.
-- **Files**: `Flutter/lib/features/home/screens/homepage_screen.dart`, `Flutter/lib/features/settings/screens/profile_screen.dart`.
-- **Defect**: The HomeScreen uses a fixed link icon between the avatars, while ProfileScreen uses a fixed heart icon.
-- **Fix**: Replace both static connectors with the current `coupleEmojis` value from `ProfileState`. Keep the existing layout and styling around the avatars.
-- **Acceptance**: Both screens display the same shared emoji and update automatically when `ProfileState` changes.
-
-### 26.10 Display the cached couple emoji on the splash screen (🟡 MEDIUM)
-- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `SplashScreen` now holds `_coupleEmojis` (default `❤️`) and renders it in the 80 px hero instead of the hardcoded `💖`; `initState` fires `_loadCoupleEmojis()` alongside `_checkAuth()`. It reads the active `partnershipId` from secure storage, then `StorageService.getCoupleEmojis(partnershipId)` from the partnership-scoped prefs cache, and repaints only when a matching value exists. No Supabase call, no `await` on the auth/routing path · **Verification**: `flutter analyze` clean; new `flutter test test/splash_screen_test.dart` 2 passed (cached 💜 shown; `❤️` fallback with no cache); full `flutter test` 493 passed · **Residual**: the splash shows the last cached value, so a partner's change is only visible after `ProfileState` refreshes the cache (splash never waits for the network, as required)
-- **Sources**: Agreed feature requirements.
-- **Sources**: Agreed feature requirements.
-- **Files**: `Flutter/lib/features/auth/screens/splash_screen.dart`, `Flutter/lib/core/local_storage/storage_service.dart`.
-- **Defect**: The splash screen always displays a hardcoded heart.
-- **Fix**: Load the cached emoji locally and display it instead of the hardcoded value. Use `❤️` when no matching cached value exists. Do not wait for Supabase or delay authentication routing to retrieve the emoji.
-- **Acceptance**: The splash screen displays the last cached emoji immediately, works offline, and falls back to `❤️` when no valid cache exists.
-
-### 26.11 Update documentation for the shared couple emoji (🟢 LOW)
-- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — documented the whole feature as current behavior: `docs/features/partnership/doc.md` gains the `couple_emojis` column/view output, a §10 "Shared Couple Emoji" (ownership, picker edit, realtime sync, cache/splash) and the `ProfileState.refreshCoupleEmojis()` step in the realtime pipeline + matrix row; `docs/features/profile-settings/doc.md` gains the realtime propagation bullet and status row; `docs/app/storage-and-caching/doc.md` documents `_keyCoupleEmojis` (inline partnership-id check, logout/wipe/invalidation lifecycle); `docs/app/state-management/doc.md` corrects the stale "ProfileState not wired into RealtimeSyncService" claim and describes the couple-emoji ownership; `docs/app/architecture/doc.md` and `docs/app/realtime/doc.md` include the couple-emoji refresh in startup/`_refreshAll`; mood/shared-drive docs already described the reusable picker from 26.6/26.7 · **Verification**: docs-only — re-read every claim against `supabase/schemas/public/tables/partnerships.sql`, `views/v_active_partnership.sql`, `partnership_repository.dart:157`, `profile_state.dart:185-231`, `realtime_sync_service.dart:47,259`, `splash_screen.dart:25-33`, `storage_service.dart:251-280`; grep for `couple_emojis|coupleEmojis|refreshCoupleEmojis` across `docs/` returns 29 references in 10 docs; grep for stale claims (`fixed heart`, `separate Drive picker`, `not wired into RealtimeSyncService`, `except ProfileState`) returns 0 matches · **Residual**: line-number references in older state-management prose were not swept beyond the couple-emoji paragraphs
-- **Sources**: Updated implementation from Phase 26.
-- **Sources**: Updated implementation from Phase 26.
-- **Files**: `docs/features/partnership/doc.md`, `docs/features/profile-settings/doc.md`, `docs/features/mood/doc.md`, `docs/features/shared-drive/doc.md`, `docs/app/architecture/doc.md`.
-- **Defect**: Existing documentation does not describe the shared emoji, its editing flow, local cache, or reuse of the emoji picker.
-- **Fix**: Update the relevant feature and architecture documentation to describe the database field, state ownership, picker reuse, Realtime synchronization, splash behavior, and cache lifecycle.
-- **Acceptance**: Documentation matches the implemented behavior and does not describe the old fixed icons or separate Drive picker.
-
-### 26.12 Add regression tests for the shared couple emoji flow (🟡 MEDIUM)
-- [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — added `Flutter/test/couple_emoji_test.dart` (model parsing incl. `❤️` default; `PartnershipRepository.updateCoupleEmojis` writes `couple_emojis` on the active partnership and fails without writing when none; cache reads only the matching partnership id, survives `clearPartner()` for a reversible cancellation, and is removed by `clearAll()` on logout), extended `profile_state_test.dart` (cache restore for the active partnership, old-partnership cache ignored, update success/rollback, realtime apply, cancellation keeps, gone pair clears, `clear()` resets) and `realtime_sync_service_test.dart` (a `partnerships` UPDATE calls `ProfileState.refreshCoupleEmojis` once). Picker selection and splash fallback were already covered by `profile_screen_test.dart` / `emoji_picker_sheet_test.dart` / `splash_screen_test.dart` · **Verification**: `flutter analyze` clean; focused `flutter test test/couple_emoji_test.dart test/profile_state_test.dart test/realtime_sync_service_test.dart` 51 passed (16 new); full `flutter test` 509 passed · **Residual**: no true two-device end-to-end test exists; the repository test drives the real `v_active_partnership.select().maybeSingle()` chain against a mocked Supabase client
-- **Sources**: Phase 26 implementation.
-- **Files**: `Flutter/test/`.
-- **Defect**: The new shared emoji flow has no regression coverage across its persistence and UI lifecycle.
-- **Fix**: Add focused tests covering model parsing, repository updates, local cache scoping, ProfileState updates, Realtime synchronization, picker selection, and splash fallback.
-- **Acceptance**: Tests verify that both partners receive the same emoji, cached values survive app restarts, reversible cancellation does not clear the value, confirmed partnership deletion and logout clear it, and a new partnership falls back to `❤️`.
-
 ## Phase 27 — Adjust drive bugs and non-correct behavior
 
 ### 27.1 Add video selection to the Drive picker (🟡 MEDIUM)
@@ -343,48 +243,6 @@ CORREZIONI DOPO FULL TEST MANUALE:
 - **Fix**: Track whether the app actually entered a background lifecycle state. Only schedule the resume reconnection when returning from `paused`, `hidden` or another state that caused the channel to disconnect. An `inactive → resumed` transition must preserve the existing channel without reconnecting or refreshing. Preserve the existing reconnection and refresh behavior after genuine background suspension and actual Realtime errors.
 - **Acceptance**: Opening and closing system pickers does not recreate the Realtime channel or trigger `_refreshAll()`. Returning from `paused` or `hidden` reconnects and performs exactly one refresh. Genuine channel errors continue using the existing retry mechanism. Add lifecycle regression tests covering both transitions.
 
-## Phase 29 — Partnership & Notifications
-
-**### 29.1 Show a partner-specific message when no partner is linked (🟡 MEDIUM)**
-- [x] **Status: ✅ FIXED (2026-11-27, on `dev`)** — added the client-only `LOCAL-PARTNER-001` (`ErrorCodes.localPartnerNotFound` + `error_localPartnerNotFound` in both ARBs), raised by `PartnershipRepository.fetchPartnerProfile()` only when the partnership lookup succeeds without a partner; a failed lookup now forwards its original `GenericError`/`NetworkError` instead of overwriting it with `DB-NOT_FOUND-001` (`Flutter/lib/features/partnership/partnership_repository.dart:68-91`). Chose a `LOCAL-*` code because the backend never emits this condition. · **Verification**: `flutter analyze` clean; `flutter gen-l10n` regenerated both locales; `flutter test test/profile_state_test.dart test/error_and_message_hygiene_test.dart test/rpc_error_codes_test.dart test/logout_state_reset_test.dart` 31 pass. · **Residual**: the message still surfaces as a snackbar on each cold profile load when no partner is linked; `ProfileState` keeps any cached partner on a failed lookup (unchanged behavior, out of scope).
-- **Sources**: no doc — current-code review.
-- **Files**: `Flutter/lib/features/partnership/partnership_repository.dart:68-88`, `Flutter/lib/features/settings/profile_state.dart:85-108`, `Flutter/lib/features/settings/screens/profile_screen.dart:23-50`, `Flutter/lib/shared/utils/state/base_state.dart:67-86`, `Flutter/lib/core/error_handling/error_handler.dart:163-173`, `Flutter/lib/core/error_handling/error_codes.dart:26-30,106-130`, `Flutter/lib/core/localization/intl_it.arb:315-316`, `Flutter/lib/core/localization/intl_en.arb:285-286`, `Flutter/test/profile_state_test.dart`.
-- **Defect**: when the user has no linked partner, `fetchPartnerProfile()` returns a generic database not-found error. `ProfileState.loadProfile()` passes it to `handleResult()`, which displays `Risorsa non trovata` in release mode. Additionally, failed partnership lookups are currently treated as if the partner did not exist.
-- **Fix**: introduce a dedicated partner-not-found error code and localized messages (`Partner non trovato` / `Partner not found`). Use it only when the partnership lookup succeeds but contains no partner. Preserve the original error when the lookup itself fails. Keep the existing generic not-found message for unrelated resources.
-- **Acceptance**: a successful partnership lookup with no linked partner displays `Partner non trovato` in Italian and `Partner not found` in English. A failed partnership lookup retains its actual error message. Other `DB-NOT_FOUND-001` errors continue displaying `Risorsa non trovata` / `Resource not found`.
-
-**### 29.2 Block account-invite emails to existing JustUS users (🟡 MEDIUM)**
-- [x] **Status: ✅ FIXED (2026-11-27, on `dev`)** — `inviteUserController()` now checks for an exact case-insensitive match in `public.users` before dispatch (escaping `ILIKE` wildcards); existing accounts return HTTP 409 `API-VALIDATION-002`, and lookup failures return `DB-READ-001` without sending email (`Backend/features/auth/auth.controller.js:232-255`). The dialog's existing API error handling displays the localized account/code message (`Flutter/lib/core/error_handling/error_codes.dart:132-135`). · **Verification**: `Set-Location Backend; npm test` — 307 tests / 27 suites passed; lint 0 errors (4 existing warnings). `git diff --check` clean. · **Residual**: the existing email + 6-character pairing flow is unchanged; database and Resend outages remain surfaced failures. Changes intentionally remain uncommitted and unpushed per request.
-- **Sources**: `docs/features/partnership/doc.md` (Email Policy and account invite flow), `docs/audits/email.md` (account invite flow and implementation matrix) — the account-invite flow is for users without an account; existing users should use the email + 6-character code pairing request.
-- **Files**: `Flutter/lib/features/partnership/screens/partner_screen.dart:312-316,523-548`, `Flutter/lib/features/partnership/widgets/partner_invite_email_dialog.dart:6-9,75-91`, `Flutter/lib/features/partnership/widgets/partner_invite_dialog.dart:39-62,79-96` (existing-account invitation), `Flutter/lib/features/auth/auth_state.dart:566-579`, `Flutter/lib/core/network/api_service.dart:520-529`, `Backend/features/auth/auth.controller.js:227-238`, `Backend/core/errors/AppError.js:22-29` (`API-VALIDATION-002`), `Backend/test/auth.routes.test.js:647-701`, `supabase/schemas/public/tables/users.sql:1-10,23-40`, `Flutter/lib/core/error_handling/error_codes.dart:31-44,130-137`, `Flutter/lib/core/localization/intl_it.arb:317`, `Flutter/lib/core/localization/intl_en.arb:287`, `docs/features/partnership/doc.md`, `docs/audits/email.md`.
-- **Defect**: `PartnerScreen` offers the account-invitation action whenever the user has no linked partner. The dialog accepts any email address, and `inviteUserController()` immediately calls `sendPartnerInviteEmail()`. Consequently, someone who already has a JustUS account can receive an email telling them to download the app and register again, instead of receiving a normal partnership request.
-- **Fix**: before sending the email, check case-insensitively whether the address exists in `public.users`. If it does, reject the request with the existing `API-VALIDATION-002` error (HTTP 409), whose localized message already tells the sender that the email has a JustUS account and asks them to use the 6-character partnership code. Treat database lookup failures as `DB-READ-001` and never send the email when the check fails. Update the documentation to remove the previous decision that redundant invitations are harmless.
-- **Acceptance**: an existing account's email is rejected without calling Resend and returns `API-VALIDATION-002`; the Flutter dialog displays the localized message. An email not registered in JustUS still receives exactly one invitation. A database lookup failure prevents sending and returns `DB-READ-001`. The existing email + 6-character code invitation flow continues working.
-
-### 29.3 Fix partnership cancellation button overflow (🟡 MEDIUM)
-- [x] **Status: ✅ FIXED (2026-11-27, on `dev`)** — constrained the localized label with `Flexible` and centered its wrapped text, preserving the existing icon, styling, and tappable confirmation flow (`Flutter/lib/features/settings/screens/profile_screen.dart:533-546`). · **Verification**: `Set-Location Flutter; flutter analyze` — no issues; `Set-Location Flutter; flutter test test/profile_screen_test.dart` — 9 passed, including a 420px viewport regression test; `git diff --check` clean. · **Residual**: testing at 320px exposed a separate overflow in the logout button; tracked as 29.5 and left unchanged.
-- **Sources**: User-reported runtime error; current-code review.
-- **Files**: `Flutter/lib/features/settings/screens/profile_screen.dart`, `Flutter/test/profile_screen_test.dart`.
-- **Defect**: The cancellation button does not constrain or wrap its label, causing the `Row` to overflow horizontally on smaller screens.
-- **Fix**: Constrain the label with `Flexible` or `Expanded`, allow it to wrap, and keep the icon and text centered. Preserve the existing button styling and localized label.
-- **Acceptance**: The button displays without overflow on narrow and standard screen widths, remains fully visible and tappable, and still opens the confirmation dialog. Add a widget test using a narrow viewport and verify that no layout exception occurs.
-
-### 29.4 Prevent duplicate installation-id requests when changing notification preferences (🟡 MEDIUM)
-- [x] **Status**: ✅ FIXED (2026-11-27, on `dev`) — `_registerInstallationId()` now tracks pending FID lookups, and the `onRegistered` handler waits for them and skips a matching ID, so the explicit registration persists it once while independent FID changes still upsert (`Flutter/lib/features/auth/auth_state.dart:289-313`). Existing serialized toggle behavior is preserved. · **Verification**: `Set-Location Flutter; flutter analyze` — no issues; `Set-Location Flutter; flutter test test/notification_preference_sync_test.dart test/login_installation_id_guard_test.dart test/logout_installation_id_revoke_test.dart` — 13 passed, covering exactly one explicit-registration request, independent FID rotation, toggle serialization/latest value, and login/logout registration guards; `git diff --check` clean. · **Residual**: FCM events are simulated in tests; real-device registration is not verified. Changes remain uncommitted and unpushed per request.
-- **Sources**: Current-code review; user-reported duplicate API requests.
-- **Files**: `Flutter/lib/features/auth/auth_state.dart`, `Flutter/lib/features/auth/installation_id_service.dart`, `Flutter/lib/features/settings/screens/profile_screen.dart`, `Flutter/test/notification_preference_sync_test.dart`, `docs/app/notifications/doc.md`.
-- **Defect**: Explicit FID registration and the persistent `onRegistered` listener both persist the same installation ID, causing duplicate backend requests.
-- **Fix**: Ensure that an FID obtained during an explicit registration flow is persisted only once. Keep the `onRegistered` listener for independent FID changes, without allowing it to duplicate an update already handled by `_registerInstallationId()`. Preserve the existing serialization of rapid notification-toggle changes and the latest-preference behavior.
-- **Acceptance**: A single notification toggle produces exactly one `POST /api/v1/auth/installation-id`. Independent FID changes still trigger registration, rapid consecutive toggles remain serialized, and the final `notifications_enabled` value matches the last switch position. Add regression tests covering both explicit registration events and independent FID changes.
-
-### 29.5 Prevent logout button overflow on narrow ProfileScreen widths (🟡 MEDIUM)
-- [x] **Status: ✅ FIXED (2026-11-27, on `dev`)** — constrained the logout label with `Flexible` and centered its wrapped text, preserving the existing button styling and logout confirmation (`Flutter/lib/features/settings/screens/profile_screen.dart:586-599`). · **Verification**: `Set-Location Flutter; flutter analyze` — no issues; `Set-Location Flutter; flutter test test/profile_screen_test.dart` — 10 passed, including the 320px regression test; `git diff --check` clean. · **Residual**: none known; tapping the button still opens the existing logout confirmation.
-- **Sources**: Current-code review during verification of item 29.3.
-- **Files**: `Flutter/lib/features/settings/screens/profile_screen.dart`, `Flutter/test/profile_screen_test.dart`.
-- **Defect**: The logout button combines an icon, fixed spacing, and an unconstrained localized label. On narrow screens, its label exceeds the available width and overflows horizontally.
-- **Fix**: Constrain and wrap the logout label while preserving the existing button styling and interaction.
-- **Acceptance**: The logout button renders without layout exceptions and remains fully visible and tappable at a 320px viewport. Add a focused widget regression test.
-
 ## Phase 30 — Games
 
 ### 30.1 Prevent GameScreen empty-state flicker on cold start (🟢 LOW)
@@ -579,30 +437,11 @@ CORREZIONI DOPO FULL TEST MANUALE:
 - **Fix**: Preserve an explicit offline/local mode, but make CI and the full validation path set `SQL_REQUIRED=1` when SQL coverage is expected. Ensure the final summary distinguishes `SKIPPED` from `PASSED`; do not silently treat a skipped SQL suite as a complete validation.
 - **Acceptance**: CI/full validation fails when SQL tests are required but the database URL or `psql` is unavailable, and passes only after all SQL files have run successfully. An explicitly selected offline run remains usable and reports the SQL stage as skipped.
 
-## Finding-to-section index — Test suite audit
-
-| Finding | Todo item(s) |
-| :--- | :--- |
-| F-01 | 32.1 |
-| F-02 | 32.2 |
-| F-03 | 32.3 |
-| F-04 + missing RealtimeSyncScope integration coverage | 32.4 |
-| F-05 | 32.6, 32.7 |
-| F-06 | 32.5 |
-| F-07 | 33.1 |
-| F-08 | 33.2 |
-| F-09 | 33.3 |
-| F-10 | 33.4–33.7 |
-| F-11 | 34.1 |
-| SQL runner skip gate | 34.2 |
-
 ## Suggested fix order — Test suite
 
 1. **Auth and screen-flow fidelity** — 32.1 → 32.2 → 32.3 → 32.4 → 32.5 → 32.6 → 32.7. These protect the production login/logout/navigation lifecycle and its state cleanup.
 2. **Lifecycle and deterministic async tests** — 33.1 → 33.2 → 33.3 → 33.4 → 33.5 → 33.6 → 33.7. These remove test-only setup and timing assumptions from the app's normal execution paths.
 3. **Backend and full-suite gates** — 34.1 → 34.2. These make unexpected database calls and incomplete validation visible.
-
-
 
 ## Known non-bugs & deliberate test isolation
 
@@ -611,9 +450,6 @@ CORREZIONI DOPO FULL TEST MANUALE:
 - **RealtimeSyncService unit tests** — configuring the service directly and using mocked feature states is valid for service-level subscription/payload tests. The missing coverage is the separate app-scope integration that verifies `RealtimeSyncScope` provider wiring, callback registration and disposal (32.4).
 - **Backend route middleware stubs** — auth/signing middleware may be stubbed in route-focused tests; `security-integration.test.js` is the suite that verifies the real security middleware pipeline. The finding in 34.1 concerns only unconfigured Supabase terminal calls returning success by default.
 - **Supabase SQL test structure** — the 21 SQL test files use transactional fixtures, role/JWT setup and explicit `RAISE EXCEPTION` assertions. The static audit found no arbitrary sleep-based synchronization; their runtime execution remains unverified in this audit.
-
-## Known non-bugs & deliberate decisions
-
 - **Shared media rate-limit bucket (40/user/min for reads, uploads and deletes)** — deliberate, recorded in `docs/audits/media-delete-audit.md` §F-5. Do not "fix" without a product decision.
 - **15 MB pre-compression upload cap** — deliberate (phase 5.4).
 - **Fingerprint survives logout** — deliberate (phase 10.1); `docs/app/storage-and-caching/doc.md:51,207` is correct.
