@@ -272,7 +272,7 @@ CORREZIONI DOPO FULL TEST MANUALE:
 ## Phase 31 — Mood, Bucket List & Drive
 
 **### 31.1 Shorten the Italian Bucket List title (🟢 LOW)**
-- [ ] **Status: 🔴 OPEN** — The Italian translation `La nostra lista dei desideri` is too long for the available UI space.
+- [x] **Status: ✅ FIXED (2026-12-01, on `dev`)** — replaced `La nostra lista dei desideri` with `I nostri sogni` for both `home_bucketListTitle` and `bucket_title` in `intl_it.arb` (`:118`, `:259`) and regenerated `app_localizations.dart` / `app_localizations_it.dart` with `flutter gen-l10n`; English and the other locales were left untouched. Updated the Bucket List doc's Home-preview section to the new title and corrected its stale `homepage_screen.dart` line reference (443 → 457). · **Verification**: `flutter gen-l10n` regenerated the Italian getters with the new value; `flutter analyze` clean; full `flutter test` 541 passed. · **Residual**: the Italian notification title `notif_bucketItemAdded_title` (`Nuovo obiettivo nella lista dei desideri`) still uses the long phrase; out of scope for this item. No layout/overflow test exists, so the shorter string is verified by inspection only.
 - **Sources**: `Flutter/lib/core/localization/intl_it.arb` (`home_bucketListTitle`, `bucket_title`), `Flutter/lib/features/home/screens/homepage_screen.dart:443`, `Flutter/lib/features/bucket_list/screens/bucket_list_screen.dart` (header).
 - **Files**: `Flutter/lib/core/localization/intl_it.arb`, `Flutter/lib/core/localization/generated/app_localizations_it.dart`, `Flutter/lib/core/localization/generated/app_localizations.dart`, `docs/features/bucket-list/doc.md`.
 - **Defect**:

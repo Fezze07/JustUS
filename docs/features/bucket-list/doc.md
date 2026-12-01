@@ -267,9 +267,9 @@ Source: `Flutter/lib/features/bucket_list/screens/bucket_list_screen.dart`
 
 ### 9.2 Homepage Preview
 
-Source: `Flutter/lib/features/home/screens/homepage_screen.dart:443`
+Source: `Flutter/lib/features/home/screens/homepage_screen.dart:457`
 
-- Section: "La nostra lista dei desideri".
+- Section: "I nostri sogni".
 - Shows up to 4 not-done items from `BucketState.items`.
 - Tappable subtitle: `{count} obiettivi in sospeso` → navigates to tab 3.
 - No category filter applied.
