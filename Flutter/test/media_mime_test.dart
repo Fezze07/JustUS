@@ -31,4 +31,39 @@ void main() {
     expect(MediaService.inferMimeFromPath('/tmp/archive.zip'), isNull);
     expect(MediaService.inferMimeFromPath('/tmp/no-extension'), isNull);
   });
+
+  group('effectiveUpload (27.3)', () {
+    test('a compressed video uploads with the mp4 container', () {
+      final upload = MediaService.effectiveUpload(
+        originalName: 'IMG_0042.mov',
+        uploadedPath: '/tmp/compressed_1700000000000.mp4',
+        fallbackMimeType: 'video/quicktime',
+      );
+
+      expect(upload.filename, 'IMG_0042.mp4');
+      expect(upload.mimeType, 'video/mp4');
+    });
+
+    test('a compressed image uploads as jpg', () {
+      final upload = MediaService.effectiveUpload(
+        originalName: 'photo.png',
+        uploadedPath: '/tmp/1700000000000.jpg',
+        fallbackMimeType: 'image/png',
+      );
+
+      expect(upload.filename, 'photo.jpg');
+      expect(upload.mimeType, 'image/jpeg');
+    });
+
+    test('a compression fallback keeps the original format and name', () {
+      final upload = MediaService.effectiveUpload(
+        originalName: 'clip.mov',
+        uploadedPath: '/tmp/clip.mov',
+        fallbackMimeType: 'video/quicktime',
+      );
+
+      expect(upload.filename, 'clip.mov');
+      expect(upload.mimeType, 'video/quicktime');
+    });
+  });
 }

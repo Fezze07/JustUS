@@ -116,13 +116,13 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
 
 2. **Client Validation & Compression Order**
    - File: [media_service.dart:33-67](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L33-L67) & [compression_service.dart:9-93](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart#L9-L93)
-   - **Step A: MIME Inferencing & Validation**: `MediaService.inferMimeFromPath()` resolves the MIME type from the extension (the same map the picker uses); `_inferMime()` falls back to `application/octet-stream` for the generic file type. Validates against `_allowedMimes` map. If invalid, throws `Exception('Invalid MIME type')`.
+   - **Step A: MIME Inferencing & Validation**: `MediaService.inferMimeFromPath()` resolves the MIME type from the extension (the same map the picker uses); `_inferMime()` falls back to `application/octet-stream` for the generic file type. The **source** MIME is validated against `_allowedMimes`; if invalid, it throws `Invalid MIME type`. The MIME sent to the backend is re-derived from the compressed file in Step D.
    - **Step B: Size Guard BEFORE Compression (Fast-Fail)**: Checks `CompressionService.isWithinSizeLimit(file)`. If the original uncompressed file exceeds 15 MB (`15 * 1024 * 1024` bytes), it throws `Exception('File exceeds 15 MB limit before compression')` immediately.
    - **Step C: Compression Execution**:
      - `MediaType.image`: Compressed via `FlutterImageCompress.compressAndGetFile(quality: 80)` to ~80% quality JPEG.
      - `MediaType.video`: Compressed via `LightCompressor.compressVideo(videoQuality: VideoQuality.medium)`.
      - `MediaType.audio` / `MediaType.file`: No compression applied (returns original file).
-   - **Step D: Final Size & Filename Extraction**: `finalSize = await compressed.length()`. Extracts `originalName` from file path.
+   - **Step D: Final Size & Effective Upload Identity**: `finalSize = await compressed.length()`. `MediaService.effectiveUpload()` derives the upload filename's extension and the `Content-Type` from the actually uploaded file (the compressed one when compression succeeds, the original otherwise), so a `.mov` compressed to `.mp4` uploads as `.mp4` / `video/mp4` and a `.png` compressed to `.jpg` uploads as `.jpg` / `image/jpeg`. The original name is kept in `originalName` metadata.
    - Generated compression artifacts (compressed image/video, extracted video frame, thumbnail) are deleted in `finally` blocks when the upload finishes, success or failure; the original picked file is never deleted.
 
 3. **Backend Presigned Upload URL Request**
@@ -131,14 +131,14 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
    - Backend `presignUploadController` -> `createPresignedUpload()`:
      - Checks user capability `can_upload_large` if `size > 5 MB` (`largeUploadThresholdBytes`).
      - Validates size <= `maxUploadBytes` (15 MB) and checks allowed MIME types in `r2.service.js`.
-     - Sanitizes filename into a safe base name.
+     - Sanitizes the uploaded filename into a safe base name; its extension comes from the effective upload name (the compressed container), while the `Content-Type` comes from the matching effective MIME.
      - Builds object key: `uploads/{userId}/{timestamp}-{uuid}-{basename}{extension}` (or `profile/{userId}/...` when `folder: "profile"`). The folder is allowlisted to those two roots; `buildObjectKey` maps anything else to `uploads/`.
      - Uses `@aws-sdk/s3-request-presigner` `getSignedUrl` with `PutObjectCommand` to generate an S3 presigned PUT URL valid for **300 seconds (5 minutes)** (`mediaUploadUrlExpiresSeconds`).
    - Returns `{ success: true, uploadUrl, filename, expiresIn }`.
 
 4. **Direct R2 S3 HTTP PUT Upload**
    - File: [media_service.dart:91-101](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L91-L101)
-   - Flutter executes direct binary upload: `_http.put(Uri.parse(uploadUrl), body: await compressed.readAsBytes(), headers: {'Content-Type': mime})`.
+   - Flutter executes direct binary upload: `_http.put(Uri.parse(uploadUrl), body: await compressed.readAsBytes(), headers: {'Content-Type': upload.mimeType})` — the header always matches the uploaded bytes.
    - Bypasses Node.js backend server memory for heavy file transfers.
    - Verifies response `statusCode == 200`.
 
@@ -152,7 +152,7 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
 
 5. **Backend Database Registration**
    - File: [media_service.dart:118-132](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L118-L132) & [mediaWorkflow.service.js:54-117](file:///f:/JustUS/Backend/features/media/mediaWorkflow.service.js#L54-L117)
-   - Flutter sends `POST /api/v1/media/complete-upload` containing `{ kind, type, filename, originalName, mimeType, size, metadata }`.
+   - Flutter sends `POST /api/v1/media/complete-upload` containing `{ kind, type, filename, originalName, mimeType, size, metadata }`, where `mimeType` is the effective (post-compression) type and `originalName` keeps the user's original filename.
    - Backend `registerCompletedUpload()`:
      - Verifies that `filename` and `metadata.thumbnail` (when present) carry the caller's profile id as the path segment immediately before the file name, rejecting a foreign key with `AUTH-FAIL-004`.
      - **Profile Picture Flow** (`kind === 'profile'`): Updates `user_profiles.profile_pic_url = filename` for `user_id = user.profileId`.

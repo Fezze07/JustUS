@@ -41,13 +41,13 @@ class MediaService {
   }) async {
     File? compressed;
     try {
-      // 1. MIME validation
-      final mime = mimeType ?? _inferMime(file.path, type);
+      // 1. MIME validation of the source format (fast-fail before compression)
+      final sourceMime = mimeType ?? _inferMime(file.path, type);
       final allowed = _allowedMimes[type] ?? [];
-      if (allowed.isNotEmpty && !allowed.contains(mime)) {
+      if (allowed.isNotEmpty && !allowed.contains(sourceMime)) {
         throw AppError(
           code: ErrorCodes.apiValidation001,
-          message: 'Invalid MIME type: $mime',
+          message: 'Invalid MIME type: $sourceMime',
         );
       }
 
@@ -72,11 +72,21 @@ class MediaService {
       final finalSize = await compressed.length();
       final originalName = file.path.split(RegExp(r'[/\\]')).last;
 
-      // 4. Request PUT Signed URL from Edge Function
+      // 4. Describe the bytes actually uploaded: compression can change the
+      // container (e.g. .mov -> .mp4), so the R2 key extension and the
+      // Content-Type follow the compressed file. The original name is still
+      // sent as metadata.
+      final upload = effectiveUpload(
+        originalName: originalName,
+        uploadedPath: compressed.path,
+        fallbackMimeType: sourceMime,
+      );
+
+      // 5. Request PUT Signed URL from Edge Function
       final presignResult = await _api.createMediaUploadUrl({
         'type': type.name,
-        'filename': originalName,
-        'mimeType': mime,
+        'filename': upload.filename,
+        'mimeType': upload.mimeType,
         'size': finalSize,
         if (customFolder != null) 'folder': customFolder,
       });
@@ -88,12 +98,12 @@ class MediaService {
       final uploadUrl = presignResult.value['uploadUrl'] as String;
       final r2Filename = presignResult.value['filename'] as String;
 
-      // 5. Upload directly to Cloudflare R2
+      // 6. Upload directly to Cloudflare R2
       _logger.i('[MediaService] Uploading to R2: $r2Filename');
       final uploadResult = await _http.put(
         Uri.parse(uploadUrl),
         body: await compressed.readAsBytes(),
-        headers: {'Content-Type': mime},
+        headers: {'Content-Type': upload.mimeType},
       );
 
       if (uploadResult.statusCode != 200) {
@@ -104,7 +114,7 @@ class MediaService {
         );
       }
 
-      // 5b. Thumbnail generation + upload (image/video drive items, best-effort)
+      // 7. Thumbnail generation + upload (image/video drive items, best-effort)
       String? thumbnailKey;
       if (!skipRegistration &&
           (type == MediaType.image || type == MediaType.video)) {
@@ -115,14 +125,14 @@ class MediaService {
         );
       }
 
-      // 6. Register metadata via backend
+      // 8. Register metadata via backend
       _logger.i('[MediaService] Registering metadata in backend...');
       final completeResult = await _api.completeMediaUpload({
         'kind': skipRegistration ? 'profile' : 'drive',
         'type': type.name,
         'filename': r2Filename,
         'originalName': originalName,
-        'mimeType': mime,
+        'mimeType': upload.mimeType,
         'size': finalSize,
         'metadata': {
           'compressed': type == MediaType.image || type == MediaType.video,
@@ -221,9 +231,33 @@ class MediaService {
   // ---------------------------------------------------------------------------
   // Helpers
   // ---------------------------------------------------------------------------
-  static String? inferMimeFromPath(String path) {
+  /// Effective R2 filename and `Content-Type` for the bytes that will be
+  /// uploaded. Compression may change the container (`.mov` -> `.mp4`,
+  /// `.png` -> `.jpg`); the original name is kept only as metadata.
+  static ({String filename, String mimeType}) effectiveUpload({
+    required String originalName,
+    required String uploadedPath,
+    required String fallbackMimeType,
+  }) {
+    final mimeType = inferMimeFromPath(uploadedPath) ?? fallbackMimeType;
+    final extension = _extensionOf(uploadedPath);
+    if (extension.isEmpty) {
+      return (filename: originalName, mimeType: mimeType);
+    }
+
+    final dot = originalName.lastIndexOf('.');
+    final base = dot > 0 ? originalName.substring(0, dot) : originalName;
+    return (filename: '$base.$extension', mimeType: mimeType);
+  }
+
+  static String _extensionOf(String path) {
     final name = path.split(RegExp(r'[\\/]')).last;
-    final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+    final dot = name.lastIndexOf('.');
+    return dot > 0 ? name.substring(dot + 1).toLowerCase() : '';
+  }
+
+  static String? inferMimeFromPath(String path) {
+    final ext = _extensionOf(path);
     const map = {
       'jpg': 'image/jpeg',
       'jpeg': 'image/jpeg',
