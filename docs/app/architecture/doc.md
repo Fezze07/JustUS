@@ -294,7 +294,7 @@ The realtime stack was split by responsibility (files under `lib/core/realtime/`
   - Partnership events trigger BOTH `PartnerState.refreshFromRealtime()` and `AuthState.refreshPartnershipFromRealtime()`, `ProfileState.refreshFromRealtime()` (anniversary + shared emoji), plus `BaseRepository.clearPartnershipCache()`.
 - **Reconnection**: exponential backoff 1s -> 60s (`1 << clamp(0..7)`, base 3s for close code 1002, jitter up to +/-25%), max 20 attempts (in `RealtimeSyncConnection._reconnectAttempt`), de-duplicated by the `_subscribing` guard and a generation counter (`realtime_connection.dart`) such that stale channel callbacks are ignored.
 - **Polling fallback** (`realtime_connection.dart`): after 3 consecutive failures, `activatePollingFallback()` starts `Timer.periodic(15s)` -> the mode-scoped `_refreshAll()` (unpaired: invitations + partner/auth; paired: the seven feature states), deactivated on a successful subscribe or on `configure`.
-- **Lifecycle** (`realtime_connection.dart` `didChangeAppLifecycleState`): resumed -> 300ms debounce then `scheduleReconnect(refreshAfterSubscribe: true)`; paused/hidden/detached -> `unsubscribe()`; inactive -> no-op. `_foreground` and `_signedOut` guard all subscribe/reconnect/polling paths.
+- **Lifecycle** (`realtime_connection.dart` `didChangeAppLifecycleState`): paused/hidden/detached -> `_suspended = true`, `unsubscribe()`; resumed -> 300ms debounce then `scheduleReconnect(refreshAfterSubscribe: true)`, but only when `_suspended` was set (an `inactive -> resumed` picker round trip keeps the channel and refreshes nothing); inactive -> no-op. `_foreground`, `_signedOut` and `_suspended` guard all subscribe/reconnect/polling paths.
 - `suppress()` sets `RealtimeSyncSession.suppressProcessing = true` and clears the game-event FIFO buffer and the mood batch (used by the Profile data-wipe); `resume()` clears the flag and runs `_refreshAll()`, and is called when the wipe fails; `refreshChannel()` forces an unsubscribe/resubscribe with refresh (used after a successful wipe).
 
 ---
@@ -409,8 +409,8 @@ Three components register as `WidgetsBindingObserver`:
    - Cleanup: `dispose()` removes observer and cancels locale-sync debounce timer.
 
 2. **RealtimeSyncConnection** (`lib/core/realtime/realtime_connection.dart`, registered via `RealtimeSyncService.start()`):
-   - `didChangeAppLifecycleState(resumed)` -> 300ms debounce -> `scheduleReconnect(refreshAfterSubscribe: true)`.
-   - `didChangeAppLifecycleState(paused/hidden/detached)` -> `unsubscribe()` (cancels reconnect timers, removes channel).
+   - `didChangeAppLifecycleState(paused/hidden/detached)` -> sets `_suspended`, `unsubscribe()` (cancels reconnect timers, removes channel).
+   - `didChangeAppLifecycleState(resumed)` -> only when `_suspended` was set: 300ms debounce -> `scheduleReconnect(refreshAfterSubscribe: true)`. An `inactive -> resumed` round trip (system pickers) does not reconnect or refresh.
    - `didChangeAppLifecycleState(inactive)` -> no-op.
    - Cleanup: `dispose()` removes observer, cancels all timers, cancels auth subscription, unsubscribes (called by `RealtimeSyncService.dispose()`).
 

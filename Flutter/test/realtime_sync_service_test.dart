@@ -451,6 +451,53 @@ void main() {
     });
 
     testWidgets(
+        'an inactive -> resumed picker round trip keeps the channel and skips the refresh',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+      clearInteractions(client);
+      clearInteractions(authState);
+      clearInteractions(partnerState);
+      clearInteractions(profileState);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(seconds: 5));
+
+      verifyNever(() => client.channel(any()));
+      verifyNever(() => client.removeChannel(any()));
+      verifyNever(partnerState.refreshFromRealtime);
+      verifyNever(authState.refreshPartnershipFromRealtime);
+      verifyNever(profileState.refreshFromRealtime);
+    });
+
+    testWidgets('returning from hidden reconnects and refreshes exactly once',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump();
+      verify(() => client.removeChannel(channel)).called(1);
+
+      clearInteractions(client);
+      clearInteractions(partnerState);
+      callbacks.clear();
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 1400));
+
+      verify(() => client.channel('justus-sync-42-2')).called(1);
+
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump();
+
+      verify(partnerState.refreshFromRealtime).called(1);
+    });
+
+    testWidgets(
         'an in-flight subscription cannot create a channel after signedOut',
         (tester) async {
       service.start();

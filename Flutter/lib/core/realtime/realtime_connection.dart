@@ -35,6 +35,11 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
   bool _disposed = false;
   bool _foreground = true;
   bool _signedOut = false;
+
+  /// Set by the background lifecycle states that tear the channel down, so
+  /// `resumed` only reconnects after a real suspension (not after the
+  /// `inactive -> resumed` round trip of a system picker).
+  bool _suspended = false;
   bool _subscribing = false;
   bool _resubscribePending = false;
   bool _pendingRefreshAfterSubscribe = false;
@@ -114,13 +119,18 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
     switch (state) {
       case AppLifecycleState.resumed:
         _foreground = true;
-        if (_session.userId != null) {
+        final wasSuspended = _suspended;
+        _suspended = false;
+        // A picker/dialog only reports `inactive -> resumed`: the channel was
+        // never torn down, so reconnecting and refreshing would be wasted work.
+        if (wasSuspended && _session.userId != null) {
           schedule();
         }
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
       case AppLifecycleState.hidden:
         _foreground = false;
+        _suspended = true;
         cancelPending();
         unawaited(unsubscribe());
       case AppLifecycleState.inactive:
@@ -223,10 +233,7 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
   }
 
   Future<void> subscribe({required bool refreshAfterSubscribe}) async {
-    if (_disposed ||
-        !_foreground ||
-        _signedOut ||
-        _session.userId == null) {
+    if (_disposed || !_foreground || _signedOut || _session.userId == null) {
       AnsiLogger.realtime(
           '_subscribe() - SKIP: disposed=$_disposed subscribing=$_subscribing foreground=$_foreground signedOut=$_signedOut userId=${_session.userId}');
       return;
@@ -267,8 +274,7 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
         return;
       }
 
-      var channel =
-          _client.channel('justus-sync-${_session.userId}-$myGen');
+      var channel = _client.channel('justus-sync-${_session.userId}-$myGen');
       for (final binding in bindings) {
         channel = channel.onPostgresChanges(
           event: sb.PostgresChangeEvent.all,

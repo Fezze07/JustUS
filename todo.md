@@ -236,7 +236,7 @@ CORREZIONI DOPO FULL TEST MANUALE:
   - Tests cover the full request → decline → realtime restoration flow and the request → accept → deletion flow.
 
 ### 28.7 Prevent unnecessary Realtime reconnections when opening system pickers (🟡 MEDIUM)
-- [ ] **Status**: 🔴 OPEN — Confirmed in the current code and user-provided logs: `RealtimeSyncConnection.didChangeAppLifecycleState()` schedules a reconnect on every `resumed` event, including transitions from `inactive` where the existing Realtime channel was never disconnected. `flush()` then requests a full refresh after subscription.
+- [x] **Status: ✅ FIXED (2026-12-01, on `dev`)** — `RealtimeSyncConnection` now sets `_suspended` in `paused`/`detached`/`hidden` (the states that tear the channel down) and clears it in `resumed`; the 300 ms resume debounce and the `scheduleReconnect(refreshAfterSubscribe: true)` fire only when `_suspended` was set. An `inactive → resumed` round trip (system photo/video/audio/PDF pickers, permission dialogs) keeps the existing channel and runs no `_refreshAll` (`realtime_connection.dart:39-42,112-137`). · **Verification**: `flutter analyze` clean; new lifecycle tests (picker round trip: no `channel`/`removeChannel`, no state refresh; `hidden → resumed`: one reconnect on the current mode + exactly one refresh) and the full `flutter test` 524 passed; the picker test fails against the previous unconditional `schedule()`. · **Residual**: a picker that fully obscures the app still reports `paused`/`hidden` on some platform versions, so it reconnects — correct there because the channel was torn down. Genuine channel errors keep the existing backoff/polling path, untested locally.
 - **Sources**: Current-code review; user-provided Android lifecycle and Realtime logs.
 - **Files**: `Flutter/lib/core/realtime/realtime_connection.dart`, `Flutter/test/realtime_sync_service_test.dart`.
 - **Defect**: Opening or closing Android system pickers (photo, video, audio and PDF) triggers `inactive → resumed`. The app unnecessarily removes and recreates its Realtime channel, then executes `_refreshAll()`, refetching multiple feature states despite no actual background suspension or connection loss.
@@ -437,11 +437,53 @@ CORREZIONI DOPO FULL TEST MANUALE:
 - **Fix**: Preserve an explicit offline/local mode, but make CI and the full validation path set `SQL_REQUIRED=1` when SQL coverage is expected. Ensure the final summary distinguishes `SKIPPED` from `PASSED`; do not silently treat a skipped SQL suite as a complete validation.
 - **Acceptance**: CI/full validation fails when SQL tests are required but the database URL or `psql` is unavailable, and passes only after all SQL files have run successfully. An explicitly selected offline run remains usable and reports the SQL stage as skipped.
 
-## Suggested fix order — Test suite
+### 35.1 Check both partnership participants before accepting an invitation (🟠 HIGH)
+- [ ] **Status**: 🔴 OPEN — Confirmed in both the acceptance RPC and trigger: the existing-partnership check only examines the current invitee, not the invitation sender. A sender who becomes paired after creating an outgoing pending invitation can still have that older invitation accepted later.
+- **Sources**: current SQL contract and invitation-flow review.
+- **Files**: `supabase/schemas/public/functions/partnership_accept.sql:14-30`; `supabase/schemas/public/functions/partnership_guard_status.sql:43-57`; `supabase/schemas/public/functions/partnership_request.sql:49-57`; `supabase/test/rls_partnership_cancellation.test.sql:1340-1402`.
+- **Defect**: A → B can remain pending while C → A is also allowed. A can accept C → A, then B can accept A → B. The second acceptance checks only B, so A can end up in two accepted partnerships. Incoming pending invitations are deliberately allowed, but that does not make an already-paired sender eligible for acceptance.
+- **Fix**: Before any pending-to-accepted transition, verify that neither participant in the target row has a different accepted or cancelled partnership. Enforce the rule in the RPC and the status trigger so direct authenticated UPDATEs cannot bypass it. Preserve legitimate multiple incoming pending invitations.
+- **Acceptance**: Add a SQL regression reproducing the A → B / C → A sequence. After A accepts C → A, B's attempt to accept A → B is rejected and only one accepted/cancelled partnership can contain A. Verify the same rejection through both the RPC and a direct UPDATE.
 
-1. **Auth and screen-flow fidelity** — 32.1 → 32.2 → 32.3 → 32.4 → 32.5 → 32.6 → 32.7. These protect the production login/logout/navigation lifecycle and its state cleanup.
-2. **Lifecycle and deterministic async tests** — 33.1 → 33.2 → 33.3 → 33.4 → 33.5 → 33.6 → 33.7. These remove test-only setup and timing assumptions from the app's normal execution paths.
-3. **Backend and full-suite gates** — 34.1 → 34.2. These make unexpected database calls and incomplete validation visible.
+### 35.2 Serialize partnership acceptance against concurrent requests (🟠 HIGH)
+- [ ] **Status**: 🔴 OPEN — Confirmed from the current database implementation: the RPC and trigger use ordinary EXISTS checks on different pending rows, with no shared member lock or unique per-member active-partnership invariant. The live database uses READ COMMITTED and has no unique index enforcing one active partnership per user (AUD-01).
+- **Sources**: live PostgreSQL catalog and transaction-isolation query.
+- **Files**: `supabase/schemas/public/functions/partnership_accept.sql:14-38`; `supabase/schemas/public/functions/partnership_guard_status.sql:43-57`; `supabase/schemas/public/tables/partnerships.sql:1-18`.
+- **Defect**: Two transactions can accept different pending rows for the same invitee. Each checks for another accepted/cancelled row before either transaction commits; because the transactions update different rows, both can pass and commit. The unique constraint on `(user_id_1, user_id_2)` does not prevent this.
+- **Fix**: Serialize acceptance by locking a stable per-user/member coordination row before checking and updating, using a deterministic lock order for both participants. Alternatively introduce an equivalent database-enforced invariant that safely covers either participant column and the accepted/cancelled states. Do not rely on an application-side pre-check.
+- **Acceptance**: Add a two-session SQL concurrency test that starts acceptance of two different pending invitations for the same member at the same time. Exactly one transaction succeeds; the other receives the documented validation error. Re-run the existing sequential I1/I1b cases.
+
+### 35.3 Serialize outgoing partnership-request creation (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the request RPC: the sender's pending/accepted/cancelled check and the INSERT are not serialized. Two concurrent requests from one sender to different recipients can both observe no existing request and insert different pairs (AUD-03).
+- **Sources**: current backend route-to-RPC and live transaction-isolation review.
+- **Files**: `supabase/schemas/public/functions/partnership_request.sql:26-33,49-57`; `Backend/features/auth/auth.routes.js:132-140`; `Backend/features/auth/auth.controller.js:196-235`; `supabase/schemas/public/tables/partnerships.sql:1-18`.
+- **Defect**: The request rule prevents a sender from creating another pending request only when an existing row is visible to the check. Concurrent requests for different recipients can both pass under READ COMMITTED; the pair uniqueness constraint does not conflict because the recipient differs.
+- **Fix**: Serialize request creation per sender before the existing-state check and INSERT, or add an equivalent database-level uniqueness mechanism that expresses the one-outgoing-pending-request invariant. Keep the intentional ability to receive multiple incoming pending invitations.
+- **Acceptance**: Add a concurrent SQL test with one sender and two different recipients. At most one pending outgoing request commits; the other receives the existing partnership-request validation error. Verify different senders can still invite the same unpaired recipient.
+
+### 35.4 Restore an automated test gate and reconcile the archived 8.8 reference (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — The only current workflow is CodeQL plus a Flutter debug APK build; it does not run Backend Jest tests, Flutter analysis/tests or Supabase SQL tests. The fixing-phase log says 8.8 CI wiring remains open and is carried in todo.md, but no 8.8 item exists in the current worklist (AUD-05).
+- **Sources**: `docs/fixing-phase-log.md:22`; `docs/audits/pre-first-couple-readiness-2026-11-24.md:27`; current workflow and runner review.
+- **Files**: `.github/workflows/codeql.yml:1-66`; `scripts/test-all.sh:160-215`; `scripts/run-sql-tests.sh:21-22,89-113`; `docs/fixing-phase-log.md:22`.
+- **Defect**: Changes can reach the main branch without the repository's Backend, Flutter and SQL regression suites running as an automated required check. The SQL runner can also skip when prerequisites are absent unless SQL_REQUIRED=1 is supplied (tracked separately in 34.2). The archived phase log points to an active task that is no longer present.
+- **Fix**: Select the CI provider the project intends to use and configure it to run the existing validation commands: Backend lint/tests, Flutter analyze/tests, and SQL tests with SQL_REQUIRED=1. Keep the task independent of any particular provider. Update the phase-log reference when the gate is restored or formally deferred.
+- **Acceptance**: A pull request cannot pass the chosen automated validation gate when any Backend, Flutter or SQL test fails, or when SQL prerequisites are missing. The phase log and active worklist accurately identify the gate's status.
+
+### 35.5 Decompose AuthState's unrelated responsibilities (🟢 LOW)
+- [ ] **Status**: 🔴 OPEN — Confirmed maintainability issue, not a reported runtime defect: AuthState is 1,020 lines and owns app startup/session restoration, auth flows, lifecycle/locale handling, device registration and notification preferences, partnership invitations, login-risk/session binding, and logout/revocation (AUD-06).
+- **Sources**:  current source responsibility map.
+- **Files**: `Flutter/lib/features/auth/auth_state.dart:114-364,366-630,632-800,801-1019`.
+- **Defect**: Multiple independently changing workflows share one state object and lifecycle, increasing coupling and making focused tests and regression diagnosis harder. No incorrect runtime behavior is asserted by this finding.
+- **Fix**: Extract device/installation registration and locale-preference synchronization, authentication/session lifecycle operations, and invitation/partnership coordination into narrowly scoped collaborators. Keep AuthState as the public UI-facing facade during the transition; preserve existing observable state and sequencing.
+- **Acceptance**: Each extracted responsibility has focused tests; existing auth/navigation/logout tests continue to pass; UI-facing AuthState behavior and production flow remain unchanged; the file no longer owns all of these unrelated workflows.
+
+### 35.6 Separate DriveState synchronization from media and favorite mutations (🟢 LOW)
+- [ ] **Status**: 🔴 OPEN — Confirmed maintainability issue, not a reported runtime defect: DriveState is 653 lines and combines paging/cache/probe synchronization with upload/delete/reaction/favorite mutation behavior (AUD-07).
+- **Sources**: current source responsibility map.
+- **Files**: `Flutter/lib/features/drive/drive_state.dart:53-130,144-467,470-632`.
+- **Defect**: Pagination and change-probe synchronization, favorite-list state, and media/reaction mutations are maintained in one large state class. The responsibilities have distinct data flows and test boundaries; no incorrect runtime behavior is asserted by this finding.
+- **Fix**: Extract the synchronization/cache-probe pipeline and favorite-specific state or mutation coordination into focused collaborators while preserving DriveState as the UI-facing facade. Avoid duplicating repository or checkpoint logic.
+- **Acceptance**: Focused tests cover paging/checkpoint refresh, favorites, uploads/deletes and reactions independently; the existing Drive test suite remains green; UI-facing DriveState behavior is unchanged.
 
 ## Known non-bugs & deliberate test isolation
 
@@ -459,6 +501,7 @@ CORREZIONI DOPO FULL TEST MANUALE:
 - **Authenticated `SECURITY DEFINER` partnership read RPCs** — the live advisor flags `partnership_get_cancellation()` and `partnership_get_pending_invitations()`, but both functions filter through `user_current_id()` (`users.auth_id = auth.uid()`) and return only the caller's own partnership rows; anonymous execution is revoked. Do not revoke without preserving the client flow.
 - **Supabase RLS status** — a read-only live catalog query found RLS enabled on all 26 public tables. This does not replace per-policy behavior tests.
 - **Unused-index advisor notices** — not treated as removal tasks: low/zero usage on this project's current traffic is not proof an index is dead.
+- **Supabase leaked password protection unavailable on the current plan** — The feature cannot be enabled with the project's current Supabase plan. This is a platform/plan limitation, not an application defect. Revisit only if the project upgrades to a plan that supports it.
 
 ---
 
