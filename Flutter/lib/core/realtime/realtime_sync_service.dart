@@ -182,6 +182,8 @@ class RealtimeSyncService {
         _session.userId != userId ||
         _session.partnerId != partnerId ||
         _session.partnershipId != partnershipId;
+    if (!changed) return;
+
     _connection.resetRetryCounters();
     _session.userId = userId;
     _session.partnerId = partnerId;
@@ -189,8 +191,6 @@ class RealtimeSyncService {
     if (userId != null) {
       _connection.handleSignedIn();
     }
-
-    if (!changed) return;
 
     _session.configGeneration++;
     _gameHandler.clear();

@@ -97,8 +97,8 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
     _signedOut = false;
   }
 
-  /// Resets backoff/failure counters (called by `configure()` even when
-  /// nothing changed).
+  /// Resets backoff/failure counters after a genuine identity change in
+  /// `configure()`.
   void resetRetryCounters() {
     _reconnectAttempt = 0;
     _consecutiveFailures = 0;

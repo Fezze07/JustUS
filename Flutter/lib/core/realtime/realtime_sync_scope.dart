@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 
 import 'package:justus/all_imports.dart';
 
+typedef _SyncIdentity = ({int? userId, int? partnerId, int? partnershipId});
+
 class RealtimeSyncScope extends StatefulWidget {
   const RealtimeSyncScope({super.key, required this.child});
 
@@ -17,6 +19,33 @@ class RealtimeSyncScope extends StatefulWidget {
 class _RealtimeSyncScopeState extends State<RealtimeSyncScope> {
   RealtimeSyncService? _service;
   bool _configureScheduled = false;
+  _SyncIdentity _configuredIdentity =
+      (userId: null, partnerId: null, partnershipId: null);
+
+  _SyncIdentity _resolveIdentity(
+      AuthState authState, PartnerState partnerState) {
+    final info = partnerState.partnershipInfo;
+    final hasAcceptedInfo = info != null &&
+        info.status == 'accepted' &&
+        info.partnershipId != null &&
+        info.partnershipId! > 0 &&
+        info.partner != null;
+    final resolvedPartnershipId = info != null
+        ? (hasAcceptedInfo ? info.partnershipId : null)
+        : (authState.partnerId != null &&
+                authState.partnershipId != null &&
+                authState.partnershipId! > 0
+            ? authState.partnershipId
+            : null);
+    final resolvedPartnerId = info != null
+        ? (hasAcceptedInfo ? info.partner!.id : null)
+        : (resolvedPartnershipId != null ? authState.partnerId : null);
+    return (
+      userId: authState.userId,
+      partnerId: resolvedPartnerId,
+      partnershipId: resolvedPartnershipId,
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -59,34 +88,23 @@ class _RealtimeSyncScopeState extends State<RealtimeSyncScope> {
   Widget build(BuildContext context) {
     return Consumer2<AuthState, PartnerState>(
       builder: (context, authState, partnerState, child) {
-        if (!_configureScheduled) {
+        final identity = _resolveIdentity(authState, partnerState);
+        if (!_configureScheduled && identity != _configuredIdentity) {
           _configureScheduled = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _configureScheduled = false;
             if (!mounted) return;
 
-            final info = partnerState.partnershipInfo;
-            final hasAcceptedInfo = info != null &&
-                info.status == 'accepted' &&
-                info.partnershipId != null &&
-                info.partnershipId! > 0 &&
-                info.partner != null;
-            final resolvedPartnershipId = info != null
-                ? (hasAcceptedInfo ? info.partnershipId : null)
-                : (authState.partnerId != null &&
-                        authState.partnershipId != null &&
-                        authState.partnershipId! > 0
-                    ? authState.partnershipId
-                    : null);
-            final resolvedPartnerId = info != null
-                ? (hasAcceptedInfo ? info.partner!.id : null)
-                : (resolvedPartnershipId != null ? authState.partnerId : null);
+            final latest = _resolveIdentity(authState, partnerState);
+            if (latest == _configuredIdentity) return;
+
+            _configuredIdentity = latest;
             AnsiLogger.realtime(
-                'configure called - userId=${authState.userId} partnerId=$resolvedPartnerId partnershipId=$resolvedPartnershipId');
+                'configure called - userId=${latest.userId} partnerId=${latest.partnerId} partnershipId=${latest.partnershipId}');
             _service?.configure(
-              userId: authState.userId,
-              partnerId: resolvedPartnerId,
-              partnershipId: resolvedPartnershipId,
+              userId: latest.userId,
+              partnerId: latest.partnerId,
+              partnershipId: latest.partnershipId,
             );
           });
         }

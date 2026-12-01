@@ -785,6 +785,45 @@ void main() {
       expect(callbacks.length, 9);
     });
   });
+
+  group('RealtimeSyncService idempotent configure (28.4)', () {
+    testWidgets('a redundant configure does not reset the retry budget',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+      clearInteractions(partnerState);
+      clearInteractions(authState);
+
+      statusCallback?.call(sb.RealtimeSubscribeStatus.closed, null);
+      statusCallback?.call(sb.RealtimeSubscribeStatus.closed, null);
+
+      // Same ids: the failure counter must survive the no-op configure.
+      service.configure(userId: 42, partnerId: 77, partnershipId: 9001);
+
+      // The third consecutive failure must still activate polling fallback.
+      statusCallback?.call(sb.RealtimeSubscribeStatus.closed, null);
+      await tester.pump();
+
+      verify(partnerState.refreshFromRealtime).called(1);
+
+      unawaited(service.dispose());
+      await tester.pump();
+    });
+
+    testWidgets(
+        'a redundant configure keeps the channel and schedules no reconnect',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+      clearInteractions(client);
+
+      service.configure(userId: 42, partnerId: 77, partnershipId: 9001);
+      await tester.pump(const Duration(seconds: 5));
+
+      verifyNever(() => client.channel(any()));
+      verifyNever(() => client.removeChannel(any()));
+    });
+  });
 }
 
 class _OverlappingInvitationsRepo extends PartnershipRepository {

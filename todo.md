@@ -169,7 +169,7 @@ CORREZIONI DOPO FULL TEST MANUALE:
   - Relevant Flutter tests pass.
 
 **### 28.4 Prevent redundant Realtime configuration calls (🟢 LOW)**
-- [ ] **Status: 🔴 OPEN** — `RealtimeSyncScope` schedules `configure()` after every `AuthState` or `PartnerState` notification, even when the effective identity parameters remain unchanged.
+- [x] **Status: ✅ FIXED (2026-12-01, on `dev`)** — `RealtimeSyncScope` resolves the effective identity (`userId`, `partnerId`, `partnershipId`) in `build` and only schedules the post-frame `configure()` when it differs from the last configured identity, re-checking the latest values inside the callback (`realtime_sync_scope.dart:8,22-48,90-110`); `configure()` now returns early for identical ids before `resetRetryCounters()`, session mutation, logging, reconnect or unsubscribe (`realtime_sync_service.dart:185-192`), so retry/failure counters and polling-fallback activation survive redundant calls. · **Verification**: `flutter analyze` clean; `flutter test test/realtime_sync_service_test.dart` 27 passed; full `flutter test` 516 passed. · **Residual**: the scope scheduling has no direct widget test (the scope constructs its own `RealtimeSyncService`, so no injectable spy), so the regression test asserts the service-level effect; the scope still re-resolves the identity on each rebuild (cheap field reads, no timers).
 - **Sources**: `Flutter/lib/core/realtime/realtime_sync_scope.dart:58-81`, `Flutter/lib/core/realtime/realtime_sync_service.dart:143-160`, `Flutter/lib/core/realtime/realtime_connection.dart:68-76`.
 - **Files**: `Flutter/lib/core/realtime/realtime_sync_scope.dart`, `Flutter/lib/core/realtime/realtime_sync_service.dart`, `Flutter/lib/core/realtime/realtime_connection.dart`, `Flutter/test/realtime_sync_service_test.dart`.
 - **Defect**:
@@ -454,7 +454,6 @@ CORREZIONI DOPO FULL TEST MANUALE:
 - **15 MB pre-compression upload cap** — deliberate (phase 5.4).
 - **Fingerprint survives logout** — deliberate (phase 10.1); `docs/app/storage-and-caching/doc.md:51,207` is correct.
 - **Notification preference is device-level across accounts** — documented in `storage_service.dart:446-452`; distinct from the background-delivery bug archived as 19.7.
-- **Homepage does not use `TabScreenMixin`; Profile is not wired to realtime** — documented in `docs/app/architecture/doc.md:460-464` and `docs/app/state-management/doc.md:140`.
 - **`debug_` table/function prefix** — deliberate (phase 10.17).
 - **Nonce fail-open, `session_is_live` fail-open, orphan-sweep read-failure skip** — accepted decisions #36, #37, #45 in `docs/fixing-phase-log.md`.
 - **Authenticated `SECURITY DEFINER` partnership read RPCs** — the live advisor flags `partnership_get_cancellation()` and `partnership_get_pending_invitations()`, but both functions filter through `user_current_id()` (`users.auth_id = auth.uid()`) and return only the caller's own partnership rows; anonymous execution is revoked. Do not revoke without preserving the client flow.
