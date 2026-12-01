@@ -204,12 +204,12 @@ This document provides a technical specification and analysis of all **Supabase-
 
 ### `game_pick_question(p_partnership_id integer, p_locales text[])`
 * **SQL Source:** `supabase/schemas/public/functions/game_pick_question.sql`
-* **Purpose:** Returns one random `game_question_bank` row for a couple, preferring a question neither partner has played. The one-row result replaces the old client-side "fetch the whole locale catalogue, then filter played codes" path, so the catalogue can grow past the PostgREST 1,000-row cap without hiding questions.
+* **Purpose:** Returns one random `game_question_bank` row for a couple whose `question_code` the couple has not played yet. The one-row result replaces the old client-side "fetch the whole locale catalogue, then filter played codes" path, so the catalogue can grow past the PostgREST 1,000-row cap without hiding questions.
 * **Security Context:** `SECURITY INVOKER`, `SET search_path TO 'public'`
   - **Execution Grants:** Revoked from `PUBLIC`, `anon`; granted to `authenticated`, `postgres`, `service_role`.
 * **Inputs:** `p_partnership_id` (`integer`), `p_locales` (`text[]`, ordered locale chain).
-* **Outputs:** `public.game_question_bank` — one row (`question_code`, `locale`, `text`, `created_at`, `updated_at`), or `NULL`.
-* **Selection Rule:** Rows are ordered by `array_position(p_locales, locale)` (first locale with rows wins), then by whether the couple already has a `game_questions` row for that `question_code` (`false` first), then `random()`; `LIMIT 1`. A locale with no rows is skipped; if every code in the winning locale is played, a random played row is returned rather than falling through to a later locale.
+* **Outputs:** `public.game_question_bank` — one row (`question_code`, `locale`, `text`, `created_at`, `updated_at`), or `NULL` when no unused code remains.
+* **Selection Rule:** Rows whose `question_code` already has a `game_questions` row for the partnership are excluded in every locale (`NOT EXISTS`). The remaining rows are ordered by `array_position(p_locales, locale)` (the first locale with an unused code wins), then `random()`; `LIMIT 1`. A locale with no rows or only played codes is skipped, so exhausting the preferred locale falls through to unused codes in the next locale. When no unused code exists in any chained locale, the function returns `NULL`.
 * **Execution Condition:** `partnership_is_member(p_partnership_id)` must be true; otherwise the query returns no row. RLS on `game_questions` also limits the played-code lookup to the caller's partnerships.
 * **Tables Touched:** `game_question_bank` (READ), `game_questions` (READ), `partnerships` (READ via `partnership_is_member`).
 * **Caller:** Flutter Frontend ([game_question_bank_repository.dart](file:///f:/JustUS/Flutter/lib/features/games/game_question_bank_repository.dart)) and `game_get_or_create_question`.
@@ -223,7 +223,7 @@ This document provides a technical specification and analysis of all **Supabase-
   - **Execution Grants:** Revoked from `PUBLIC`, `anon`; granted to `authenticated`, `postgres`, `service_role`.
 * **Inputs:** `p_partnership_id` (`integer`), `p_locales` (`text[]`, ordered locale chain).
 * **Outputs:** `jsonb` (`id`, `question_code`, `question`, `status`, `user_id_a`, `user_id_b`, `created`, `has_answered`, `partner_answered`), or `NULL`.
-* **Atomicity & Locking:** Acquires `FOR UPDATE` on the `accepted` `partnerships` row for `(p_partnership_id, user_current_id())` before checking `game_questions`; backed by the partial unique index `idx_game_questions_one_active_per_partnership`. If an active row exists, returns it with `created = false` and current answer flags; otherwise calls `game_pick_question(p_partnership_id, p_locales)`, randomizes `user_id_a` / `user_id_b`, inserts `'pending'`, and returns `created = true`.
+* **Atomicity & Locking:** Acquires `FOR UPDATE` on the `accepted` `partnerships` row for `(p_partnership_id, user_current_id())` before checking `game_questions`; backed by the partial unique index `idx_game_questions_one_active_per_partnership`. If an active row exists, returns it with `created = false` and current answer flags; otherwise calls `game_pick_question(p_partnership_id, p_locales)` and returns `NULL` when it finds no unused code, or randomizes `user_id_a` / `user_id_b`, inserts `'pending'`, and returns `created = true`.
 * **Tables Touched:** `partnerships` (READ + `FOR UPDATE`), `game_questions` (READ, INSERT), `game_question_bank` (READ), `game_answers` (READ).
 * **Caller:** Flutter Frontend ([game_repository.dart](file:///f:/JustUS/Flutter/lib/features/games/game_repository.dart)).
 

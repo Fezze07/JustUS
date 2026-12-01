@@ -104,9 +104,9 @@ The game engages linked couples with relationship quiz questions ("Who is more l
    └── GameState.fetchNewQuestion → GameRepository.fetchNewGameQuestion:
          ├── if an active question already exists → return it (no insert, no notification)
          ├── RPC game_pick_question(partnership_id, locale chain):
-         │     one row from the first locale with rows; unplayed codes first;
-         │     if every code in that locale is played, a random played row
-         ├── if the catalog (and fallback locale) is empty → Success(null)
+         │     one unused row, preferring the first locale with an unused code;
+         │     codes already played by the couple are excluded in every locale
+         ├── if no unused question remains (or no catalogue row) → Success(null)
          │     → GameState sets noQuestionAvailable and clears any cached question
          ├── random swap: userIdA / userIdB = (child, partner) or (partner, child)
          ├── INSERT game_questions (partnership_id, question_code, status: 'pending',
@@ -148,7 +148,7 @@ The game engages linked couples with relationship quiz questions ("Who is more l
 ### Selection rule (`pickQuestionForGame`)
 
 - Calls `game_pick_question(p_partnership_id, p_locales)` once. The SQL function returns **one** random catalog row, so the catalogue size never enters the response and cannot be truncated by the PostgREST 1,000-row cap.
-- Walks the locale chain in order (e.g. `en → it`). The first locale that has rows wins; a locale with no rows is skipped. Within that locale, `question_code`s the couple has already played sort last, so an unplayed row is returned whenever one exists. If every code in that locale is played, the function returns a random played row (play never hard-stops) instead of falling through to a later locale.
+- Walks the locale chain in order (e.g. `en → it`). Every `question_code` the couple already has a `game_questions` row for is excluded, regardless of locale, so a code is never assigned twice. Among the remaining unused rows, the requested locale wins; a locale with no rows (or only played codes) is skipped and the next locale is tried. When no unused code remains in any chained locale, the function returns `null` and no game is created.
 - The RPC is `SECURITY INVOKER` and requires an accepted partnership membership; a non-member or an empty chain returns `null`, which the repository maps to `Success(null)`.
 - A code with no translation in any chained locale stays empty in history.
 
@@ -199,7 +199,7 @@ The game engages linked couples with relationship quiz questions ("Who is more l
 | Static Supabase question catalog (`game_question_bank`) | **IMPLEMENTED** | PK `(question_code, locale)`, SELECT-only RLS |
 | No AI / no external provider / no backend route | **IMPLEMENTED** | `Backend/features/ai/**` deleted; `api_service.dart` has no `generateAiQuestion` |
 | `question_code` stable reference | **IMPLEMENTED** | Written only on insert (`game_repository.dart`), never regenerated |
-| Random question without repeats | **IMPLEMENTED** | `game_pick_question` RPC excludes played codes in SQL, falls back to a random played row |
+| Random question without repeats | **IMPLEMENTED** | `game_pick_question` RPC excludes every played `question_code` across the locale chain; returns `NULL` when none remain |
 | Atomic active-question creation | **IMPLEMENTED** | `game_get_or_create_question` RPC locks the partnership (`FOR UPDATE`) + partial unique index `idx_game_questions_one_active_per_partnership` |
 | Locale-aware text with fallback chain | **IMPLEMENTED** | `LanguageHelper.localeChain` in the bank repository |
 | Runtime language switch | **IMPLEMENTED** | `GameState` read-only refetch on `LanguageProvider` change |

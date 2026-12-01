@@ -67,8 +67,9 @@ class GameQuestionBankRepository extends BaseRepository {
   }
 
   /// Seleziona una nuova domanda per una partita tramite la RPC
-  /// `game_pick_question`: il DB restituisce una sola riga del locale
-  /// richiesto, preferendo i codici non ancora giocati dalla coppia.
+  /// `game_pick_question`: il DB restituisce una sola riga il cui codice non è
+  /// ancora stato giocato dalla coppia, preferendo il locale richiesto nella
+  /// catena di fallback.
   Future<ResultWrapper<GameQuestionBankItem?>> pickQuestionForGame({
     required int partnershipId,
     required String locale,
