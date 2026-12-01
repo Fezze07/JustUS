@@ -17,10 +17,10 @@ The old single-file service was split by responsibility. `RealtimeSyncService` i
 
 | File | Responsibility |
 |---|---|
-| `lib/core/realtime/realtime_sync_service.dart` | Facade: owns the 8 states, the shared `RealtimeSyncSession` (ids/dedup), the `RealtimeSyncConnection`, and the 9-binding table->handler wiring. Also wires each feature's handler strategy (immediate / debounced-refetch / FIFO / distinct). Public API: `start`, `configure`, `suppress`, `resume`, `refreshChannel`, `dispose`; owns `_refreshAll()`. |
+| `lib/core/realtime/realtime_sync_service.dart` | Facade: owns the 8 states, the shared `RealtimeSyncSession` (ids/dedup), the `RealtimeSyncConnection`, and the mode-selected table->handler wiring (1 binding `unpaired`, 9 `paired`). Also wires each feature's handler strategy (immediate / debounced-refetch / FIFO / distinct). Public API: `start`, `configure`, `suppress`, `resume`, `refreshChannel`, `dispose`; owns `_refreshAll()`. |
 | `lib/core/realtime/realtime_sync_session.dart` | `RealtimeSyncSession`: user/partner/partnership ids, `suppressProcessing`, dedup LRU (`markSeen`), row decoding (`currentRecord`, `rowInt`, `rowUserId`), relevance predicates (`isRelevant*`, `isPartnershipRecord`). |
 | `lib/core/realtime/realtime_connection.dart` | `RealtimeSyncConnection (WidgetsBindingObserver)`: channel build + subscribe status handling, auth token-refresh listener, lifecycle resume/pause/unsubscribe, reconnect backoff, polling fallback, lazy `_refreshAll` hook. |
-| `lib/core/realtime/realtime_table_binding.dart` | `RealtimeTableBinding` (+ `RealtimePayloadCallback` typedef): declarative table -> handler wiring for the 9 bindings. |
+| `lib/core/realtime/realtime_table_binding.dart` | `RealtimeTableBinding` (+ `RealtimePayloadCallback` typedef): declarative table -> handler wiring, selected by mode (`unpaired`: 1, `paired`: 9, `unauthenticated`: 0). |
 | `lib/core/realtime/realtime_handler.dart` | `RealtimeHandler` (abstract base, template method). Owns the shared preamble — suppression guard, relevance filter, `markSeen` dedup, plus `clear()`/`dispose()` — applied to every payload. Every feature handler extends it, so a change to suppress/relevance/dedup propagates to all features at once. |
 | `lib/core/realtime/refetch_realtime_handler.dart` | `RefetchRealtimeHandler`: trailing-edge debounce (150 ms) collapsing a burst into **one** `refetch()` call. Replaces the former `PartnershipRealtimeHandler` / `DriveRealtimeHandler` / `UserProfilesRealtimeHandler` (three structurally identical full-refetch handlers). Wired with an `isRelevant` predicate + `refetch` closure in the facade. |
 | `lib/core/realtime/handlers/mood_realtime_handler.dart` | `MoodRealtimeHandler` (extends base): `MoodChangeBatch` distinct-user coalescing (120 ms). |
@@ -80,7 +80,7 @@ Supabase Postgres commit
 | Stage | Where | Mechanism |
 |---|---|---|
 | Supabase event | Postgres WAL | `PostgresChangeEvent.all` (INSERT/UPDATE/DELETE) |
-| Subscription | `realtime_connection.dart` `subscribe()` | 1 channel, 9 `.onPostgresChanges` bindings (wiring in `realtime_sync_service.dart`) |
+| Subscription | `realtime_connection.dart` `subscribe()` | 1 channel; mode-selected `.onPostgresChanges` bindings (1 `unpaired`, 9 `paired`, 0 `unauthenticated`; wiring in `realtime_sync_service.dart`) |
 | Filtering | `realtime_sync_session.dart` | Client relevance: user/partner/partnership |
 | Deduplication | `realtime_sync_session.dart` `markSeen()` | FIFO LRU of 80 event keys |
 | Debounce | `trailing_edge_debounce.dart` mixin | shared 120/150 ms trailing-edge timer + buffered flush |
@@ -105,7 +105,7 @@ Channel name: `justus-sync-$userId-$generation` — the generation counter (`Rea
 | 8 | `drive_item_reactions` | all | `RefetchRealtimeHandler.handle` | 150 ms | `DriveState.refreshFromRealtime` (full refetch) |
 | 9 | `user_profiles` | all (update handled) | `RefetchRealtimeHandler.handle` | 150 ms | `ProfileState.loadProfile(force)` + `PartnerState.refreshFromRealtime` + `AuthState.refreshPartnershipFromRealtime` + `BaseRepository.clearPartnershipCache` |
 
-All nine bindings register with `event: sb.PostgresChangeEvent.all`, `schema: 'public'`, and **no logical filters**. Row relevance is decided post-delivery in Dart.
+All bindings register with `event: sb.PostgresChangeEvent.all`, `schema: 'public'`, and **no logical filters**. Row relevance is decided post-delivery in Dart. In `unpaired` mode the channel has only the `partnerships` binding; the remaining eight are added in `paired` mode.
 
 ---
 
@@ -444,7 +444,7 @@ _(F-RT4 bucket/refresh race, F-RT5 miss-you idempotency, F-RT6 `game_answers` de
 
 | Component | Status |
 |---|---|
-| Single channel, 9-table subscription (all events) | IMPLEMENTED |
+| Single channel with mode-selected bindings (all events) | IMPLEMENTED (`unauthenticated`: no channel, `unpaired`: `partnerships` only, `paired`: 9 tables) |
 | Client-side user/partner/partnership relevance filtering | IMPLEMENTED (`realtime_sync_session.dart`) |
 | 80-event dedup LRU | IMPLEMENTED (`realtime_sync_session.dart`) |
 | Per-table debounce (120/150 ms) + lifecycle debounce (300 ms) | IMPLEMENTED (handlers + `realtime_connection.dart`) |
@@ -477,7 +477,7 @@ _(F-RT4 bucket/refresh race, F-RT5 miss-you idempotency, F-RT6 `game_answers` de
 
 | Test file | Realtime coverage |
 |---|---|
-| `Flutter/test/realtime_sync_service_test.dart` | Service-level pipeline against a mocked `SupabaseClient`/`RealtimeChannel`: the first channel binds all nine tables with `event: all` (`justus-sync-<userId>-<generation>`), an identity change removes the stale generation and opens the next one, a `moods` insert flows channel → real `MoodRealtimeHandler` → real `MoodState` → repository (one partner refresh, own mood untouched), a burst of partner mood inserts coalesces into exactly one refetch, a `game_questions` insert reaches the game state with no debounce, a replayed `missyou` insert reaches the counter once, a foreign-partnership `bucket_items` row never reaches the state, a PK-only `partnerships` DELETE triggers exactly one `PartnerState.refreshFromRealtime`, a `partnerships` UPDATE triggers exactly one `ProfileState.refreshFromRealtime` (anniversary + shared emoji), a token refresh is ignored without resubscribing or calling `setAuth`, and `dispose()` removes the channel. |
+| `Flutter/test/realtime_sync_service_test.dart` | Service-level pipeline against a mocked `SupabaseClient`/`RealtimeChannel`: the three modes (no channel, `partnerships` only, nine tables) and their bindings, `configure()` transitions both ways with partner-profile clear/load, a mode change during an in-flight subscribe (one channel, latest mode wins) and a debounced refresh dropped when the mode changes, lifecycle pause/resume (reconnect keeps the paired bindings and refreshes), sign-out teardown, sender/recipient invitation refreshes for send/accept/withdraw plus burst coalescing, the stale-overlap `fetchInvitations()` guard, a `moods` insert flowing channel → real `MoodRealtimeHandler` → real `MoodState` → repository (one partner refresh, own mood untouched), a burst of partner mood inserts coalescing into exactly one refetch, a `game_questions` insert reaching the game state with no debounce, a replayed `missyou` insert reaching the counter once, a foreign-partnership `bucket_items` row never reaching the state, a PK-only `partnerships` DELETE triggering exactly one `PartnerState.refreshFromRealtime`, a `partnerships` UPDATE triggering exactly one `ProfileState.refreshFromRealtime` (anniversary + shared emoji), a token refresh ignored without resubscribing or calling `setAuth`, and `dispose()` removing the channel. |
 | `Flutter/test/partner_state_test.dart` | Partner/cancellation state: paired, cancelled-by-me, cancelled-by-partner, deleted-row cleanup, lost accept response (`ended`) vs expired accept (`-014`), the reverse teleport from a pushed route when a known cancellation resolves to no partner, and no teleport while the request is still pending. |
 | `Flutter/test/bucket_realtime_handler_test.dart` | `BucketRealtimeHandler`: insert/update/delete are forwarded immediately (no debounce) with the correct record (update reads `newRecord`, delete reads `oldRecord`), foreign-partnership rows are dropped, sparse PK-only deletes are still applied, replays are dropped before the state is touched. The second group drives a real `BucketState`: insert lands without any full refetch, update toggles in place without duplicating, delete removes the row, an update for an unknown row is ignored. |
 | `Flutter/test/miss_you_realtime_handler_test.dart` | `MissYouRealtimeHandler`: insert increments with the decoded row id (and with a null id when the key is absent), delete refetches instead of incrementing, update does neither, foreign-partnership rows are dropped, sparse PK-only deletes are still refetched, replays are dropped. The second group drives a real `HomepageState`: the optimistic counter is persisted without a refetch, a replay does not double count (F-RT5 end to end), and a delete replaces the counter with the server total. |
@@ -492,7 +492,7 @@ _(F-RT4 bucket/refresh race, F-RT5 miss-you idempotency, F-RT6 `game_answers` de
 | `Flutter/test/bucket_realtime_race_test.dart` | F-RT4: the version gate against a concurrent full refresh. |
 | `Flutter/test/missyou_idempotent_test.dart` | F-RT5: per-row-key counting, bounded FIFO, `clear()` reset, stale-snapshot guard. |
 
-**Still not covered**: the real WebSocket transport (channel status → reconnect ladder beyond the token-refresh/generation paths above), `WidgetsBindingObserver` resume/pause transitions, and the polling-fallback 15 s timer. These need a live client or fake-async around the binding, and are not part of the current test budget.
+**Still not covered**: the real WebSocket transport (channel status → reconnect ladder beyond the token-refresh/generation paths above) and the polling-fallback 15 s timer. These need a live client or fake-async around the binding, and are not part of the current test budget.
 
 ---
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -412,6 +413,44 @@ void main() {
     });
 
     testWidgets(
+        'lifecycle resume resubscribes with the current mode and refreshes',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      verify(() => client.removeChannel(channel)).called(1);
+
+      clearInteractions(client);
+      clearInteractions(partnerState);
+      callbacks.clear();
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 1400));
+
+      // Reconnect keeps the paired mode's nine bindings.
+      expect(callbacks.keys.toSet(), {
+        'moods',
+        'partnerships',
+        'missyou',
+        'bucket_items',
+        'game_questions',
+        'game_answers',
+        'drive_items',
+        'drive_item_reactions',
+        'user_profiles',
+      });
+      verify(() => client.channel('justus-sync-42-2')).called(1);
+
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump();
+
+      verify(partnerState.refreshFromRealtime).called(1);
+    });
+
+    testWidgets(
         'an in-flight subscription cannot create a channel after signedOut',
         (tester) async {
       service.start();
@@ -510,7 +549,7 @@ void main() {
     });
 
     test(
-        'unpaired partnership INSERT, UPDATE, and PK-only DELETE refresh invitations and coalesce bursts',
+        'send, accept and withdraw refresh invitations on both the sender and recipient device',
         () async {
       await connectUnpaired();
       clearInteractions(authState);
@@ -519,30 +558,76 @@ void main() {
       when(authState.refreshPartnershipFromRealtime).thenAnswer((_) async {});
       when(partnerState.refreshFromRealtime).thenAnswer((_) async {});
 
+      // Sender device: the request INSERT carries the sender in user_id_1.
       emit(
         'partnerships',
         sb.PostgresChangeEvent.insert,
-        newRecord: {'id': 501, 'user_id_1': 42, 'user_id_2': 77},
+        newRecord: {
+          'id': 501,
+          'user_id_1': 42,
+          'user_id_2': 77,
+          'status': 'pending',
+        },
         at: DateTime.utc(2026, 1, 1, 0, 0, 1),
       );
+      await Future<void>.delayed(_afterDebounce);
+
+      verify(authState.fetchInvitations).called(1);
+      verify(partnerState.refreshFromRealtime).called(1);
+      verify(authState.refreshPartnershipFromRealtime).called(1);
+
+      clearInteractions(authState);
+      clearInteractions(partnerState);
+
+      // Recipient device: acceptance arrives as an UPDATE with user_id_2 = me.
       emit(
         'partnerships',
         sb.PostgresChangeEvent.update,
-        newRecord: {'id': 501, 'user_id_1': 42, 'user_id_2': 77},
+        newRecord: {
+          'id': 501,
+          'user_id_1': 77,
+          'user_id_2': 42,
+          'status': 'accepted',
+        },
         at: DateTime.utc(2026, 1, 1, 0, 0, 2),
       );
+      await Future<void>.delayed(_afterDebounce);
+
+      verify(authState.fetchInvitations).called(1);
+
+      clearInteractions(authState);
+      clearInteractions(partnerState);
+
+      // Reject/withdraw deletes the pending row; the payload carries only the PK.
       emit(
         'partnerships',
         sb.PostgresChangeEvent.delete,
         oldRecord: {'id': 501},
         at: DateTime.utc(2026, 1, 1, 0, 0, 3),
       );
-
       await Future<void>.delayed(_afterDebounce);
 
       verify(authState.fetchInvitations).called(1);
       verify(partnerState.refreshFromRealtime).called(1);
-      verify(authState.refreshPartnershipFromRealtime).called(1);
+
+      clearInteractions(authState);
+
+      // A burst still collapses into one refresh.
+      emit(
+        'partnerships',
+        sb.PostgresChangeEvent.insert,
+        newRecord: {'id': 502, 'user_id_1': 42, 'user_id_2': 77},
+        at: DateTime.utc(2026, 1, 1, 0, 0, 4),
+      );
+      emit(
+        'partnerships',
+        sb.PostgresChangeEvent.update,
+        newRecord: {'id': 502, 'user_id_1': 42, 'user_id_2': 77},
+        at: DateTime.utc(2026, 1, 1, 0, 0, 5),
+      );
+      await Future<void>.delayed(_afterDebounce);
+
+      verify(authState.fetchInvitations).called(1);
     });
 
     test('AuthState.fetchInvitations ignores stale overlapping responses',
@@ -649,6 +734,28 @@ void main() {
       await pumpEventQueue();
 
       expect(callbacks.keys.toSet(), {'partnerships'});
+    });
+
+    test('a mode change drops a refresh queued under the previous mode',
+        () async {
+      service.configure(userId: 42, partnerId: null, partnershipId: null);
+      await service.refreshChannel();
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await pumpEventQueue();
+      clearInteractions(authState);
+      clearInteractions(partnerState);
+
+      // The pending 150 ms partnership debounce must not outlive the switch.
+      emit(
+        'partnerships',
+        sb.PostgresChangeEvent.insert,
+        newRecord: {'id': 501, 'user_id_1': 42, 'user_id_2': 77},
+      );
+      service.configure(userId: 42, partnerId: 77, partnershipId: 9001);
+      await Future<void>.delayed(_afterDebounce);
+
+      verifyNever(authState.fetchInvitations);
+      verifyNever(partnerState.refreshFromRealtime);
     });
 
     test(

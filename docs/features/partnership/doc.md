@@ -404,5 +404,5 @@ Result: **no rows**. No manual repair was needed, so the guard applies to a clea
 | Cancellation Realtime / Reverse Redirect | **IMPLEMENTED** | PK-only DELETE relevance, `ErrorHandler.navigatorKey` redirect from pushed routes once a known request resolves, lost accept response resolved against the accepted-partnership read |
 | Invite Partner With No Account | **IMPLEMENTED** | `POST /auth/invite-user` rejects existing accounts (`API-VALIDATION-002`) and lookup failures (`DB-READ-001`) before Resend; otherwise sends a plain download/registration email; no Auth account or `partnerships` row |
 | Shared Couple Emoji | **IMPLEMENTED** | `partnerships.couple_emojis`; `ProfileState` owner, edited from ProfileScreen via `EmojiPickerSheet`; realtime `refreshFromRealtime()` + partnership-scoped cache read by the splash |
-| Realtime State Sync | **IMPLEMENTED** | `RealtimeSyncService` listens to `partnerships` table |
+| Realtime State Sync | **IMPLEMENTED** | `RealtimeSyncService` binds `partnerships` in `unpaired` mode (invitation/partnership updates) and the nine-table set in `paired` mode |
 | Automatic Redirection on Login | **IMPLEMENTED** | `SplashScreen` routes based on `partnerState.partner` |

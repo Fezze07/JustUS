@@ -254,7 +254,7 @@ gotrue's internal `_pendingRefreshes` map makes both sources share a single netw
 
 - `MainShell` lazily builds tab widgets via `_builtPages`; `TabIndexNotifier`/`TabScreenMixin` trigger per-tab data loads on activation.
 - States themselves are eager (created in `MultiProvider`), so the "laziness" is UI-only.
-- Realtime events refresh feature states regardless of which tab is active (`RealtimeSyncService._refreshAll()` fans out to all seven feature states, including `ProfileState.refreshFromRealtime()` for the anniversary date and shared couple emoji).
+- Realtime events refresh feature states regardless of which tab is active (`RealtimeSyncService._refreshAll()` is mode-scoped: `unpaired` refreshes invitations + partner/auth only; `paired` fans out to all seven feature states, including `ProfileState.refreshFromRealtime()` for the anniversary date and shared couple emoji).
 - `IndexedStack` keeps all visited tabs alive (state preserved when switching); only the active tab is visible, so tab state is never disposed during a session.
 
 ---
@@ -273,7 +273,7 @@ gotrue's internal `_pendingRefreshes` map makes both sources share a single netw
 
 The realtime stack was split by responsibility (files under `lib/core/realtime/`):
 
-- `realtime_sync_service.dart` — `RealtimeSyncService` facade: owns the 8 states, the shared `RealtimeSyncSession`, the `RealtimeSyncConnection`, and the 9-binding table→handler wiring (`RealtimeTableBinding` list). Public API unchanged: `start()`, `configure(...)`, `suppress()`, `resume()`, `refreshChannel()`, `dispose()`, plus `_refreshAll()`.
+- `realtime_sync_service.dart` — `RealtimeSyncService` facade: owns the 8 states, the shared `RealtimeSyncSession`, the `RealtimeSyncConnection`, and the mode-selected table→handler wiring (`RealtimeTableBinding` list: 1 binding `unpaired`, 9 `paired`, none `unauthenticated`). Public API unchanged: `start()`, `configure(...)`, `suppress()`, `resume()`, `refreshChannel()`, `dispose()`, plus `_refreshAll()`.
 - `realtime_sync_session.dart` — `RealtimeSyncSession`: user/partner/partnership ids, `suppressProcessing`, the `markSeen` dedup LRU (80 entries), row decoding helpers, and the `isRelevant*`/`isPartnershipRecord` relevance predicates.
 - `realtime_connection.dart` — `RealtimeSyncConnection (WidgetsBindingObserver)`: channel lifecycle, auth token-refresh listener, reconnect/exponential backoff, polling fallback, generation guard.
 - `realtime_table_binding.dart` — declarative `RealtimeTableBinding` (table + payload callback).
@@ -293,7 +293,7 @@ The realtime stack was split by responsibility (files under `lib/core/realtime/`
   - Miss-you **insert** optimistically increments `HomepageState.addMissYou()`; **delete** triggers a full refresh.
   - Partnership events trigger BOTH `PartnerState.refreshFromRealtime()` and `AuthState.refreshPartnershipFromRealtime()`, `ProfileState.refreshFromRealtime()` (anniversary + shared emoji), plus `BaseRepository.clearPartnershipCache()`.
 - **Reconnection**: exponential backoff 1s -> 60s (`1 << clamp(0..7)`, base 3s for close code 1002, jitter up to +/-25%), max 20 attempts (in `RealtimeSyncConnection._reconnectAttempt`), de-duplicated by the `_subscribing` guard and a generation counter (`realtime_connection.dart`) such that stale channel callbacks are ignored.
-- **Polling fallback** (`realtime_connection.dart`): after 3 consecutive failures, `activatePollingFallback()` starts `Timer.periodic(15s)` -> `_refreshAll()` (7 table queries), deactivated on a successful subscribe or on `configure`.
+- **Polling fallback** (`realtime_connection.dart`): after 3 consecutive failures, `activatePollingFallback()` starts `Timer.periodic(15s)` -> the mode-scoped `_refreshAll()` (unpaired: invitations + partner/auth; paired: the seven feature states), deactivated on a successful subscribe or on `configure`.
 - **Lifecycle** (`realtime_connection.dart` `didChangeAppLifecycleState`): resumed -> 300ms debounce then `scheduleReconnect(refreshAfterSubscribe: true)`; paused/hidden/detached -> `unsubscribe()`; inactive -> no-op. `_foreground` and `_signedOut` guard all subscribe/reconnect/polling paths.
 - `suppress()` sets `RealtimeSyncSession.suppressProcessing = true` and clears the game-event FIFO buffer and the mood batch (used by the Profile data-wipe); `resume()` clears the flag and runs `_refreshAll()`, and is called when the wipe fails; `refreshChannel()` forces an unsubscribe/resubscribe with refresh (used after a successful wipe).
 
@@ -502,7 +502,7 @@ A source-scan test must **fail loudly rather than pass vacuously**: if it resolv
 1. **StorageService.init() must be called before any StorageService read/write.** Satisfied by `main()` step 4.
 2. **SupabaseService.initialize() must be called before any `Supabase.instance.client` access.** Satisfied by `main()` step 5.
 3. **AuthState.init() must have completed before any signed API request, and `ApiService.onMissingBindingSecret` must be wired.** `init()` performs the first session sync and sets the callback; if the secret is still missing, `ApiService` recovers on demand via that callback. Navigation relies on `SplashScreen` awaiting `init()`.
-4. **RealtimeSyncService must be configured with non-null userId + partnershipId before subscribing.** Enforced by `configure()` guard.
+4. **RealtimeSyncService must be configured with a non-null userId before subscribing; `partnershipId` selects the mode.** `unpaired` (no valid partnershipId) subscribes only to `public.partnerships`; `paired` subscribes to all nine tables; `unauthenticated` (userId null) creates no channel. Enforced by `RealtimeSyncConnection.subscribe()`'s identity guard and `_bindingsForMode()`.
 5. **Only one `MainShell` widget is mounted at any time** (due to `GlobalKey`). Enforced by navigation patterns.
 6. **`BaseState.notifyListeners()` coalesces to one per frame.** Invariant: `_pendingNotify` flag cleared in `addPostFrameCallback`.
 7. **`ErrorHandler._currentOverlay` is a single overlay** - only one error snackbar at a time (previous is removed).

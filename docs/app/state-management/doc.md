@@ -137,7 +137,7 @@ Callers: `HomepageState.init` (homepage_state.dart:26-34), `MoodState.initHome`/
 ## Provider wiring
 
 - Constructed once at root: `MultiProvider` in `main.dart:96-112` with `ChangeNotifierProvider.value` for `LanguageProvider` and `ThemeProvider` (both pre-loaded before `runApp`) and `ChangeNotifierProvider(create: ...)` for `AuthState`, `PartnerState`, `HomepageState`, `MoodState`, `BucketState`, `GameState`, `DriveState`, `ProfileState`. All are created lazily on first `read`/`watch`? No — `create` factories run on first access by a dependent consumer; in practice all are touched during startup (splash) or first tab build.
-- `RealtimeSyncScope` (core/realtime/realtime_sync_scope.dart:8-83) reads the states via `context.read`, builds a single `RealtimeSyncService`, starts it, and re-provides it via `Provider<RealtimeSyncService>.value`. It also registers `AuthState.onClearFeatureStates` with the seven feature-state `clear()`s (`PartnerState`, `MoodState`, `HomepageState`, `BucketState`, `GameState`, `DriveState`, `ProfileState`), so `logout()` resets them. It uses `Consumer2<AuthState, PartnerState>` to re-`configure` the service whenever auth/partner identities change. `ProfileState` is wired in only for the partnership-owned profile refresh (`refreshFromRealtime`: anniversary + shared couple emoji); the full profile load still runs from `user_profiles` events.
+- `RealtimeSyncScope` (core/realtime/realtime_sync_scope.dart:8-83) reads the states via `context.read`, builds a single `RealtimeSyncService`, starts it, and re-provides it via `Provider<RealtimeSyncService>.value`. It also registers `AuthState.onClearFeatureStates` with the seven feature-state `clear()`s (`PartnerState`, `MoodState`, `HomepageState`, `BucketState`, `GameState`, `DriveState`, `ProfileState`), so `logout()` resets them. It uses `Consumer2<AuthState, PartnerState>` to re-`configure` the service whenever auth/partner identities change; `configure()` derives the subscription mode (`unauthenticated`: no channel, `unpaired`: `partnerships` only, `paired`: nine tables) and switches the bound table set plus the mode-scoped refresh when the ids change. `ProfileState` is wired in for the partnership-owned profile refresh (`refreshFromRealtime`: anniversary + shared couple emoji) and is loaded on a new partner; the full profile load still runs from `user_profiles` events.
 - Consumption pattern: `context.read<State>()` for fire-and-forget mutations (58 usages), `Consumer`/`Consumer2` for rebuild-on-any-change when Selector types get unwieldy (login_screen.dart:83, register_screen.dart:67, partner_screen.dart:69), and `Selector` (7 sites: profile, bucket, homepage×3, mood, game×3, drive×4, localization) to rebuild only slices. Because notifications are deferred (frame-coalesced), every provider-driven rebuild is delayed by one frame relative to plain `ChangeNotifier`.
 - Because `AuthState` and `PartnerState` are above `RealtimeSyncScope`, the service keeps direct references to live instances — states are never recreated when screens navigate.
 
@@ -210,9 +210,9 @@ Callers: `HomepageState.init` (homepage_state.dart:26-34), `MoodState.initHome`/
 | App start / splash | `AuthState.init` (splash_screen.dart:22-25); homepage then fires 4 parallel inits (homepage_screen.dart:79-84) | auth, partner (fetchPartnership via `determinePostAuthRouteName`, splash_screen.dart:32-33), homepage, mood, profile, bucket |
 | Tab activation | `TabScreenMixin._tryLoadData` → `loadData()` (tab_screen.dart:56-61) | game, mood, bucket, drive, favorites |
 | Pull-to-refresh | `loadData(force: true)` clears checkpoints first (game_screen.dart, mood_screen.dart:24-26, homepage_screen.dart:66-72, profile loadProfile(force)) | all |
-| Realtime insert/update/delete | per-feature handlers debounced 120-150ms → state methods (`lib/core/realtime/handlers/`) | mood, partnership (partner+auth), homepage (missyou), bucket, game, drive |
-| Polling fallback (15s) after 3 failures | `RealtimeSyncConnection.activatePollingFallback` → `_refreshAll` (realtime_connection.dart) | all except profile |
-| Resume from background | `RealtimeSyncConnection` lifecycle observer → `_refreshAll` after reconnect (realtime_connection.dart) | all except profile |
+| Realtime insert/update/delete | mode-selected channel (`unpaired`: `partnerships` only, `paired`: nine tables) → per-feature handlers debounced 120-150ms → state methods (`lib/core/realtime/`) | `unpaired`: invitations (`AuthState.fetchInvitations`), partner + auth identity; `paired`: mood, partnership (partner+auth), homepage (missyou), bucket, game, drive |
+| Polling fallback (15s) after 3 failures | `RealtimeSyncConnection.activatePollingFallback` → mode-scoped `_refreshAll` (realtime_connection.dart) | `unpaired`: invitations + partner/auth; `paired`: all seven feature states including profile |
+| Resume from background | `RealtimeSyncConnection` lifecycle observer → reconnect + mode-scoped `_refreshAll` (realtime_connection.dart) | `unpaired`: invitations + partner/auth; `paired`: all seven feature states including profile |
 
 ## How state is persisted
 
@@ -275,7 +275,7 @@ Callers: `HomepageState.init` (homepage_state.dart:26-34), `MoodState.initHome`/
 | Change-check via checkpoint vs server max-timestamp | IMPLEMENTED (base_repository.dart:79-108, checkpoint_mixin.dart) |
 | Stale-while-revalidate cache pattern | IMPLEMENTED (all cache states) |
 | Optimistic updates w/ rollback | IMPLEMENTED (drive: delete/toggle rollback, serialized cache writes; mood: in-memory-only optimistic + full rollback; bucket: done toggle optimistic + rollback) |
-| Realtime push into local state | IMPLEMENTED (`lib/core/realtime/` facade + connection + handlers; profile excluded) |
+| Realtime push into local state | IMPLEMENTED (`lib/core/realtime/` facade + connection + handlers; mode-scoped bindings and refreshes) |
 | De-duplication of concurrent fetches | PARTIALLY IMPLEMENTED (per-state guards; homepage/mood unguarded; no shared coordinator) |
 | Stale-response handling (ordering) | NOT IMPLEMENTED |
 | State survival across navigation | IMPLEMENTED (root-provided) |
