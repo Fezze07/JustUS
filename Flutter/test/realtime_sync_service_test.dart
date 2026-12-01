@@ -824,6 +824,101 @@ void main() {
       verifyNever(() => client.removeChannel(any()));
     });
   });
+
+  group('Realtime identity resolution (28.6)', () {
+    test('a pending cancellation keeps the cancelled partnership identity', () {
+      when(() => authState.userId).thenReturn(42);
+      when(() => partnerState.cancellation).thenReturn(PartnershipCancellation(
+        partnershipId: 9001,
+        partnerId: 77,
+        requestedByMe: true,
+      ));
+
+      final identity = resolveRealtimeIdentity(authState, partnerState);
+
+      expect(identity.userId, 42);
+      expect(identity.partnerId, 77);
+      expect(identity.partnershipId, 9001);
+    });
+
+    test('the accepted pair wins over a stale cancellation', () {
+      when(() => authState.userId).thenReturn(42);
+      when(() => authState.partnerId).thenReturn(77);
+      when(() => authState.partnershipId).thenReturn(9001);
+
+      final identity = resolveRealtimeIdentity(authState, partnerState);
+
+      expect(identity.partnerId, 77);
+      expect(identity.partnershipId, 9001);
+    });
+  });
+
+  group('RealtimeSyncService pending cancellation (28.6)', () {
+    testWidgets('a decline UPDATE is delivered while the pair is cancelled',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+      clearInteractions(client);
+      clearInteractions(authState);
+      clearInteractions(partnerState);
+      clearInteractions(profileState);
+
+      // The cancelled row is not in `v_active_partnership`, but the scope keeps
+      // configuring the cancelled ids, so the subscription is not torn down.
+      service.configure(userId: 42, partnerId: 77, partnershipId: 9001);
+      await tester.pump(const Duration(seconds: 5));
+
+      verifyNever(() => client.channel(any()));
+      verifyNever(() => client.removeChannel(any()));
+
+      // The partner declines: the row is accepted again.
+      emit(
+        'partnerships',
+        sb.PostgresChangeEvent.update,
+        newRecord: {
+          'id': 9001,
+          'user_id_1': 42,
+          'user_id_2': 77,
+          'status': 'accepted',
+        },
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+
+      verify(authState.refreshPartnershipFromRealtime).called(1);
+      verify(partnerState.refreshFromRealtime).called(1);
+      verify(profileState.refreshFromRealtime).called(1);
+      expect(callbacks.keys, contains('moods'));
+    });
+
+    testWidgets('an accepted cancellation is received, then drops to unpaired',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+      clearInteractions(authState);
+      clearInteractions(partnerState);
+
+      // The partner accepts: the row is deleted (PK-only payload).
+      emit(
+        'partnerships',
+        sb.PostgresChangeEvent.delete,
+        oldRecord: {'id': 9001},
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+
+      verify(authState.refreshPartnershipFromRealtime).called(1);
+      verify(partnerState.refreshFromRealtime).called(1);
+
+      // Both states now report no pair and no cancellation.
+      callbacks.clear();
+      service.configure(userId: 42, partnerId: null, partnershipId: null);
+      await service.refreshChannel();
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump();
+
+      expect(callbacks.keys.toSet(), {'partnerships'});
+      verify(profileState.clearPartnerProfile).called(1);
+    });
+  });
 }
 
 class _OverlappingInvitationsRepo extends PartnershipRepository {

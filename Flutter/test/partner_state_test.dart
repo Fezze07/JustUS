@@ -11,8 +11,7 @@ class FakePartnerRepository extends PartnershipRepository {
   FakePartnerRepository({
     required this.partnershipResponse,
     this.cancellation,
-    this.acceptResult =
-        const NetworkError<Map<String, dynamic>>(),
+    this.acceptResult = const NetworkError<Map<String, dynamic>>(),
   });
 
   PartnershipResponse partnershipResponse;
@@ -158,6 +157,39 @@ void main() {
     expect(await StorageService.getPartnershipId(), isNull);
   });
 
+  test('a declined cancellation restores the accepted pair', () async {
+    final repository = FakePartnerRepository(
+      partnershipResponse: PartnershipResponse(success: true),
+      cancellation: PartnershipCancellation(
+        partnershipId: 5,
+        partnerId: 7,
+        requestedByMe: true,
+      ),
+    );
+    final state = PartnerState(repository: repository);
+
+    await state.fetchPartnership();
+
+    expect(state.partner, isNull);
+    expect(state.cancellation?.partnershipId, 5);
+
+    // The partner declines: the row is accepted again and the request is gone.
+    repository.partnershipResponse = PartnershipResponse(
+      success: true,
+      status: 'accepted',
+      partnershipId: 5,
+      partner: User(id: 7, displayName: 'Alex'),
+    );
+    repository.cancellation = null;
+
+    await state.refreshFromRealtime();
+
+    expect(state.partner?.id, 7);
+    expect(state.cancellation, isNull);
+    expect(await StorageService.getPartnerId(), 7);
+    expect(await StorageService.getPartnershipId(), 5);
+  });
+
   test('a lost accept response reports the deleted row as ended', () async {
     final repository = FakePartnerRepository(
       partnershipResponse: PartnershipResponse(success: true),
@@ -239,7 +271,8 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
-  testWidgets('a still-pending cancellation does not teleport', (tester) async {    final repository = FakePartnerRepository(
+  testWidgets('a still-pending cancellation does not teleport', (tester) async {
+    final repository = FakePartnerRepository(
       partnershipResponse: PartnershipResponse(
         success: true,
         status: 'accepted',

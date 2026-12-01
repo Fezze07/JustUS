@@ -265,7 +265,7 @@ gotrue's internal `_pendingRefreshes` map makes both sources share a single netw
 
 - `RealtimeSyncScope` sits between `MultiProvider` and `MaterialApp`, so it can read all states.
 - `didChangeDependencies` -> creates `RealtimeSyncService(all states).start()` once.
-- A `Consumer2<AuthState, PartnerState>` schedules exactly **one post-frame `configure()`** per dependency pass via `_configureScheduled`; resolves `partnershipId` preferring `authState.partnershipId` and falling back to `partnerState.partnershipInfo?.partnershipId`.
+- A `Consumer2<AuthState, PartnerState>` schedules exactly **one post-frame `configure()`** per dependency pass via `_configureScheduled`, and only when the identity changed; `resolveRealtimeIdentity()` prefers an accepted `PartnerState.partnershipInfo`, falls back to the accepted `AuthState` ids, then to `PartnerState.cancellation` while a cancellation is pending (the pair is hidden from `v_active_partnership` but the channel must keep receiving the resolution event).
 - The service is exposed as `Provider<RealtimeSyncService>.value` (consumed by e.g. `ProfileScreen._showWipeConfirmation`).
 - Service lifecycle is tied to this widget's `dispose()`.
 
