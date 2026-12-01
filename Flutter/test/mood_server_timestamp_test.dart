@@ -118,7 +118,9 @@ void main() {
         reason: 'the device clock must not supply the row timestamp');
   });
 
-  test('the optimistic mood keeps the previous server timestamp', () async {
+  test(
+      'the optimistic mood keeps the previous server timestamp without a '
+      'timeline row', () async {
     await StorageService.saveUserId(42);
     final update = Completer<ResultWrapper<MoodEntry>>();
     final state = MoodState(repository: _GatedMoodRepository(update));
@@ -129,7 +131,8 @@ void main() {
 
     expect(state.userMoodUpdatedAt, _GatedMoodRepository.oldTimestamp,
         reason: 'the checkpoint source must not be stamped from the device');
-    expect(state.timeline.single.createdAt, _GatedMoodRepository.oldTimestamp);
+    expect(state.timeline, isEmpty,
+        reason: 'the timeline only receives the server-confirmed entry');
 
     const serverTimestamp = '2026-05-10T00:00:00.000Z';
     update.complete(Success(MoodEntry(
@@ -141,6 +144,7 @@ void main() {
     await flight;
 
     expect(state.userMoodUpdatedAt, serverTimestamp);
+    expect(state.timeline.single.createdAt, serverTimestamp);
     expect(
         await CacheService.getCheckpoint(CacheService.kMoods), serverTimestamp,
         reason: 'the checkpoint must equal the newest returned created_at');
