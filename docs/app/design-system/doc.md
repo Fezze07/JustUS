@@ -135,7 +135,7 @@ Legend: AUTH = requires logged-in session; NET = performs network/image fetch; e
 - **Theme/Loc**: theme-aware; border default `accentPink` (no string params).
 - **Auth**: image fetch uses `ApiService.authHeaders` (needs a live Supabase session).
 - **NET**: yes (cached network image).
-- **Deps**: `ApiService`, `MediaCacheManager`, `ProtectedNetworkImage`.
+- **Deps**: `ApiService`, `MediaCacheService`, `ProtectedNetworkImage`.
 - **Usage**: profile_screen.dart:183,192; partner_screen.dart:211; inside `VPUserAvatar`.
 
 ### VPUserAvatar - `shared/widgets/vp_avatars.dart:78-125`
@@ -273,12 +273,12 @@ needs a blocking scrim must build it itself from `context.palette.scrim` + a
 
 - **Purpose**: authenticated image loader wrapping `cached_network_image`.
 - **API**: `{required String url, BoxFit? fit, placeholder, errorWidget, double? width, double? height, BaseCacheManager? cacheManager}`.
-- **Behavior**: resolves via `ApiService.resolveProtectedMediaUrl(url) ?? url` (line 29) and fetches with `httpHeaders: ApiService.authHeaders` (line 33) and a `BaseCacheManager` (typically `MediaCacheManager()`). Defaults: centered `CircularProgressIndicator` placeholder; `Icons.broken_image` 64px error.
+- **Behavior**: resolves via `ApiService.resolveProtectedMediaUrl(url) ?? url` (line 29) and fetches with `httpHeaders: ApiService.authHeaders` (line 33) and a `BaseCacheManager` (typically `MediaCacheService().manager`). Defaults: centered `CircularProgressIndicator` placeholder; `Icons.broken_image` 64px error.
 - **Auth**: YES - requires a live Supabase session token in headers.
 - **NET**: yes; caching controlled by passed manager.
 - **Deps**: `cached_network_image`, `flutter_cache_manager`, `ApiService`.
 - **Location note**: coupled to `ApiService`, so it was **relocated out of the DS** to `lib/shared/widgets/` in todo 6.2 (F-DS12) and removed from the `design_system.dart` barrel. It is intent-coupled (`ApiService`), not a generic DS asset.
-- **Usage**: `VPAvatar` (via `MediaCacheManager`); direct use 4 refs.
+- **Usage**: `VPAvatar` (via `MediaCacheService().manager`); direct use 4 refs.
 
 ### VPSheet - `shared/design_system/vp_sheet.dart`
 

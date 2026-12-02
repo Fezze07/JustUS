@@ -8,7 +8,7 @@ Key architectural boundaries:
 - **Password Management**: `ChangePasswordScreen` re-authenticates the current password, then calls `supabase.auth.updateUser(password:)`; every other session of the account is then revoked with `SignOutScope.others`.
 - **Push Device Identity**: Cross-platform resolution differentiating Firebase Installation IDs (FIDs, Android/iOS/Web) from persistent hardware UUID fingerprints (Windows Desktop), backed by PostgreSQL `user_devices` upserts and a logout-time revocation delete.
 - **Logout Protocol**: Multi-stage cleanup — best-effort installation-id revoke, `FlutterSecureStorage`, `SharedPreferences`, in-memory `ApiService` headers, and Supabase Realtime channels (`RealtimeSyncService`).
-- **Account Wipe**: Debug-only per-couple operation clearing application domain data (`debug_wipe_couple_data` procedure, `StorageService.clearAppCache()`, `CacheService.clearAll()`, `emptyAppMediaCaches()`) while maintaining active session authentication and the partnership row.
+- **Account Wipe**: Debug-only per-couple operation clearing application domain data (`debug_wipe_couple_data` procedure, `StorageService.clearAppCache()`, `CacheService.clearAll()`, `MediaCacheService().clear()`) while maintaining active session authentication and the partnership row.
 
 ---
 
@@ -252,7 +252,7 @@ If the revoke never lands (offline logout, session already expired, app killed m
 4. **Authenticated → Account Wipe → Authenticated**:
    - Triggered via `ProfileState.wipeAppData()` ([profile_state.dart:139](file:///f:/JustUS/Flutter/lib/features/settings/profile_state.dart#L139)).
    - Invokes backend `POST /api/v1/user/wipe` (executing PostgreSQL procedure `debug_wipe_couple_data`).
-   - Clears local caches via `StorageService.clearAppCache()` + `CacheService.clearAll()` (checkpoints) + `emptyAppMediaCaches()` (media file stores).
+   - Clears local caches via `StorageService.clearAppCache()` + `CacheService.clearAll()` (checkpoints) + `MediaCacheService().clear()` (media file stores).
    - **Authentication Impact**: User session and security tokens remain completely active. Only the accepted couple's domain data (both members' files, moods, game history, miss-you counts, reactions, favorites and notification logs when paired; the caller's own rows when unpaired) is erased from the database and local storage. The `partnerships` row survives.
 
 ---

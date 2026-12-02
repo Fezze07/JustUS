@@ -368,10 +368,10 @@ class _DriveScreenState extends State<DriveScreen>
         );
       }
 
-      // CachedNetworkImage via MediaCacheManager: R2 filename → signed URL → cached locally
+      // CachedNetworkImage via MediaCacheService: R2 filename → signed URL → cached locally
       return CachedNetworkImage(
         imageUrl: thumb,
-        cacheManager: MediaCacheManager(),
+        cacheManager: MediaCacheService().manager,
         fit: BoxFit.cover,
         placeholder: (context, url) => Container(
           color: context.palette.surfaceElevated,

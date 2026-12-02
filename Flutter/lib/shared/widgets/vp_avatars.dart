@@ -44,7 +44,7 @@ class VPAvatar extends StatelessWidget {
               : ClipOval(
                   child: ProtectedNetworkImage(
                     url: imageUrl!,
-                    cacheManager: MediaCacheManager(),
+                    cacheManager: MediaCacheService().manager,
                     fit: BoxFit.cover,
                     width: size,
                     height: size,

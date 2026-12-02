@@ -35,7 +35,7 @@ User Taps Avatar → Gallery Picker (512x512) → Image Selected → Local File 
   → HTTP PUT to Cloudflare R2 → POST /api/v1/media/complete (kind: 'profile')
   → UPDATE user_profiles SET profile_pic_url = filename
   → Local Storage & ProfileState Updated (user_profile + profile_pic_version)
-  → evictAppMediaFile(previous URL) drops the superseded file from MediaCacheManager
+  → MediaCacheService().invalidate(previous URL) drops the superseded file from the media cache
   → Avatar Refreshed under a new ?v=<profile_pic_version> cache key
 ```
 
@@ -80,7 +80,7 @@ Profile Screen (Debug) → Tap Wipe Data → Confirmation Dialog → User Confir
     user-scoped rows (an unpaired caller clears only their own user-scoped rows)
   → Backend enumerates & deletes R2 objects under profile/{userId}/ and, when paired
     (accepted partnership), uploads/{partnershipId}/ and profile/{partnerId}/ (r2.service deleteObjectsByPrefix)
-  → StorageService.clearAppCache() → CacheService.clearAll() → emptyAppMediaCaches() → Clear In-Memory Providers
+  → StorageService.clearAppCache() → CacheService.clearAll() → MediaCacheService().clear() → Clear In-Memory Providers
   → RealtimeSyncService.refreshChannel() → Profile Reloaded (Empty State)
   → On failure: RealtimeSyncService.resume() → processing restored + full state refresh
 ```
@@ -255,7 +255,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 | **Local Storage** | `SharedPreferences` (App Cache) | **DELETED** | `StorageService.clearAppCache()` removes feature-cache keys (`bucket_list`, `drive_cache`, `mood_*`, etc.). |
 | **Local Storage** | `SharedPreferences` (`chk_*` checkpoints) | **DELETED** | `wipeAppData` also calls `CacheService.clearAll()` (F-SC10 resolved). |
 | **Local Storage** | `SharedPreferences` (`username`, `partner_display_name`) | **SURVIVES** | Deliberate — display names are a cosmetic convenience; tokens stay for an active session. |
-| **Media Cache** | `MediaCacheManager` / `DefaultCacheManager` (on-disk files) | **DELETED** | `wipeAppData` calls `emptyAppMediaCaches()` (F-SC11 resolved). |
+| **Media Cache** | `MediaCacheManager` / `DefaultCacheManager` (on-disk files) | **DELETED** | `wipeAppData` calls `MediaCacheService().clear()` (F-SC11 resolved). |
 | **Secure Storage** | `FlutterSecureStorage` | **SURVIVES** | Deliberate — session identity (`user_id`, `binding_secret`, `device_fingerprint`) is kept, and the Supabase SDK's own token storage is untouched, so the session remains valid after the wipe. |
 | **Cached State** | In-Memory Providers (`GameState`, `BucketState`, `DriveState`, `MoodState`, `HomepageState`) | **CLEARED** | Explicitly cleared in UI callback (`context.read<State>().clear()`). |
 
@@ -276,9 +276,9 @@ The Profile & Settings subsystem crosses all architectural layers:
   - `_ChangePasswordScreenState`: Password change form with reauthentication, loading state, localized validation & error handling.
 - [`profile_state.dart`](file:///f:/JustUS/Flutter/lib/features/settings/profile_state.dart)
   - `loadProfile()`: Throttled fetch of user and partner profile data; `clear()` invalidates any load still in flight so its late result is discarded.
-  - `uploadProfilePhoto()`: Uploads image file, updates local profile version (`saveProfilePicVersion`) and evicts the previous picture from `MediaCacheManager` (`evictAppMediaFile`).
+  - `uploadProfilePhoto()`: Uploads image file, updates local profile version (`saveProfilePicVersion`) and evicts the previous picture from the media cache (`MediaCacheService().invalidate`).
   - `updateDisplayName()`: Updates `user_profiles.display_name`, refreshes in-memory model + `user_profile`/`username` caches.
-  - `wipeAppData()`: Triggers backend wipe API, then clears local app cache + checkpoints + media file caches (`clearAppCache`, `CacheService.clearAll`, `emptyAppMediaCaches`).
+  - `wipeAppData()`: Triggers backend wipe API, then clears local app cache + checkpoints + media file caches (`clearAppCache`, `CacheService.clearAll`, `MediaCacheService().clear`).
 - [`user_repository.dart`](file:///f:/JustUS/Flutter/lib/features/settings/user_repository.dart)
   - `fetchProfile()`, `updateDisplayName()`, `uploadProfilePicture()`, `debugWipeData()`.
 - [`language_provider.dart`](file:///f:/JustUS/Flutter/lib/core/localization/language_provider.dart)
@@ -328,7 +328,7 @@ No known bugs remain in the account-wipe flow. The R2 object cleanup and the del
 | Profile Image Gallery Pick & 512px Resize | **IMPLEMENTED** | Gallery picker with 512x512 limits & 80% JPEG compression |
 | Profile Image Camera Selection | **IMPLEMENTED** | `MediaPickerService` bottom sheet (camera + gallery) shared with the drive, profile caps pick at 512x512 |
 | R2 Profile Image Direct Upload | **IMPLEMENTED** | Uploads via signed PUT URL & updates `user_profiles` |
-| Profile Picture Cache Busting | **IMPLEMENTED** | `profile_pic_version` appended as `?v=` to the own-avatar URL; superseded file evicted from `MediaCacheManager` on upload |
+| Profile Picture Cache Busting | **IMPLEMENTED** | `profile_pic_version` appended as `?v=` to the own-avatar URL; superseded file invalidated through `MediaCacheService` on upload |
 | Display Name Viewing | **IMPLEMENTED** | Displayed on profile screen |
 | Display Name Editing UI | **IMPLEMENTED** | "IDENTITY" setting group on the profile screen: edit dialog wired to `ProfileState.updateDisplayName`; partner devices see the change in realtime (`user_profiles` subscription) |
 | Couple Emoji Selection | **IMPLEMENTED** | "CONNECTION" setting tile shows `ProfileState.coupleEmojis` and opens the shared `EmojiPickerSheet`; `updateCoupleEmojis` writes `partnerships.couple_emojis`, refreshes the partnership-scoped cache and syncs to the partner via the `partnerships` realtime event |

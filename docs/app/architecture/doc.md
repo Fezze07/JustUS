@@ -172,7 +172,7 @@ Every feature exposes `*Repository extends BaseRepository`:
 - `CaptchaService` - `getCaptchaToken()` runs the Cloudflare Turnstile widget in **Managed** mode inside a non-dismissible `AlertDialog` using `ErrorHandler.navigatorKey.currentContext` as the host context. Normal users pass automatically; an interactive challenge appears only for suspicious traffic. Throws `AppError(apiValidation001)` if `TURNSTILE_PUB_SITE_KEY` missing.
 - `InstallationIdService` - `supportsFcm` = Android/iOS/Web; desktop fallback = persistent UUID fingerprint. `getInstallationId()` returns an empty string when unavailable, and callers skip registration.
 - `UpdateService` - version check + force-update dialog.
-- `MediaService`/`CompressionService`/`MediaCacheManager` - upload pipeline and R2 media caching (not part of bootstrap, used on demand).
+- `MediaService`/`CompressionService`/`MediaCacheService` - upload pipeline and R2 media caching (not part of bootstrap, used on demand).
 
 ---
 
@@ -211,7 +211,7 @@ gotrue's internal `_pendingRefreshes` map makes both sources share a single netw
 - JSON encode/decode **offloaded to isolates** via `compute()` (top-level isolate helpers).
 - On read of `partner_id`/`partnership_id`, `-1` is translated to `null` (legacy sentinel).
 - `saveRequestBindingSecret` also updates `ApiService._cachedRequestBindingSecret` (inline bridge across layers).
-- `clearAppCache()` clears non-secret data; `clearAll()` + `clearPartner()` for logout; wipe (`wipeAppData`) additionally runs `CacheService.clearAll()` (checkpoints) + `emptyAppMediaCaches()` (file stores).
+- `clearAppCache()` clears non-secret data; `clearAll()` + `clearPartner()` for logout; wipe (`wipeAppData`) additionally runs `CacheService.clearAll()` (checkpoints) + `MediaCacheService().clear()` (file stores).
 
 ### CacheService (`lib/core/local_storage/cache_service.dart`)
 

@@ -15,7 +15,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
 │                          FLUTTER FRONTEND LAYER                         │
 │  DriveScreen • DriveItemScreen • FavoritesScreen • DriveGridItem        │
 │  DriveUploadProgressBanner • DriveState • DriveRepository               │
-│  MediaService • CompressionService • MediaCacheManager                  │
+│  MediaService • CompressionService • MediaCacheService                  │
 └────────────────────┬───────────────────────────────▲────────────────────┘
                      │                               │
        REST API /    │                               │ Supabase Realtime
@@ -209,7 +209,7 @@ DriveScreen context menu → DriveState.deleteItem(id) (optimistic removal + cac
 
 | Media Type | Supported MIME Types | Client Compression | Gallery Rendering | Full-Screen Viewer Widget |
 |---|---|---|---|---|
-| **Image** | `image/jpeg`, `image/png`, `image/webp`, `image/gif` | `FlutterImageCompress` (~80% quality JPEG) | `CachedNetworkImage` via `MediaCacheManager` | `InteractiveViewer` + `ProtectedNetworkImage` |
+| **Image** | `image/jpeg`, `image/png`, `image/webp`, `image/gif` | `FlutterImageCompress` (~80% quality JPEG) | `CachedNetworkImage` via `MediaCacheService().manager` | `InteractiveViewer` + `ProtectedNetworkImage` |
 | **Video** | `video/mp4`, `video/quicktime`, `video/x-msvideo` | `LightCompressor` (`MediumQuality`) | First-frame thumbnail (`metadata.thumbnail`) via `CachedNetworkImage` with Play Icon overlay; type placeholder if missing | `VideoPlayerController.networkUrl` |
 | **Audio** | `audio/mpeg`, `audio/mp4`, `audio/aac`, `audio/flac`, `audio/ogg`, `audio/wav` | None (Original file) | Static `Icons.audiotrack` (payload only in the viewer) | `AudioPlayer` (`audioplayers` package) |
 | **PDF / File**| `application/pdf`, `application/octet-stream` | None (Original file) | Static `Icons.picture_as_pdf` (payload only in the viewer) | Generic File Icon + Filename text |
@@ -255,14 +255,15 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
   - For `profile/` keys, resolves `user_profiles.profile_pic_url = filename` (never `drive_items`), confirms `user_profiles.user_id` matches the key's user ID, and allows only the profile owner or their accepted partner.
   - Generates S3 `GetObjectCommand` presigned URL and returns an HTTP `302 Redirect` to Cloudflare R2.
 
-### Disk Caching Architecture (`MediaCacheManager`)
+### Disk Caching Architecture (`MediaCacheService` / `MediaCacheManager`)
 
-- File: [media_cache_manager.dart:64-86](file:///f:/JustUS/Flutter/lib/core/media/media_cache_manager.dart#L64-L86)
-- Flutter uses a custom `CacheManager` (`MediaCacheManager`) for gallery grid images:
+- Files: [media_cache_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_cache_service.dart), [media_cache_manager.dart:1-22](file:///f:/JustUS/Flutter/lib/core/media/media_cache_manager.dart#L1-L22)
+- `MediaCacheService` is the application-wide entry point: `getFile` returns a local `File` (downloading on a miss), `getCachedFile` checks the cache without downloading, `invalidate` drops one entry and `clear` empties the stores. Cache keys are stable R2 keys with an optional `#v=<version>` suffix for updated content.
+- Under it, Flutter uses a custom `CacheManager` (`MediaCacheManager`) for gallery grid images:
   - **Stale Period**: **30 days** (`Duration(days: 30)`).
   - **Max Cache Objects**: 300 items.
   - **Custom File Service (`_R2FileService`)**:
-    - Intercepts image URLs in `CachedNetworkImage`.
+    - Intercepts image URLs in `CachedNetworkImage` (passed `MediaCacheService().manager`).
     - If URL starts with an R2 storage key pattern (`uploads/`, `profile/`), it exchanges the key for a fresh protected URL by calling `MediaService.getDownloadUrl(url)`.
     - The download request carries `ApiService.authHeaders` (`Authorization` + `X-Device-Fingerprint`), including when the widget itself supplied no headers.
     - Streams and caches the binary image file locally on device disk under cache key `justus_media_cache`.
@@ -360,7 +361,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Idempotent Upload Completion | **IMPLEMENTED** | `media_complete_drive_upload` atomically upserts `drive_items` on UNIQUE `name` and enqueues one idempotent `driveItemAdded` outbox job (`drive_item_added:<item_id>`), so timeout retries never duplicate the item or notification |
 | Cloudflare R2 Presigned PUT URLs | **IMPLEMENTED** | S3 `PutObjectCommand` (300s lifetime) |
 | Cloudflare R2 Presigned GET Redirect | **IMPLEMENTED** | `GET /api/v1/media/file` (300s lifetime) |
-| Local Media Disk Cache | **IMPLEMENTED** | `MediaCacheManager` (30-day stale period) |
+| Local Media Disk Cache | **IMPLEMENTED** | `MediaCacheService` over `MediaCacheManager` (30-day stale period) |
 | Paginated Drive Sync & Checkpoints | **IMPLEMENTED** | 30-item deterministic pages; a ten-page incremental cap resets page one without advancing the cursor |
 | Paginated Favorites Subsystem | **IMPLEMENTED** | Dedicated 30-item `v_drive_dashboard` pages filtered by `is_favorite` |
 | Emoji Reactions Subsystem | **IMPLEMENTED** | `public.drive_item_reactions` + `emoji_get_or_create` |

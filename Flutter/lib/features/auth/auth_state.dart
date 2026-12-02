@@ -896,7 +896,7 @@ class AuthState extends BaseState
       await CacheService.clearAll();
       await StorageService.clearAll();
       ApiService.clearHeadersCache();
-      await emptyAppMediaCaches();
+      await MediaCacheService().clear();
       _accessToken = null;
       _username = null;
       _userId = null;

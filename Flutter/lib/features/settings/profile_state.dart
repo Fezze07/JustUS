@@ -161,7 +161,8 @@ class ProfileState extends BaseState {
           await StorageService.saveUserProfile(_userProfile!);
           _profilePicVersion = DateTime.now().millisecondsSinceEpoch;
           await StorageService.saveProfilePicVersion(_profilePicVersion!);
-          await evictAppMediaFile(previousPicUrl, version: previousVersion);
+          await MediaCacheService()
+              .invalidate(previousPicUrl, version: previousVersion);
         }
         setMessage(LanguageHelper.appLoc.profile_saved);
       });
@@ -235,7 +236,7 @@ class ProfileState extends BaseState {
       if (result.isSuccess) {
         await StorageService.clearAppCache();
         await CacheService.clearAll();
-        await emptyAppMediaCaches();
+        await MediaCacheService().clear();
         clear();
         await loadProfile(force: true);
         // Set last: `loadProfile`→`runSafe` resets the message on entry, so the
