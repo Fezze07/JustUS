@@ -38,7 +38,10 @@
 | 24 | First-use correctness & security | 24.1–24.4 | All fixed. Atomic `game_get_or_create_question` RPC + partial unique index, fail-closed Android release signing, canonical `AuthState.syncPartnership` post-auth routing, and logout-guarded FID registration |
 | 25 | Auth, logout & session lifecycle | 25.1–25.6 | All fixed. Logout and stale-navigation guards, session-guarded partner loading and generation invalidation, signed-out realtime disconnection, and signup-confirmation email prefill |
 | 26 | Change Splash Screen Behavior | 26.1–26.12 | All fixed. Shared couple emoji stored, cached, synchronized, editable, and shown across the app; reusable picker and regression coverage |
+| 28 | Realtime Synchronization | 28.1–28.7 | All fixed. Limited unpaired/paired modes and transitions, regression coverage and documentation, identity propagation, cancellation-subscription retention, and lifecycle-aware reconnection |
 | 29 | Partnership & Notifications | 29.1–29.5 | All fixed. Account invites reject existing users, installation-id registration is deduplicated, partner-specific errors are preserved, and ProfileScreen buttons wrap on narrow layouts |
+| 30 | Games | 30.1–30.3 | All fixed. Cold-start empty state, played-question exclusion, and a distinct all-questions-completed state |
+| 31 | Mood, Bucket List & Drive | 31.1–31.3 | All fixed. Shorter Italian Bucket List title, valid server-timestamped first-mood entries, and cache/probe-backed Favorites revalidation |
 
 ---
 
@@ -282,11 +285,24 @@
 | 26.10 | Display the cached couple emoji on the splash screen | Fixed (partnership-scoped local cache read) | 2026-11-30 |
 | 26.11 | Update documentation for the shared couple emoji | Fixed (docs clarification; no code change) | 2026-11-30 |
 | 26.12 | Add regression tests for the shared couple emoji flow | Fixed (regression coverage added) | 2026-11-30 |
+| 28.1 | Enable limited Realtime synchronization for unpaired users | Fixed (three-mode bindings; unpaired users subscribe only to `partnerships`) | 2026-11-27 |
+| 28.2 | Handle automatic transitions between Unpaired and Paired Realtime modes | Fixed (serialized mode transitions; stale profile clear/load) | 2026-11-27 |
+| 28.3 | Add regression tests and update Realtime documentation | Fixed (mode-transition, lifecycle and event regression coverage; four docs updated) | 2026-12-01 |
+| 28.4 | Prevent redundant Realtime configuration calls | Fixed (`RealtimeSyncScope` identity guard; unchanged IDs return before counters or timers reset) | 2026-12-01 |
+| 28.5 | Fix Realtime propagation of anniversary date and partner name | Fixed (single partnership refresh; reactive partner-name observation) | 2026-12-01 |
+| 28.6 | Keep Realtime connected while a partnership cancellation is pending | Fixed (`PartnerState.cancellation` identity fallback preserves the channel) | 2026-12-01 |
+| 28.7 | Prevent unnecessary Realtime reconnections when opening system pickers | Fixed (lifecycle suspension tracking; picker round trips keep the channel) | 2026-12-01 |
 | 29.1 | Show a partner-specific message when no partner is linked | Fixed (dedicated local error code; preserve lookup failures) | 2026-11-27 |
 | 29.2 | Block account-invite emails to existing JustUS users | Fixed (existing-account lookup before dispatch) | 2026-11-27 |
 | 29.3 | Fix partnership cancellation button overflow | Fixed (wrapped label in constrained row) | 2026-11-27 |
 | 29.5 | Prevent logout button overflow on narrow ProfileScreen widths | Fixed (wrapped label in constrained row) | 2026-11-27 |
 | 29.4 | Prevent duplicate installation-id requests when changing notification preferences | Fixed (pending FID lookup deduplication) | 2026-11-27 |
+| 30.1 | Prevent GameScreen empty-state flicker on cold start | Fixed (`_noQuestionAvailable` initialized and restored to `true`) | 2026-12-01 |
+| 30.2 | Stop replaying previously answered game questions | Fixed (`NOT EXISTS` excludes every previously used question code) | 2026-12-01 |
+| 30.3 | Show an explicit all-questions-completed state | Fixed (availability probe distinguishes exhausted and empty catalogues) | 2026-12-01 |
+| 31.1 | Shorten the Italian Bucket List title | Fixed (`I nostri sogni` replaces the Italian long title) | 2026-12-01 |
+| 31.2 | Prevent invalid date labels when adding the first mood | Fixed (timeline entry waits for the server-confirmed timestamp) | 2026-12-01 |
+| 31.3 | Prevent unnecessary Favorites reloads | Fixed (partnership-scoped cache plus `favorites_change_probe`) | 2026-12-02 |
 
 ---
 
