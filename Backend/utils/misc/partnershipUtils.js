@@ -35,8 +35,9 @@ async function getCancellationPartnerId(userId) {
     return normalizePartnerId(data);
 }
 
-async function getPartnershipId(userId) {
-    for (const status of ['accepted', 'cancelled']) {
+async function getPartnershipId(userId, { acceptedOnly = false } = {}) {
+    const statuses = acceptedOnly ? ['accepted'] : ['accepted', 'cancelled'];
+    for (const status of statuses) {
         const row = assertDbSuccess(
             await adminSupabase
                 .from('partnerships')

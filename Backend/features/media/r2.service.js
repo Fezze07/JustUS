@@ -79,16 +79,24 @@ function validateUpload({ type, mimeType, size }) {
   }
 }
 
-function buildObjectKey({ userId, folder, filename }) {
-  const safeFolder = folder === "profile" ? "profile" : "uploads";
+function buildObjectKey({ userId, partnershipId, folder, filename }) {
+  const isProfile = folder === "profile";
+  const safeFolder = isProfile ? "profile" : "uploads";
+  const scopeId = isProfile ? userId : partnershipId;
+  if (scopeId == null) {
+    throw new AppError({
+      errorKey: isProfile ? "API_VALIDATION_003" : "API_VALIDATION_007",
+      message: isProfile ? "Missing user ID" : "No active partnership found",
+    });
+  }
   const { extension, basename } = sanitizeFilename(filename);
   const unique = `${Date.now()}-${crypto.randomUUID()}`;
-  return `${safeFolder}/${userId}/${unique}-${basename}${extension}`;
+  return `${safeFolder}/${scopeId}/${unique}-${basename}${extension}`;
 }
 
-async function createUploadUrl({ userId, type, filename, mimeType, size, folder }) {
+async function createUploadUrl({ userId, partnershipId, type, filename, mimeType, size, folder }) {
   validateUpload({ type, mimeType, size });
-  const key = buildObjectKey({ userId, folder, filename });
+  const key = buildObjectKey({ userId, partnershipId, folder, filename });
 
   const command = new PutObjectCommand({
     Bucket: env.r2BucketName,

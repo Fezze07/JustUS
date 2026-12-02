@@ -30,9 +30,25 @@ async function createPresignedUpload({ user, payload }) {
     });
   }
 
+  let partnershipId = null;
+  if (payload.folder !== "profile") {
+    partnershipId = await getPartnershipId(user.profileId, { acceptedOnly: true });
+    if (partnershipId == null) {
+      throw new AppError({
+        errorKey: "API_VALIDATION_007",
+        message: "No active partnership found",
+      });
+    }
+  }
+
   const result = await createUploadUrl({
     userId: user.profileId,
-    ...payload,
+    partnershipId,
+    type: payload.type,
+    filename: payload.filename,
+    mimeType: payload.mimeType,
+    size: payload.size,
+    folder: payload.folder,
   });
 
   return {

@@ -73,6 +73,15 @@ describe("partnershipUtils lookups", () => {
     expect(adminSupabase.from).toHaveBeenCalledTimes(2);
   });
 
+  test("getPartnershipId with acceptedOnly ignores cancelled partnerships", async () => {
+    const accepted = makeBuilder({ data: null, error: null });
+    adminSupabase.from.mockReturnValueOnce(accepted);
+
+    await expect(getPartnershipId(42, { acceptedOnly: true })).resolves.toBeNull();
+    expect(adminSupabase.from).toHaveBeenCalledTimes(1);
+    expect(accepted.eq).toHaveBeenCalledWith("status", "accepted");
+  });
+
   test("getPartnershipById returns the row the cancellation flow needs", async () => {
     const row = {
       id: 5,

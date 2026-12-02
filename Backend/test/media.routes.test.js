@@ -74,7 +74,8 @@ describe("media routes", () => {
     deleteObject.mockClear();
     getPartnerId.mockReset();
     getPartnerId.mockResolvedValue(77);
-    getPartnershipId.mockClear();
+    getPartnershipId.mockReset();
+    getPartnershipId.mockResolvedValue(5);
     isPartnershipMember.mockReset();
     isPartnershipMember.mockResolvedValue(true);
     // mediaRateLimit is createIpUserRateLimit({ ipMax: 60, userMax: 40 }) and its
