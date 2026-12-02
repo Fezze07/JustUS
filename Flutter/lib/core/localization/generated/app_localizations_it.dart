@@ -276,7 +276,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get home_updateStatus => 'Aggiorna stato';
 
   @override
-  String get home_bucketListTitle => 'La nostra lista dei desideri';
+  String get home_bucketListTitle => 'I nostri sogni';
 
   @override
   String home_bucketListSubtitleDynamic(int count) {
@@ -664,7 +664,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get bucket_add => 'Aggiungi';
 
   @override
-  String get bucket_title => 'La nostra lista dei desideri';
+  String get bucket_title => 'I nostri sogni';
 
   @override
   String get bucket_emptyCategory => 'Nessun obiettivo in questa categoria.';
@@ -768,6 +768,10 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get game_noQuestionAvailable => 'Nessuna domanda disponibile';
+
+  @override
+  String get game_allQuestionsCompleted =>
+      'Avete terminato tutte le domande, attendete nuovi aggiornamenti.';
 
   @override
   String get update_availableTitle => 'Aggiornamento disponibile!';

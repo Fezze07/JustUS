@@ -1,5 +1,17 @@
 import 'package:justus/all_imports.dart';
 
+/// Whether the couple still has an unused question for its locale chain.
+enum GameQuestionAvailability {
+  /// At least one `question_code` has not been played by the partnership.
+  available,
+
+  /// The catalogue has rows but every `question_code` was already played.
+  allCompleted,
+
+  /// The chained locales have no catalogue rows at all.
+  emptyCatalogue,
+}
+
 class GameQuestionBankRepository extends BaseRepository {
   GameQuestionBankRepository({super.sbClient});
 
@@ -67,8 +79,9 @@ class GameQuestionBankRepository extends BaseRepository {
   }
 
   /// Seleziona una nuova domanda per una partita tramite la RPC
-  /// `game_pick_question`: il DB restituisce una sola riga del locale
-  /// richiesto, preferendo i codici non ancora giocati dalla coppia.
+  /// `game_pick_question`: il DB restituisce una sola riga il cui codice non è
+  /// ancora stato giocato dalla coppia, preferendo il locale richiesto nella
+  /// catena di fallback.
   Future<ResultWrapper<GameQuestionBankItem?>> pickQuestionForGame({
     required int partnershipId,
     required String locale,
@@ -81,6 +94,35 @@ class GameQuestionBankRepository extends BaseRepository {
 
       if (row == null) return null;
       return GameQuestionBankItem.fromJson(row as Map<String, dynamic>);
+    });
+  }
+
+  /// Distinguishes "an unused question remains" from "every code was played"
+  /// and "the catalogue is empty" without inserting a game.
+  ///
+  /// Calls the read-only `game_pick_question` RPC first (one request when an
+  /// unused row exists) and only when it returns none counts the catalogue
+  /// rows for the chained locales.
+  Future<ResultWrapper<GameQuestionAvailability>> checkAvailability({
+    required int partnershipId,
+    required String locale,
+  }) {
+    return tryCall(() async {
+      final locales = LanguageHelper.localeChain(locale);
+      final picked = await sbClient.rpc('game_pick_question', params: {
+        'p_partnership_id': partnershipId,
+        'p_locales': locales,
+      });
+      if (picked != null) return GameQuestionAvailability.available;
+
+      final catalogueCount = await sbClient
+          .from('game_question_bank')
+          .count()
+          .inFilter('locale', locales);
+
+      return catalogueCount == 0
+          ? GameQuestionAvailability.emptyCatalogue
+          : GameQuestionAvailability.allCompleted;
     });
   }
 }

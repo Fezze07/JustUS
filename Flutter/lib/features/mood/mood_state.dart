@@ -240,8 +240,7 @@ class MoodState extends BaseState with CheckpointMixin {
                   entry.id != 0 &&
                   !freshIds.contains(entry.id) &&
                   (cutoff == null ||
-                      (DateTime.tryParse(entry.createdAt)
-                              ?.isBefore(cutoff) ??
+                      (DateTime.tryParse(entry.createdAt)?.isBefore(cutoff) ??
                           false))),
             ];
           }
@@ -318,20 +317,6 @@ class MoodState extends BaseState with CheckpointMixin {
       // these values feed the checkpoint, and a device-clock stamp would
       // poison it (audit 3.7).
       _recentEmojis = [emoji, ..._recentEmojis.where((e) => e != emoji)];
-      const maxTimelineItems = 5;
-      _timeline.insert(
-          0,
-          MoodEntry(
-              id: 0,
-              userId: 0,
-              isMine: true,
-              emoji: emoji,
-              createdAt: previousTimestamp ?? ''));
-      if (_timeline.length > maxTimelineItems) {
-        _timeline.removeLast();
-      } else {
-        _timelineOffset++;
-      }
       notifyListeners();
 
       final result = await _repo.updateMood(emoji);
@@ -340,10 +325,14 @@ class MoodState extends BaseState with CheckpointMixin {
         onSuccess: (value) async {
           _userMood = value.emoji;
           _userMoodUpdatedAt = value.createdAt;
-          // Replace the optimistic placeholder with the server-confirmed entry
-          // before persisting
-          if (_timeline.isNotEmpty && _timeline.first.id == 0) {
-            _timeline[0] = value;
+          // The timeline only receives the server-confirmed row, so the first
+          // mood never shows an empty date.
+          const maxTimelineItems = 5;
+          _timeline.insert(0, value);
+          if (_timeline.length > maxTimelineItems) {
+            _timeline.removeLast();
+          } else {
+            _timelineOffset++;
           }
           await StorageService.saveMood('me', _userMood);
           await StorageService.saveRecentEmojis(_recentEmojis);
@@ -354,10 +343,10 @@ class MoodState extends BaseState with CheckpointMixin {
       );
 
       if (result.isError) {
-        // Full rollback: restore every optimistic mutation, including
-        // `_recentEmojis` and the timeline offset (F-SM12). The cache was
-        // never written optimistically, so it already reflects the
-        // pre-update state.
+        // Restore the optimistic mood/recents; the timeline and offset copies
+        // are a safety net even though they are no longer mutated before the
+        // server confirms. The cache was never written optimistically,
+        // so it already reflects the pre-update state.
         _userMood = previousMood;
         _userMoodUpdatedAt = previousTimestamp;
         _recentEmojis = previousRecentEmojis;

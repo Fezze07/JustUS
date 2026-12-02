@@ -83,6 +83,28 @@ class GameRepository extends BaseRepository {
     });
   }
 
+  /// Read-only: tells whether the couple still has an unused question, has
+  /// completed every catalogue row, or has an empty catalogue. A failed
+  /// request is returned as an error so callers keep the current UI state
+  /// instead of assuming the catalogue is exhausted.
+  Future<ResultWrapper<GameQuestionAvailability>>
+      checkQuestionAvailability() async {
+    final result = await withUser((uid) async {
+      final ctx = await _buildGameFetchContext(uid);
+      return _bankRepo.checkAvailability(
+        partnershipId: ctx.partnershipId,
+        locale: ctx.locale,
+      );
+    });
+
+    return switch (result) {
+      Success(:final value) => value,
+      GenericError(:final code, :final message, :final details) =>
+        GenericError(code: code, message: message, details: details),
+      NetworkError(:final message) => NetworkError(message: message),
+    };
+  }
+
   Future<ResultWrapper<GameNewQuestionResponse?>> fetchNewGameQuestion() async {
     return withUser((uid) async {
       final ctx = await _buildGameFetchContext(uid);

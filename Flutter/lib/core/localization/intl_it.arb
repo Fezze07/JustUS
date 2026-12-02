@@ -115,7 +115,7 @@
   "home_daysTogether": "GIORNI INSIEME",
   "home_currentMoodTitle": "IL NOSTRO MOOD ATTUALE",
   "home_updateStatus": "Aggiorna stato",
-  "home_bucketListTitle": "La nostra lista dei desideri",
+  "home_bucketListTitle": "I nostri sogni",
   "home_bucketListSubtitleDynamic": "{count, plural, =1{1 obiettivo in sospeso} other{{count} obiettivi in sospeso}}",
   "@home_bucketListSubtitleDynamic": {
     "placeholders": {
@@ -256,7 +256,7 @@
   "bucket_goalHint": "Cosa vuoi fare insieme?",
   "bucket_categoryLabel": "Categoria:",
   "bucket_add": "Aggiungi",
-  "bucket_title": "La nostra lista dei desideri",
+  "bucket_title": "I nostri sogni",
   "bucket_emptyCategory": "Nessun obiettivo in questa categoria.",
   "bucket_enterText": "Inserisci del testo",
   "bucket_added": "Obiettivo aggiunto!",
@@ -291,6 +291,7 @@
   "game_remindPartner": "Invia un promemoria",
   "game_reminderSent": "Promemoria inviato!",
   "game_noQuestionAvailable": "Nessuna domanda disponibile",
+  "game_allQuestionsCompleted": "Avete terminato tutte le domande, attendete nuovi aggiornamenti.",
   "update_availableTitle": "Aggiornamento disponibile!",
   "update_newVersion": "È disponibile una nuova versione di JustUS.",
   "update_changelogTitle": "Novità:",

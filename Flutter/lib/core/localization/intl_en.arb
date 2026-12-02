@@ -261,6 +261,7 @@
   "game_remindPartner": "Send a reminder",
   "game_reminderSent": "Reminder sent!",
   "game_noQuestionAvailable": "No question available",
+  "game_allQuestionsCompleted": "You've completed all the questions, wait for new updates.",
   "update_availableTitle": "Update available!",
   "update_newVersion": "A new version of JustUS is available.",
   "update_changelogTitle": "What’s new:",

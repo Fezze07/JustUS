@@ -85,8 +85,8 @@ User Action (Select Emoji in Sheet or Custom Input)
                            │
                            ▼
               Optimistic Local State Update
-    (Set _userMood = emoji, prepend to _recentEmojis,
-     insert into _timeline[0], save to StorageService)
+    (Set _userMood = emoji, prepend to _recentEmojis;
+     the timeline waits for the server-confirmed row)
                            │
                            ▼
              Supabase RPC Call: mood_set
@@ -106,8 +106,8 @@ User Action (Select Emoji in Sheet or Custom Input)
                            │                           4. UI updates on partner device
                            ▼
                    Failure Rollback
-          (Reverts _userMood, _recentEmojis,
-           and _timeline to pre-tap state)
+          (Reverts _userMood and _recentEmojis
+           to their pre-tap values)
 ```
 
 ### Detailed Component Steps
@@ -121,11 +121,11 @@ User Action (Select Emoji in Sheet or Custom Input)
    - **Duplicate Validation**: The picker is state-agnostic; `MoodScreen._selectMood()` compares the selected emoji against `MoodState.userMood`. If equal, it triggers `ErrorCodes.localMoodDuplicate` ("Hai già impostato questa emoji come mood attuale"), keeps the sheet open, and aborts.
 
 2. **Optimistic Local State Update**
-   - File: [mood_state.dart:288-335](file:///f:/JustUS/Flutter/lib/features/mood/mood_state.dart#L288-L335)
-   - Backs up previous state (`previousMood`, `previousTimestamp`, `previousTimeline`).
+   - File: [mood_state.dart:304-359](file:///f:/JustUS/Flutter/lib/features/mood/mood_state.dart#L304-L359)
+   - Backs up previous state (`previousMood`, `previousTimestamp`, `previousRecentEmojis`, plus the timeline/offset safety copies).
    - Sets `_userMood = emoji` and leaves `_userMoodUpdatedAt` at the last server value until the response arrives.
    - Prepends emoji to `_recentEmojis` (deduplicating existing occurrences).
-   - Inserts new `MoodEntry` at index 0 of `_timeline` (capping initial view at 5 items) with the previous server timestamp as its placeholder.
+   - Does **not** touch `_timeline`: the entry is prepended only after `mood_set` returns the server-confirmed row, so the first mood never renders an undated `id:0` placeholder.
    - Keeps the optimistic state **in memory only**; the cache is written after the server confirms (F-SC14).
    - Calls `notifyListeners()`, refreshing local UI instantly.
 
@@ -137,6 +137,7 @@ User Action (Select Emoji in Sheet or Custom Input)
      - Calls `emoji_get_or_create(p_emoji_char)` to resolve or insert the emoji string in `public.emojis`.
      - Inserts a row into `public.moods` with `user_id = user_current_id()`, `mood_type_id`, `partnership_id` and `created_at = NOW()` (server default), then returns the persisted row.
    - Maps the returned row through `MoodEntry.fromJson`, taking `created_at` from the server, never from `DateTime.now()`.
+   - Prepends the confirmed `MoodEntry` to `_timeline` (initial view capped at 5 items); the timeline offset advances only when no loaded entry was dropped.
    - Fires asynchronous partner push notification request via `notifyPartnerOnce(notificationKey: 'moodUpdated', params: {'emojiChar': emojiChar})`.
 
 4. **Realtime Broadcast & Partner UI Update**
@@ -150,9 +151,9 @@ User Action (Select Emoji in Sheet or Custom Input)
    - Partner's app invokes `fetchPartnerMood()`, `fetchRecentEmojis()`, and `fetchTimeline()`, updating the partner's UI.
 
 5. **Failure Rollback**
-   - File: [mood_state.dart:340-352](file:///f:/JustUS/Flutter/lib/features/mood/mood_state.dart#L340-L352)
+   - File: [mood_state.dart:346-358](file:///f:/JustUS/Flutter/lib/features/mood/mood_state.dart#L346-L358)
    - If the RPC network call fails, `result.isError` evaluates to `true`.
-   - `MoodState` restores `_userMood`, `_userMoodUpdatedAt`, `_recentEmojis`, and `_timeline` to their pre-tap values.
+   - `MoodState` restores `_userMood`, `_userMoodUpdatedAt` and `_recentEmojis` to their pre-tap values; `_timeline` and `_timelineOffset` are restored from safety copies although they are no longer mutated before the server confirms.
    - The cache was never written optimistically, so it already reflects the pre-update state; `notifyListeners()` repaints.
 
 ---

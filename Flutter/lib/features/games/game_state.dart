@@ -41,11 +41,13 @@ class GameState extends BaseState with CheckpointMixin {
         if (value != null) {
           _currentQuestion = value;
           _noQuestionAvailable = false;
+          _allQuestionsCompleted = false;
           await StorageService.saveGameQuestion(value);
         } else {
           _currentQuestion = null;
           _noQuestionAvailable = true;
           await StorageService.clearCachedGameQuestion();
+          await _checkQuestionAvailability();
         }
         notifyListeners();
       default:
@@ -67,7 +69,8 @@ class GameState extends BaseState with CheckpointMixin {
   bool _hasMoreHistory = false;
   bool _isLoadingMoreHistory = false;
   bool _isFetchingQuestion = false;
-  bool _noQuestionAvailable = false;
+  bool _noQuestionAvailable = true;
+  bool _allQuestionsCompleted = false;
   int? _currentUserId;
   Timer? _reminderCooldown;
   int? _remindedQuestionId;
@@ -82,6 +85,7 @@ class GameState extends BaseState with CheckpointMixin {
   bool get hasMoreHistory => _hasMoreHistory;
   bool get isFetchingQuestion => _isFetchingQuestion;
   bool get noQuestionAvailable => _noQuestionAvailable;
+  bool get allQuestionsCompleted => _allQuestionsCompleted;
 
   /// True only while the user is waiting for the partner's answer and has not
   /// already sent a reminder for this question.
@@ -110,6 +114,8 @@ class GameState extends BaseState with CheckpointMixin {
     final cached = await StorageService.getCachedGameQuestion();
     if (cached != null) {
       _currentQuestion = await _resolveCachedNames(cached);
+      _noQuestionAvailable = false;
+      _allQuestionsCompleted = false;
     } else {
       // The language change clears the question cache (G3): make sure the
       // in-memory question in the old language does not survive an empty
@@ -167,6 +173,9 @@ class GameState extends BaseState with CheckpointMixin {
       fetchHistory(epoch: epoch, token: token),
       _fetchActiveQuestion(epoch: epoch, token: token),
     ]);
+    if (_currentQuestion == null) {
+      await _checkQuestionAvailability();
+    }
   }
 
   /// Read-only fetch of the server's active question.
@@ -184,6 +193,7 @@ class GameState extends BaseState with CheckpointMixin {
         if (value != null) {
           _currentQuestion = value;
           _noQuestionAvailable = false;
+          _allQuestionsCompleted = false;
           await StorageService.saveGameQuestion(value);
         } else {
           _currentQuestion = null;
@@ -194,6 +204,33 @@ class GameState extends BaseState with CheckpointMixin {
         notifyListeners();
       },
     );
+  }
+
+  /// Refines the empty state by asking the server whether an unused question
+  /// remains, whether the whole catalogue was played, or whether it is empty.
+  /// A failed request leaves the current state untouched.
+  Future<void> _checkQuestionAvailability() async {
+    final result = await _repo.checkQuestionAvailability();
+    if (_currentQuestion != null) return;
+
+    switch (result) {
+      case Success<GameQuestionAvailability>(:final value):
+        switch (value) {
+          case GameQuestionAvailability.available:
+            _allQuestionsCompleted = false;
+            _noQuestionAvailable = false;
+          case GameQuestionAvailability.allCompleted:
+            _allQuestionsCompleted = true;
+            _noQuestionAvailable = false;
+          case GameQuestionAvailability.emptyCatalogue:
+            _allQuestionsCompleted = false;
+            _noQuestionAvailable = true;
+        }
+        notifyListeners();
+      case GenericError<GameQuestionAvailability>() ||
+            NetworkError<GameQuestionAvailability>():
+        break;
+    }
   }
 
   Future<void> _updateQuestionCheckpoint(
@@ -257,6 +294,7 @@ class GameState extends BaseState with CheckpointMixin {
           return;
         }
         _noQuestionAvailable = false;
+        _allQuestionsCompleted = false;
         // Don't save if question text is empty
         if (value.question.isNotEmpty) {
           _currentQuestion = value;
@@ -284,6 +322,10 @@ class GameState extends BaseState with CheckpointMixin {
     }
     _isFetchingQuestion = false;
     notifyListeners();
+
+    if (noQuestionAvailable) {
+      await _checkQuestionAvailability();
+    }
   }
 
   List<GameHistoryItem> _historyWithAnswer({
@@ -647,7 +689,8 @@ class GameState extends BaseState with CheckpointMixin {
     _isLoadingMoreHistory = false;
     _currentUserId = null;
     _isFetchingQuestion = false;
-    _noQuestionAvailable = false;
+    _noQuestionAvailable = true;
+    _allQuestionsCompleted = false;
     _reminderCooldown?.cancel();
     _remindedQuestionId = null;
     _isSendingReminder = false;

@@ -611,7 +611,7 @@ abstract class AppLocalizations {
   /// No description provided for @home_bucketListTitle.
   ///
   /// In it, this message translates to:
-  /// **'La nostra lista dei desideri'**
+  /// **'I nostri sogni'**
   String get home_bucketListTitle;
 
   /// No description provided for @home_bucketListSubtitleDynamic.
@@ -1331,7 +1331,7 @@ abstract class AppLocalizations {
   /// No description provided for @bucket_title.
   ///
   /// In it, this message translates to:
-  /// **'La nostra lista dei desideri'**
+  /// **'I nostri sogni'**
   String get bucket_title;
 
   /// No description provided for @bucket_emptyCategory.
@@ -1537,6 +1537,12 @@ abstract class AppLocalizations {
   /// In it, this message translates to:
   /// **'Nessuna domanda disponibile'**
   String get game_noQuestionAvailable;
+
+  /// No description provided for @game_allQuestionsCompleted.
+  ///
+  /// In it, this message translates to:
+  /// **'Avete terminato tutte le domande, attendete nuovi aggiornamenti.'**
+  String get game_allQuestionsCompleted;
 
   /// No description provided for @update_availableTitle.
   ///

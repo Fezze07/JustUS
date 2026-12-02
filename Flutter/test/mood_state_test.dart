@@ -125,8 +125,8 @@ void main() {
   });
 
   test(
-      'updateMood never persists the optimistic phantom; success replaces it '
-      'with the server-confirmed entry (F-SC14)', () async {
+      'updateMood never persists or shows the optimistic phantom; success adds '
+      'the server-confirmed entry (F-SC14)', () async {
     final update = Completer<ResultWrapper<MoodEntry>>();
     final state = MoodState(repository: _GatedMoodUpdateRepository(update));
 
@@ -150,6 +150,8 @@ void main() {
     expect(await StorageService.getMood('me'), '😐');
     expect(await StorageService.getRecentEmojis(), ['😄']);
     expect((await StorageService.getTimeline()).map((e) => e.id), [7]);
+    expect(state.timeline.map((e) => e.id), [7],
+        reason: 'no phantom id:0 entry before the server confirms');
 
     update.complete(Success(MoodEntry(
       id: 1,
@@ -166,6 +168,34 @@ void main() {
     expect(persisted.first.emoji, '🔥');
     expect(await StorageService.getMood('me'), '🔥');
     expect(await StorageService.getRecentEmojis(), contains('🔥'));
+  });
+
+  test('the first mood is added to the timeline only with the server timestamp',
+      () async {
+    final update = Completer<ResultWrapper<MoodEntry>>();
+    final state = MoodState(repository: _GatedMoodUpdateRepository(update));
+
+    expect(state.timeline, isEmpty);
+
+    final flight = state.updateMood('🔥');
+    await pumpEventQueue();
+
+    expect(state.timeline, isEmpty,
+        reason: 'no undated provisional entry before the server confirms');
+    expect(state.userMood, '🔥',
+        reason: 'the selected mood is still optimistic');
+
+    update.complete(Success(MoodEntry(
+      id: 11,
+      userId: 42,
+      emoji: '🔥',
+      createdAt: '2026-05-10T09:30:00.000Z',
+    )));
+    await flight;
+
+    expect(state.timeline.single.id, 11);
+    expect(state.timeline.single.createdAt, '2026-05-10T09:30:00.000Z');
+    expect(AppDateUtils.tryParse(state.timeline.single.createdAt), isNotNull);
   });
 
   group('timeline pagination (network path)', () {

@@ -87,6 +87,201 @@ void main() {
         'Chi dei due organizza meglio i test?');
   });
 
+  test('a cold start starts in the no-question-available empty state', () {
+    final state = GameState(repository: FakeGameRepository());
+
+    expect(state.noQuestionAvailable, isTrue,
+        reason: 'the first active-question fetch has not run yet');
+  });
+
+  test('init() with a cached question leaves the catalogue available',
+      () async {
+    await StorageService.saveGameQuestion(GameNewQuestionResponse(
+        id: 500,
+        question: 'Cached question',
+        optionA: 'A',
+        optionB: 'B',
+        userIdA: 1,
+        userIdB: 2,
+        status: 'pending'));
+    final state = GameState(repository: FakeGameRepository());
+    expect(state.noQuestionAvailable, isTrue);
+
+    await state.init();
+
+    expect(state.currentQuestion?.id, 500);
+    expect(state.noQuestionAvailable, isFalse);
+  });
+
+  test('clear() restores the initial no-question-available state', () async {
+    final state = GameState(repository: FakeGameRepository());
+    await state.fetchNewQuestion();
+    expect(state.noQuestionAvailable, isFalse);
+
+    state.clear();
+
+    expect(state.currentQuestion, isNull);
+    expect(state.noQuestionAvailable, isTrue);
+  });
+
+  test('completing a question during the session keeps the all-caught-up state',
+      () async {
+    final state = GameState(repository: PartnerAnsweredGameRepository());
+    await state.fetchNewQuestion();
+    expect(state.noQuestionAvailable, isFalse);
+
+    await state.submitAnswer('A');
+
+    expect(state.currentQuestion, isNull);
+    expect(state.noQuestionAvailable, isFalse,
+        reason: 'a just-completed question shows game_allCaughtUp, '
+            'not the empty catalogue message');
+  });
+
+  test('availability: an unused question keeps the all-caught-up state',
+      () async {
+    await StorageService.saveUserId(42);
+    final repo = AvailabilityGameRepository();
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.init();
+    await _waitUntil(() => repo.availabilityChecks > 0);
+    await _settle();
+
+    expect(repo.availabilityChecks, 1);
+    expect(state.currentQuestion, isNull);
+    expect(state.allQuestionsCompleted, isFalse);
+    expect(state.noQuestionAvailable, isFalse,
+        reason: 'unused questions remain, so the UI offers a new question');
+  });
+
+  test('availability: an exhausted catalogue shows the all-completed state',
+      () async {
+    await StorageService.saveUserId(42);
+    final repo = AvailabilityGameRepository(
+      availability: const Success(GameQuestionAvailability.allCompleted),
+    );
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.init();
+    await _waitUntil(() => state.allQuestionsCompleted);
+    await _settle();
+
+    expect(state.currentQuestion, isNull);
+    expect(state.noQuestionAvailable, isFalse,
+        reason: 'the catalogue is not empty, every code was played');
+  });
+
+  test('availability: an empty catalogue keeps the empty message', () async {
+    await StorageService.saveUserId(42);
+    final repo = AvailabilityGameRepository(
+      availability: const Success(GameQuestionAvailability.emptyCatalogue),
+    );
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.init();
+    await _waitUntil(() => repo.availabilityChecks > 0);
+    await _settle();
+
+    expect(state.allQuestionsCompleted, isFalse);
+    expect(state.noQuestionAvailable, isTrue);
+  });
+
+  test('availability: a failed check does not mark the catalogue as exhausted',
+      () async {
+    await StorageService.saveUserId(42);
+    final repo = AvailabilityGameRepository(
+      availability: const NetworkError(),
+    );
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.init();
+    await _waitUntil(() => repo.availabilityChecks > 0);
+    await _settle();
+
+    expect(state.allQuestionsCompleted, isFalse);
+    expect(state.noQuestionAvailable, isTrue,
+        reason: 'the last known empty state is kept on a failed check');
+  });
+
+  test('availability: an unsuccessful new-question request checks the catalogue',
+      () async {
+    final repo = AvailabilityGameRepository(
+      availability: const Success(GameQuestionAvailability.allCompleted),
+    );
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.fetchNewQuestion();
+
+    expect(repo.availabilityChecks, 1);
+    expect(state.currentQuestion, isNull);
+    expect(state.allQuestionsCompleted, isTrue);
+    expect(state.noQuestionAvailable, isFalse);
+  });
+
+  test('availability: a newly created question clears the all-completed state',
+      () async {
+    final repo = AvailabilityGameRepository(
+      availability: const Success(GameQuestionAvailability.allCompleted),
+    );
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.fetchNewQuestion();
+    expect(state.allQuestionsCompleted, isTrue);
+
+    repo.newQuestion = Success<GameNewQuestionResponse?>(GameNewQuestionResponse(
+      id: 303,
+      question: 'A newly added question',
+      optionA: 'Fede',
+      optionB: 'Claretta',
+      userIdA: 42,
+      userIdB: 77,
+      status: 'pending',
+    ));
+
+    await state.fetchNewQuestion();
+
+    expect(state.currentQuestion?.id, 303);
+    expect(state.allQuestionsCompleted, isFalse);
+    expect(state.noQuestionAvailable, isFalse);
+  });
+
+  test('availability: refreshing after new questions are added restores the flow',
+      () async {
+    await StorageService.saveUserId(42);
+    final repo = AvailabilityGameRepository(
+      availability: const Success(GameQuestionAvailability.allCompleted),
+    );
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.fetchNewQuestion();
+    expect(state.allQuestionsCompleted, isTrue);
+
+    repo.active = Success<GameNewQuestionResponse?>(GameNewQuestionResponse(
+      id: 404,
+      question: 'A question added after the audit',
+      optionA: 'Fede',
+      optionB: 'Claretta',
+      userIdA: 42,
+      userIdB: 77,
+      status: 'pending',
+    ));
+
+    await state.init();
+    await _waitUntil(() => state.currentQuestion?.id == 404);
+    await _settle();
+
+    expect(state.allQuestionsCompleted, isFalse);
+    expect(state.noQuestionAvailable, isFalse);
+  });
+
   test('submitAnswer updates the local question state', () async {
     final state = GameState(repository: FakeGameRepository());
     await state.fetchNewQuestion();
@@ -359,6 +554,16 @@ const _enQuestion = 'Which one plans dates better?';
 
 const _coldQuestion = 'Chi dei due organizza meglio i test?';
 
+Future<void> _waitUntil(bool Function() condition) async {
+  for (var i = 0; i < 100; i++) {
+    if (condition()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  fail('condition not met before timeout');
+}
+
+Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 10));
+
 class ColdStartGameRepository extends GameRepository {
   ColdStartGameRepository({
     ResultWrapper<GameNewQuestionResponse?>? active,
@@ -511,6 +716,79 @@ class ConfigurableFakeGameRepository extends GameRepository {
       {int limit = GameRepository.historyPageSize, int offset = 0}) async {
     return const Success<List<GameHistoryItem>>([]);
   }
+}
+
+class PartnerAnsweredGameRepository extends FakeGameRepository {
+  @override
+  Future<ResultWrapper<GameNewQuestionResponse>> fetchNewGameQuestion() async {
+    return Success(
+      GameNewQuestionResponse(
+        id: 202,
+        question: 'Chi dei due arriva sempre in ritardo?',
+        optionA: 'Fede',
+        optionB: 'Claretta',
+        userIdA: 42,
+        userIdB: 77,
+        status: 'waiting',
+        partnerAnswered: true,
+      ),
+    );
+  }
+}
+
+class AvailabilityGameRepository extends GameRepository {
+  AvailabilityGameRepository({
+    this.active = const Success<GameNewQuestionResponse?>(null),
+    this.newQuestion = const Success<GameNewQuestionResponse?>(null),
+    this.availability = const Success(GameQuestionAvailability.available),
+  });
+
+  ResultWrapper<GameNewQuestionResponse?> active;
+  ResultWrapper<GameNewQuestionResponse?> newQuestion;
+  ResultWrapper<GameQuestionAvailability> availability;
+
+  int availabilityChecks = 0;
+
+  @override
+  Future<bool> hasNewGameActivity(
+          int uid, int partnerId, int? partnershipId) async =>
+      true;
+
+  @override
+  Future<Map<String, dynamic>?> getActivePartnership() async => {
+        'partnership_id': 9001,
+        'partner_id': 77,
+        'partner_display_name': 'Claretta',
+      };
+
+  @override
+  Future<ResultWrapper<GameNewQuestionResponse?>> fetchActiveQuestion() async =>
+      active;
+
+  @override
+  Future<ResultWrapper<GameNewQuestionResponse?>> fetchNewGameQuestion() async =>
+      newQuestion;
+
+  @override
+  Future<ResultWrapper<GameQuestionAvailability>>
+      checkQuestionAvailability() async {
+    availabilityChecks++;
+    return availability;
+  }
+
+  @override
+  Future<ResultWrapper<List<GameHistoryItem>>> fetchGameHistory(
+          {int limit = GameRepository.historyPageSize, int offset = 0}) async =>
+      const Success<List<GameHistoryItem>>([]);
+
+  @override
+  Future<String?> fetchMaxTimestamp({
+    required String table,
+    required String field,
+    String? filterColumn,
+    List<Object> filterValues = const [],
+  }) async =>
+      '2026-10-08T00:00:00.000Z';
 }
 
 class CountingGameRepository extends GameRepository {
