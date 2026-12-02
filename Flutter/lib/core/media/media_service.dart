@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
-import 'package:logger/logger.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:justus/all_imports.dart';
@@ -9,20 +8,10 @@ import 'package:justus/all_imports.dart';
 class MediaService {
   final ApiService _api;
   final http.Client _http;
-  final Logger _logger;
 
-  MediaService({ApiService? api, http.Client? httpClient, Logger? logger})
+  MediaService({ApiService? api, http.Client? httpClient})
       : _api = api ?? ApiService(),
-        _http = httpClient ?? http.Client(),
-        _logger = logger ?? _buildLogger();
-
-  static Logger _buildLogger() => Logger(
-        printer: PrettyPrinter(
-            methodCount: 0,
-            errorMethodCount: 5,
-            lineLength: 50,
-            dateTimeFormat: DateTimeFormat.onlyTimeAndSinceStart),
-      );
+        _http = httpClient ?? http.Client();
 
   // ---------------------------------------------------------------------------
   // GET: Request a temporary signed URL for viewing a file
@@ -370,14 +359,14 @@ class MediaService {
       'durationMs=$durationMs',
       for (final entry in fields.entries) '${entry.key}=${entry.value}',
     ];
-    final message = '[MediaService] ${parts.join(' ')}';
+    final message = parts.join(' ');
 
-    if (error != null) {
-      _logger.e(message, error: error, stackTrace: stackTrace);
-    } else if (result == 'failure') {
-      _logger.w(message);
+    if (error != null || result == 'failure') {
+      final details = error == null ? '' : ' error=$error';
+      final stack = stackTrace == null ? '' : '\n$stackTrace';
+      AnsiLogger.error('$message$details$stack', tag: 'MediaService');
     } else {
-      _logger.i(message);
+      AnsiLogger.api(message, tag: 'MediaService');
     }
   }
 

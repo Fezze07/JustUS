@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -6,9 +7,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:justus/all_imports.dart';
-import 'package:logger/logger.dart';
 
 import 'test_helpers/mock_path_provider.dart';
+
+/// Captures what [AnsiLogger] prints (debug-only `print`) during [body].
+Future<List<String>> _captureLogs(Future<void> Function() body) async {
+  final lines = <String>[];
+  await runZoned(
+    body,
+    zoneSpecification: ZoneSpecification(
+      print: (_, __, ___, line) => lines.add(line),
+    ),
+  );
+  return lines;
+}
 
 /// Stands in for the native compressor: writes a real file at the requested
 /// target path and records it, so the test can prove cleanup happened.
@@ -250,28 +262,21 @@ void main() {
   test('uploadMedia logs every stage under one uploadId', () async {
     FlutterImageCompressPlatform.instance = _FakeImageCompress();
     final api = _FakeApi('https://r2.test/upload');
-    final output = MemoryOutput(bufferSize: 100);
-    final logger = Logger(
-      printer: SimplePrinter(colors: false),
-      output: output,
-    );
 
     final tempDir = Directory.systemTemp.createTempSync('justus_upload_logs');
     addTearDown(() => tempDir.delete(recursive: true));
     final original = File('${tempDir.path}/original.jpg');
     await original.writeAsBytes(List<int>.filled(2048, 7));
 
-    final result = await MediaService(
-      api: api,
-      httpClient: MockClient((_) async => http.Response('', 200)),
-      logger: logger,
-    ).uploadMedia(file: original, type: MediaType.image, userId: 1);
+    Map<String, dynamic>? result;
+    final lines = await _captureLogs(() async {
+      result = await MediaService(
+        api: api,
+        httpClient: MockClient((_) async => http.Response('', 200)),
+      ).uploadMedia(file: original, type: MediaType.image, userId: 1);
+    });
 
     expect(result, isNotNull);
-    final lines = output.buffer
-        .map((event) => event.lines.join('\n'))
-        .where((line) => line.contains('[MediaService]'))
-        .toList();
     final ids = lines
         .map((line) => RegExp(r'uploadId=(\S+)').firstMatch(line)?.group(1))
         .whereType<String>()
@@ -318,11 +323,6 @@ void main() {
           'filename': 'uploads/1/image/${upload['id']}-$call.jpg',
       },
     );
-    final output = MemoryOutput(bufferSize: 100);
-    final logger = Logger(
-      printer: SimplePrinter(colors: false),
-      output: output,
-    );
 
     final tempDir =
         Directory.systemTemp.createTempSync('justus_upload_log_fail');
@@ -330,19 +330,16 @@ void main() {
     final original = File('${tempDir.path}/original.jpg');
     await original.writeAsBytes(List<int>.filled(2048, 7));
 
-    await expectLater(
-      MediaService(
-        api: api,
-        httpClient: MockClient((_) async => http.Response('', 200)),
-        logger: logger,
-      ).uploadMedia(file: original, type: MediaType.image, userId: 1),
-      throwsA(isA<AppError>()),
-    );
+    final lines = await _captureLogs(() async {
+      await expectLater(
+        MediaService(
+          api: api,
+          httpClient: MockClient((_) async => http.Response('', 200)),
+        ).uploadMedia(file: original, type: MediaType.image, userId: 1),
+        throwsA(isA<AppError>()),
+      );
+    });
 
-    final lines = output.buffer
-        .map((event) => event.lines.join('\n'))
-        .where((line) => line.contains('[MediaService]'))
-        .toList();
     final failure = lines.firstWhere((line) => line.contains('result=failure'));
     expect(failure, contains('stage=presign'));
     expect(failure, contains('uploadId='));
