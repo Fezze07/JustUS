@@ -19,7 +19,7 @@ Because the toggle is device-local, the backend cannot filter it from the FCM pa
 
 The client path wins in foreground; the server path matters only for the system-tray background/killed rendering.
 
-Twelve event types are defined: `requestAccepted`, `missyou`, `moodUpdated`, `answerSubmitted`, `answerReminder`, `newQuestion`, `driveItemAdded`, `reactionAdded`, `bucketItemAdded`, `cancellationRequested`, `cancellationDeclined`, `cancellationAccepted`. Most are sent fire-and-forget after a successful Supabase mutation via `unawaited(notifyPartnerOnce(...))`; `answerReminder` is sent from the game screen's bell instead.
+Twelve event types are defined: `requestAccepted`, `missyou`, `moodUpdated`, `answerSubmitted`, `answerReminder`, `newQuestion`, `driveItemAdded`, `reactionAdded`, `bucketItemAdded`, `cancellationRequested`, `cancellationDeclined`, `cancellationAccepted`. Most are sent fire-and-forget after a successful Supabase mutation via `unawaited(notifyPartnerOnce(...))`; `driveItemAdded` and `cancellationAccepted` are enqueued by the backend, and `answerReminder` is sent from the game screen's bell instead.
 
 ---
 
@@ -304,8 +304,8 @@ notifySchema = z.object({
 | 4 | `answerSubmitted` | GameRepository | `submitAnswer` after `game_answers` upsert (`game_repository.dart:51-54`) | `{partnerName}` | `notif_answerSubmitted_title/body({partnerName})` | PARTIALLY IMPLEMENTED |
 | 5 | `answerReminder` | GameRepository | Game screen bell, only while the user has answered and the partner has not (`game_state.dart`) | `{partnerName}` | `notif_answerReminder_title/body({partnerName})` | IMPLEMENTED |
 | 6 | `newQuestion` | GameRepository | `fetchNewGameQuestion` when `game_get_or_create_question` returns `created = true` (`game_repository.dart`) | `{}` (no name) | `notif_newQuestion_title/body` (no params) | PARTIALLY IMPLEMENTED |
-| 7 | `driveItemAdded` | Backend (`mediaWorkflow.service.js`) + DriveRepository (`27.10` pending removal) | Enqueued atomically by `media_complete_drive_upload` on `POST /media/complete` (`idempotency_key = drive_item_added:<id>`); client also currently calls `notifyPartnerOnce` | `{partnerName}` (backend resolves from `user_profiles.display_name`) | `notif_driveItemAdded_title/body({partnerName})` | PARTIALLY IMPLEMENTED |
-| 8 | `reactionAdded` | DriveRepository | `addReaction` after `drive_item_reactions` upsert (`drive_repository.dart:161-172`) | `{partnerName, emojiChar}` | `notif_reactionAdded_title/body({partnerName, emojiChar})` | PARTIALLY IMPLEMENTED |
+| 7 | `driveItemAdded` | Backend (`mediaWorkflow.service.js`) | Enqueued atomically by `media_complete_drive_upload` on `POST /media/complete` (`idempotency_key = drive_item_added:<id>`) | `{partnerName}` (backend resolves from `user_profiles.display_name`) | `notif_driveItemAdded_title/body({partnerName})` | IMPLEMENTED |
+| 8 | `reactionAdded` | DriveRepository | `addReaction` after `drive_item_reactions` upsert (`drive_repository.dart:224-245`) | `{partnerName, emojiChar}` | `notif_reactionAdded_title/body({partnerName, emojiChar})` | PARTIALLY IMPLEMENTED |
 | 9 | `bucketItemAdded` | BucketRepository | `addBucketItem` after `bucket_items` insert (`bucket_repository.dart:49-52`) | `{partnerName}` | `notif_bucketItemAdded_title/body({partnerName})` | PARTIALLY IMPLEMENTED |
 | 10 | `cancellationRequested` | PartnershipRepository | `requestCancellation` after `partnership_request_cancel` RPC success; resolved via `getCancellationPartnerId` (row cancelled) | `{partnerName}` | server + client localized (EN/IT) | IMPLEMENTED |
 | 11 | `cancellationDeclined` | PartnershipRepository | `revertCancellation` after `partnership_cancel_revert` (partner decline or requester restore) — normal partner path | `{partnerName}` | server + client localized (EN/IT) | IMPLEMENTED |

@@ -103,7 +103,7 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
       │ <─ Returns DB DriveItem ────│                          │                      │                    │
       │                             │                          │                      │                    │
       │ ── 7. Push & Realtime ────────────────────────────────────────────────────────────────────────────>│
-      │    (notifyPartnerOnce + Supabase Realtime row broadcast)                                          │ ── Refresh Drive
+      │    (backend notification_outbox + Supabase Realtime row broadcast)                               │ ── Refresh Drive
 ```
 
 ### Detailed Component Steps
@@ -161,7 +161,7 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
 
 6. **Realtime Sync & Partner Notification**
    - File: [drive_repository.dart:73-78](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L73-L78) & [refetch_realtime_handler.dart](file:///f:/JustUS/Flutter/lib/core/realtime/refetch_realtime_handler.dart)
-   - Flutter triggers push notification `notifyPartnerOnce(notificationKey: 'driveItemAdded')`.
+   - The `driveItemAdded` push is backend-owned: `/media/complete` enqueues it in `public.notification_outbox` (step 5); Flutter sends no client-side notification after an upload.
    - Supabase Realtime emits an `INSERT` event on `public.drive_items` (an `UPDATE` event on a retried completion).
    - Partner's `RefetchRealtimeHandler.handle` catches the event, debounces for 150 ms, and calls `DriveState.refreshFromRealtime()`, which resets the gallery to its bounded first page.
 
@@ -307,7 +307,7 @@ Favorites and emoji reactions are architecturally decoupled from media object st
 
 - Table: `public.drive_item_reactions` (`id`, `item_id`, `user_id`, `emoji_id`).
 - Reaction Picker: `DriveItemScreen._showReactionPicker()` opens the shared `EmojiPickerSheet` (title `drive_reactTooltip`, the previous eight reaction emojis passed as `recentEmojis` so they stay first in the grid, any valid single emoji accepted) and hands the pick to `DriveState.addReaction`.
-- Add Reaction Execution: `DriveRepository.addReaction(itemId, emojiChar)` ([drive_repository.dart:161-182](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L161-L182)).
+- Add Reaction Execution: `DriveRepository.addReaction(itemId, emojiChar)` ([drive_repository.dart:224-245](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L224-L245)).
   - Calls PostgreSQL RPC `emoji_get_or_create(p_emoji_char)` to resolve `emoji_id`.
   - Upserts into `public.drive_item_reactions` on `(user_id, item_id)`, so a new emoji replaces the caller's previous reaction instead of raising `23505`.
   - Fires partner push notification `notifyPartnerOnce('reactionAdded')`.

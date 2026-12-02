@@ -182,11 +182,6 @@ class DriveRepository extends BaseRepository {
         );
       }
 
-      unawaited(notifyPartnerOnce(
-        notificationKey: 'driveItemAdded',
-        params: {'partnerName': await StorageService.getUsername() ?? ''},
-      ));
-
       return DriveItem.fromJson(result);
     });
   }
