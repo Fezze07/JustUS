@@ -272,13 +272,13 @@ needs a blocking scrim must build it itself from `context.palette.scrim` + a
 ### ProtectedNetworkImage - `shared/widgets/protected_network_image.dart:7-...`
 
 - **Purpose**: authenticated image loader wrapping `cached_network_image`.
-- **API**: `{required String url, BoxFit? fit, placeholder, errorWidget, double? width, double? height, BaseCacheManager? cacheManager}`.
-- **Behavior**: resolves via `ApiService.resolveProtectedMediaUrl(url) ?? url` (line 29) and fetches with `httpHeaders: ApiService.authHeaders` (line 33) and a `BaseCacheManager` (typically `MediaCacheService().manager`). Defaults: centered `CircularProgressIndicator` placeholder; `Icons.broken_image` 64px error.
+- **API**: `{required String url, BoxFit? fit, placeholder, errorWidget, double? width, double? height}`.
+- **Behavior**: resolves via `ApiService.resolveProtectedMediaUrl(url) ?? url` (line 29) and fetches with `httpHeaders: ApiService.authHeaders` (line 33) through `MediaCacheService().manager` (the shared protected-media cache). Defaults: centered `CircularProgressIndicator` placeholder; `Icons.broken_image` 64px error.
 - **Auth**: YES - requires a live Supabase session token in headers.
-- **NET**: yes; caching controlled by passed manager.
-- **Deps**: `cached_network_image`, `flutter_cache_manager`, `ApiService`.
+- **NET**: yes; cached locally by `MediaCacheManager`.
+- **Deps**: `cached_network_image`, `ApiService`, `MediaCacheService`.
 - **Location note**: coupled to `ApiService`, so it was **relocated out of the DS** to `lib/shared/widgets/` in todo 6.2 (F-DS12) and removed from the `design_system.dart` barrel. It is intent-coupled (`ApiService`), not a generic DS asset.
-- **Usage**: `VPAvatar` (via `MediaCacheService().manager`); direct use 4 refs.
+- **Usage**: `VPAvatar` (default manager); direct use 2 refs.
 
 ### VPSheet - `shared/design_system/vp_sheet.dart`
 

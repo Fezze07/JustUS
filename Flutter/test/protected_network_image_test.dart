@@ -37,6 +37,7 @@ void main() {
 
     expect(image.httpHeaders?['Authorization'], 'Bearer test-token');
     expect(image.httpHeaders?['X-Device-Fingerprint'], isNotEmpty);
+    expect(image.cacheManager, same(MediaCacheService().manager));
 
     await tester.pumpWidget(const SizedBox());
   });
