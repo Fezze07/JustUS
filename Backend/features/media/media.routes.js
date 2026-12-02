@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const {
   presignUploadController,
+  presignUploadsController,
   completeUploadController,
   redirectToSignedDownloadController,
   deleteMediaController,
@@ -17,6 +18,7 @@ const {
 } = require("../../routes/routeHelpers");
 const {
   presignSchema,
+  presignBatchSchema,
   completeSchema,
   fileQuerySchema,
   deleteSchema,
@@ -39,6 +41,18 @@ router.post(
     validated({ body: presignSchema })
   ),
   presignUploadController
+);
+
+router.post(
+  "/upload-urls",
+  ...chain(
+    authenticated(),
+    capability("can_media_upload"),
+    limited(mediaRateLimit),
+    signed("media-upload-urls"),
+    validated({ body: presignBatchSchema })
+  ),
+  presignUploadsController
 );
 
 router.post(

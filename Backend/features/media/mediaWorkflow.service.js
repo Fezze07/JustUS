@@ -18,11 +18,22 @@ function ensureStorageConfigured() {
   }
 }
 
-async function createPresignedUpload({ user, payload }) {
-  ensureStorageConfigured();
+async function resolveUploadPartnership(user, folder) {
+  if (folder === "profile") return null;
 
+  const partnershipId = await getPartnershipId(user.profileId, { acceptedOnly: true });
+  if (partnershipId == null) {
+    throw new AppError({
+      errorKey: "API_VALIDATION_007",
+      message: "No active partnership found",
+    });
+  }
+  return partnershipId;
+}
+
+async function presignDescriptor({ user, descriptor, partnershipId, folder }) {
   if (
-    payload.size > env.largeUploadThresholdBytes &&
+    descriptor.size > env.largeUploadThresholdBytes &&
     !user.capabilities?.includes("can_upload_large")
   ) {
     throw new AppError({
@@ -31,24 +42,25 @@ async function createPresignedUpload({ user, payload }) {
     });
   }
 
-  let partnershipId = null;
-  if (payload.folder !== "profile") {
-    partnershipId = await getPartnershipId(user.profileId, { acceptedOnly: true });
-    if (partnershipId == null) {
-      throw new AppError({
-        errorKey: "API_VALIDATION_007",
-        message: "No active partnership found",
-      });
-    }
-  }
-
-  const result = await createUploadUrl({
+  return createUploadUrl({
     userId: user.profileId,
     partnershipId,
-    type: payload.type,
-    filename: payload.filename,
-    mimeType: payload.mimeType,
-    size: payload.size,
+    type: descriptor.type,
+    filename: descriptor.filename,
+    mimeType: descriptor.mimeType,
+    size: descriptor.size,
+    folder,
+  });
+}
+
+async function createPresignedUpload({ user, payload }) {
+  ensureStorageConfigured();
+
+  const partnershipId = await resolveUploadPartnership(user, payload.folder);
+  const result = await presignDescriptor({
+    user,
+    descriptor: payload,
+    partnershipId,
     folder: payload.folder,
   });
 
@@ -57,6 +69,41 @@ async function createPresignedUpload({ user, payload }) {
     filename: result.key,
     expiresIn: result.expiresIn,
   };
+}
+
+async function createPresignedUploads({ user, payload }) {
+  ensureStorageConfigured();
+
+  const partnershipId = await resolveUploadPartnership(user, payload.folder);
+  const results = [];
+
+  for (const descriptor of payload.uploads) {
+    try {
+      const result = await presignDescriptor({
+        user,
+        descriptor,
+        partnershipId,
+        folder: payload.folder,
+      });
+      results.push({
+        id: descriptor.id,
+        success: true,
+        uploadUrl: result.uploadUrl,
+        filename: result.key,
+        expiresIn: result.expiresIn,
+      });
+    } catch (error) {
+      results.push({
+        id: descriptor.id,
+        success: false,
+        error: error instanceof AppError
+          ? { code: error.code, message: error.message }
+          : { code: "SYS-FAIL-001", message: "Failed to create upload URL" },
+      });
+    }
+  }
+
+  return { results };
 }
 
 const STORAGE_KEY_ROOTS = new Set(["uploads", "profile"]);
@@ -268,6 +315,7 @@ async function getSignedDownloadUrl({ userId, filename }) {
 
 module.exports = {
   createPresignedUpload,
+  createPresignedUploads,
   registerCompletedUpload,
   getSignedDownloadUrl,
 };

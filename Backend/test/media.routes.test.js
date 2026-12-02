@@ -66,10 +66,12 @@ jest.mock("../features/notifications/notificationWorker", () => ({
 
 const {
   adminSupabase,
+  AppError,
   authenticateToken,
   deleteObject,
   resetRateLimitState,
 } = require("../all_imports");
+const { createUploadUrl } = require("../features/media/r2.service");
 const {
   getPartnerId,
   getPartnershipId,
@@ -417,6 +419,138 @@ describe("media routes", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.success).toBe(true);
+  });
+
+  describe("POST /upload-urls (batch presigning)", () => {
+    const descriptor = (overrides = {}) => ({
+      id: "original",
+      type: "image",
+      filename: "memory.jpg",
+      mimeType: "image/jpeg",
+      size: 4096,
+      ...overrides,
+    });
+
+    test("returns one result per descriptor matched by id", async () => {
+      const response = await request(createApp())
+        .post("/api/v1/media/upload-urls")
+        .send({
+          uploads: [
+            descriptor({ id: "original" }),
+            descriptor({ id: "thumb", filename: "thumb.jpg", size: 1024 }),
+          ],
+        });
+
+      expect(response.status).toBe(200);
+      expect(response.body.success).toBe(true);
+      expect(response.body.results).toHaveLength(2);
+      expect(response.body.results.map((result) => result.id)).toEqual([
+        "original",
+        "thumb",
+      ]);
+      expect(response.body.results.every((result) => result.success)).toBe(true);
+      expect(response.body.results[0].uploadUrl).toContain("memory.jpg");
+      expect(response.body.results[1].filename).toContain("thumb.jpg");
+    });
+
+    test("accepts a single descriptor and the profile folder", async () => {
+      const response = await request(createApp())
+        .post("/api/v1/media/upload-urls")
+        .send({
+          folder: "profile",
+          uploads: [descriptor({ id: "avatar", filename: "avatar.jpg" })],
+        });
+
+      expect(response.status).toBe(200);
+      expect(response.body.results).toHaveLength(1);
+      expect(response.body.results[0]).toMatchObject({
+        id: "avatar",
+        success: true,
+      });
+      expect(createUploadUrl).toHaveBeenCalledWith(
+        expect.objectContaining({ folder: "profile" })
+      );
+    });
+
+    test("returns partial results when one descriptor fails", async () => {
+      createUploadUrl
+        .mockResolvedValueOnce({
+          uploadUrl: "https://r2.test.local/upload/42/original.jpg",
+          key: "uploads/5/test-original.jpg",
+          expiresIn: 300,
+        })
+        .mockRejectedValueOnce(
+          new AppError({
+            errorKey: "API_VALIDATION_001",
+            message: "thumbnail rejected",
+          })
+        );
+
+      const response = await request(createApp())
+        .post("/api/v1/media/upload-urls")
+        .send({
+          uploads: [
+            descriptor({ id: "original" }),
+            descriptor({ id: "thumb", filename: "thumb.jpg", size: 1024 }),
+          ],
+        });
+
+      expect(response.status).toBe(200);
+      expect(response.body.results[0]).toMatchObject({
+        id: "original",
+        success: true,
+      });
+      expect(response.body.results[1]).toMatchObject({
+        id: "thumb",
+        success: false,
+        error: { code: "API-VALIDATION-001" },
+      });
+    });
+
+    test("enforces large-upload capability per descriptor", async () => {
+      const response = await request(createApp())
+        .post("/api/v1/media/upload-urls")
+        .send({
+          uploads: [
+            descriptor({ id: "small" }),
+            descriptor({ id: "large", size: 6 * 1024 * 1024 }),
+          ],
+        });
+
+      expect(response.status).toBe(200);
+      expect(response.body.results[0]).toMatchObject({ id: "small", success: true });
+      expect(response.body.results[1]).toMatchObject({
+        id: "large",
+        success: false,
+        error: { code: "AUTH-PERMISSION-001" },
+      });
+    });
+
+    test("rejects invalid, duplicate or out-of-range descriptors", async () => {
+      const invalid = await request(createApp())
+        .post("/api/v1/media/upload-urls")
+        .send({ uploads: [descriptor({ id: "" })] });
+      expect(invalid.status).toBe(400);
+      expect(invalid.body.error.code).toBe("API-VALIDATION-001");
+
+      const duplicate = await request(createApp())
+        .post("/api/v1/media/upload-urls")
+        .send({ uploads: [descriptor(), descriptor()] });
+      expect(duplicate.status).toBe(400);
+      expect(duplicate.body.error.code).toBe("API-VALIDATION-001");
+
+      const empty = await request(createApp())
+        .post("/api/v1/media/upload-urls")
+        .send({ uploads: [] });
+      expect(empty.status).toBe(400);
+      expect(empty.body.error.code).toBe("API-VALIDATION-001");
+
+      const badFolder = await request(createApp())
+        .post("/api/v1/media/upload-urls")
+        .send({ folder: "custom", uploads: [descriptor()] });
+      expect(badFolder.status).toBe(400);
+      expect(badFolder.body.error.code).toBe("API-VALIDATION-001");
+    });
   });
 
   test("rejects upload URL generation with invalid payload", async () => {

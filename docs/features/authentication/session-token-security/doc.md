@@ -306,7 +306,7 @@ function validateSessionBinding(sessionBinding, clientContext) {
 
 ### HMAC Relationship
 
-- **Purpose**: Every authenticated mutating route requires request signing via `signed()` / `requireSignedRequest()` middleware to prevent request tampering and replay attacks: `/auth/installation-id`, `/auth/installation-id-revoke`, `/auth/installation-id-revoke-all`, `/auth/invite`, `/auth/invite-user`, `/media/upload-url`, `/media/complete`, `/media/delete`, `/notify/partner`, `/partnership/cancel/accept`, `/users/wipe`. `Backend/test/signing-boundary.test.js` pins the full mutating route table, including the deliberate unsigned exceptions.
+- **Purpose**: Every authenticated mutating route requires request signing via `signed()` / `requireSignedRequest()` middleware to prevent request tampering and replay attacks: `/auth/installation-id`, `/auth/installation-id-revoke`, `/auth/installation-id-revoke-all`, `/auth/invite`, `/auth/invite-user`, `/media/upload-url`, `/media/upload-urls`, `/media/complete`, `/media/delete`, `/notify/partner`, `/partnership/cancel/accept`, `/users/wipe`. `Backend/test/signing-boundary.test.js` pins the full mutating route table, including the deliberate unsigned exceptions.
 - **Secret Generation**: Created via `crypto.randomBytes(32).toString("hex")` in `generateBindingSecret()`.
 - **Secret Lifecycle**:
   - Generated on backend during `/auth/session-bind`.

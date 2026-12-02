@@ -67,10 +67,19 @@ The Flutter client uses a **hybrid architecture** by design:
 
 ### 1. Media & Cloudflare R2 Endpoints
 
+#### `POST /api/v1/media/upload-urls`
+- **Controller**: `presignUploadsController` ([`media.routes.js`](file:///f:/JustUS/Backend/features/media/media.routes.js))
+- **Middleware Chain**: `authenticated()` $\rightarrow$ `capability("can_media_upload")` $\rightarrow$ `limited(mediaRateLimit)` $\rightarrow$ `signed("media-upload-urls")` $\rightarrow$ `validated({ body: presignBatchSchema })`
+- **Request Body**: `{ uploads: [{ id, type, filename, mimeType, size }], folder? }` with 1–10 descriptors and unique `id`s. `folder` is shared by every descriptor and allowlisted to `uploads` (default) or `profile`; any other value is rejected with `API-VALIDATION-001`, so a client cannot write objects outside the roots covered by the retention sweep and account wipe.
+- **Behavior**: Validates the accepted partnership once for `uploads` (profile uploads need none), then presigns each descriptor through the shared `createUploadUrl()` workflow with the same MIME, size and `can_upload_large` checks as the legacy route. A descriptor that fails (for example a large thumbnail without the capability) does not invalidate the others.
+- **Response**: `{ success: true, results: [{ id, success: true, uploadUrl, filename, expiresIn } | { id, success: false, error: { code, message } }] }`; results are matched by the client-supplied `id`, and the request itself is `200` even when individual descriptors fail.
+- **External Dependencies**: AWS S3 SDK / Cloudflare R2 API generating pre-signed `PUT` URLs.
+
 #### `POST /api/v1/media/upload-url`
 - **Controller**: `presignUploadController` ([`media.routes.js`](file:///f:/JustUS/Backend/features/media/media.routes.js))
 - **Middleware Chain**: `authenticated()` $\rightarrow$ `capability("can_media_upload")` $\rightarrow$ `limited(mediaRateLimit)` $\rightarrow$ `signed("media-upload-url")` $\rightarrow$ `validated({ body: presignSchema })`
 - **Request Body**: `{ type, filename, mimeType, size, folder? }`. `folder` is optional and allowlisted to `uploads` (default) or `profile`; any other value is rejected with `API-VALIDATION-001`, so a client cannot write objects outside the roots covered by the retention sweep and account wipe.
+- **Behavior**: Backward-compatible single-file wrapper over the same shared presigning workflow as `/upload-urls`, kept for installed app versions that still call it.
 - **Response**: `{ success: true, uploadUrl, filename, expiresIn }`.
 - **External Dependencies**: AWS S3 SDK / Cloudflare R2 API generating pre-signed `PUT` URL.
 

@@ -23,8 +23,9 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
                      ▼                               │ (table: drive_items)
 ┌───────────────────────────────────────┐            │
 │       NODE.JS / EXPRESS API LAYER     │            │
-│  POST /api/v1/media/presign-upload    │            │
-│  POST /api/v1/media/complete-upload   │            │
+│  POST /api/v1/media/upload-urls       │            │
+│  POST /api/v1/media/upload-url        │            │
+│  POST /api/v1/media/complete          │            │
 │  GET /api/v1/media/file               │            │
 │  (Validates capability, size & MIME,  │            │
 │   generates AWS S3 presigned URLs,    │            │
@@ -87,7 +88,7 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
       │ ── 3. Compression ─────────>│                          │                      │                    │
       │    (JPEG / Video Compress)  │                          │                      │                    │
       │                             │                          │                      │                    │
-      │ ── 4. POST /presign-upload ─>│                          │                      │                    │
+      │ ── 4. POST /upload-url ────>│                          │                      │                    │
       │                             │ ── Generate PutObject ──>│                      │                    │
       │                             │    (Presigned URL 300s)  │                      │                    │
       │ <─ Returns Presigned URL ───│                          │                      │                    │
@@ -98,7 +99,7 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
       │                             │                          │                      │                    │
       │ ── 5b. PUT Thumbnail JPEG (image/video) ─────────────────>│                      │                    │
       │    (2nd presigned URL, best-effort)                    │                      │                    │
-      │ ── 6. POST /complete-upload ──>                        │                      │                    │
+      │ ── 6. POST /complete ─────────>                        │                      │                    │
       │                             │ ── Upsert drive_items (name) ───────────────────>│                    │
       │ <─ Returns DB DriveItem ────│                          │                      │                    │
       │                             │                          │                      │                    │
@@ -127,7 +128,7 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
 
 3. **Backend Presigned Upload URL Request**
    - File: [media_service.dart:75-86](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L75-L86) & [r2.service.js:76-96](file:///f:/JustUS/Backend/features/media/r2.service.js#L76-L96)
-   - Flutter calls `ApiService.createMediaUploadUrl()` sending `POST /api/v1/media/presign-upload`.
+   - Flutter calls `ApiService.createMediaUploadUrl()` sending `POST /api/v1/media/upload-url`. The backend also exposes `POST /api/v1/media/upload-urls` for batch presigning (1–10 descriptors, one shared `folder`, per-descriptor results matched by client ID); the legacy single-file route wraps the same shared workflow.
    - Backend `presignUploadController` -> `createPresignedUpload()`:
      - Checks user capability `can_upload_large` if `size > 5 MB` (`largeUploadThresholdBytes`).
      - Validates size <= `maxUploadBytes` (15 MB) and checks allowed MIME types in `r2.service.js`.

@@ -56,6 +56,10 @@ const SIGNING_DECISION = {
     namespace: "media-upload-url",
     authenticated: true,
   },
+  "POST /api/v1/media/upload-urls": {
+    namespace: "media-upload-urls",
+    authenticated: true,
+  },
   "POST /api/v1/media/complete": {
     namespace: "media-complete",
     authenticated: true,
