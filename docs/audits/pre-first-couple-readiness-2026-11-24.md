@@ -33,7 +33,7 @@ The Flutter route constants match the backend's mounted feature routes for the a
 | Client surface | Client route → backend mount |
 | :--- | :--- |
 | Authentication/session | `/api/v1/auth/installation-id`, `/installation-id-revoke`, `/installation-id-revoke-all`, `/login-risk-check`, `/login-attempt`, `/session-bind`, `/invite`, `/invite-user` → `/api/v1/auth` |
-| Media | `/api/v1/media/upload-url`, `/complete`, `/file`, `/delete` → `/api/v1/media` |
+| Media | `/api/v1/media/upload-urls`, `/complete`, `/file`, `/delete` → `/api/v1/media` |
 | Notifications | `/api/v1/notify/partner` → `/api/v1/notify` |
 | Partnership | `/api/v1/partnership/cancel/accept` → `/api/v1/partnership` |
 | User/version | `/api/v1/users/wipe`, `/api/v1/app-version` → `/api/v1/users`, `/api/v1/app-version` |

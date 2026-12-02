@@ -41,7 +41,7 @@ Client idempotency: `DriveRepository.deleteDriveItem` maps a `DB-NOT_FOUND-001` 
 
 The following item is intentionally retained — it is a low-severity observation, not a bug in the delete path:
 
-- **F-5. Delete shares the media rate-limit bucket with uploads** — `POST /media/delete` uses the same `mediaRateLimit` (ipMax 60 / userMax 40 per window) as `upload-url` + `complete` (media.routes.js:25-30, 66-76). A bulk-delete pass burns the same allowance as uploads. Kept as-is for consistency with the other media routes.
+- **F-5. Delete shares the media rate-limit bucket with uploads** — `POST /media/delete` uses the same `mediaRateLimit` (ipMax 60 / userMax 40 per window) as `upload-urls` + `complete` (media.routes.js:25-30, 66-76). A bulk-delete pass burns the same allowance as uploads. Kept as-is for consistency with the other media routes.
 
 Optimistic delete still restores the item locally on a genuine network error when the server state is unknown; an idempotent retry and the next refresh reconcile it.
 
