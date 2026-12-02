@@ -5,6 +5,7 @@ const {
   env,
   isConfigured,
   getPartnerId,
+  getPartnershipId,
   logError,
   deleteObjectsByPrefix,
 } = require("../../all_imports");
@@ -12,11 +13,16 @@ const {
 async function deleteUserR2Objects(userId) {
   if (!isConfigured() || !userId) return;
 
-  const prefixes = new Set([`uploads/${userId}/`, `profile/${userId}/`]);
+  const [partnershipId, partnerId] = await Promise.all([
+    getPartnershipId(userId, { acceptedOnly: true }),
+    getPartnerId(userId),
+  ]);
 
-  const partnerId = await getPartnerId(userId);
+  const prefixes = new Set([`profile/${userId}/`]);
+  if (partnershipId) {
+    prefixes.add(`uploads/${partnershipId}/`);
+  }
   if (partnerId) {
-    prefixes.add(`uploads/${partnerId}/`);
     prefixes.add(`profile/${partnerId}/`);
   }
 

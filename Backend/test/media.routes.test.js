@@ -589,7 +589,7 @@ describe("media routes", () => {
         data: {
           id: 10,
           partnership_id: 5,
-          name: "uploads/42/test-memory.jpg",
+          name: "uploads/5/test-memory.jpg",
         },
         error: null,
       }),
@@ -616,7 +616,7 @@ describe("media routes", () => {
     expect(driveItemsQuery.delete).toHaveBeenCalledWith();
     expect(driveItemsQuery.eq).toHaveBeenCalledWith("id", 10);
     expect(driveItemsQuery.eq).toHaveBeenCalledWith("partnership_id", 5);
-    expect(deleteObject).toHaveBeenCalledWith("uploads/42/test-memory.jpg");
+    expect(deleteObject).toHaveBeenCalledWith("uploads/5/test-memory.jpg");
 
     const deleteCallIndex = driveItemsQuery.delete.mock.invocationCallOrder[0];
     const r2CallIndex = deleteObject.mock.invocationCallOrder[0];
@@ -629,8 +629,8 @@ describe("media routes", () => {
         data: {
           id: 15,
           partnership_id: 5,
-          name: "uploads/42/main.jpg",
-          metadata: { thumbnail: "uploads/42/thumb.jpg" },
+          name: "uploads/5/main.jpg",
+          metadata: { thumbnail: "uploads/5/thumb.jpg" },
         },
         error: null,
       }),
@@ -650,17 +650,17 @@ describe("media routes", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.success).toBe(true);
-    expect(deleteObject).toHaveBeenCalledWith("uploads/42/main.jpg");
-    expect(deleteObject).toHaveBeenCalledWith("uploads/42/thumb.jpg");
+    expect(deleteObject).toHaveBeenCalledWith("uploads/5/main.jpg");
+    expect(deleteObject).toHaveBeenCalledWith("uploads/5/thumb.jpg");
   });
 
-  test("does not delete a thumbnail outside the main object's owner prefix", async () => {
+  test("does not delete a main object or thumbnail outside the item's partnership prefix", async () => {
     const driveItemsQuery = createQueryBuilder({
       maybeSingle: jest.fn().mockResolvedValue({
         data: {
           id: 16,
           partnership_id: 5,
-          name: "uploads/42/main.jpg",
+          name: "uploads/5/main.jpg",
           metadata: { thumbnail: "uploads/999/foreign-thumb.jpg" },
         },
         error: null,
@@ -680,7 +680,25 @@ describe("media routes", () => {
 
     expect(response.status).toBe(200);
     expect(deleteObject).toHaveBeenCalledTimes(1);
-    expect(deleteObject).toHaveBeenCalledWith("uploads/42/main.jpg");
+    expect(deleteObject).toHaveBeenCalledWith("uploads/5/main.jpg");
+
+    deleteObject.mockClear();
+    driveItemsQuery.maybeSingle.mockResolvedValueOnce({
+      data: {
+        id: 17,
+        partnership_id: 5,
+        name: "profile/42/avatar.jpg",
+        metadata: { thumbnail: "uploads/42/user-thumb.jpg" },
+      },
+      error: null,
+    });
+
+    const crossPrefixResponse = await request(createApp())
+      .post("/api/v1/media/delete")
+      .send({ id: 17 });
+
+    expect(crossPrefixResponse.status).toBe(200);
+    expect(deleteObject).not.toHaveBeenCalled();
   });
 
   test("still deletes the drive item row when the R2 cleanup fails", async () => {
@@ -689,7 +707,7 @@ describe("media routes", () => {
         data: {
           id: 14,
           partnership_id: 5,
-          name: "uploads/42/failing.jpg",
+          name: "uploads/5/failing.jpg",
         },
         error: null,
       }),

@@ -41,15 +41,13 @@ const redirectToSignedDownloadController = asyncHandler(async (req, res) => {
 });
 
 function storageKeysToPurge(item) {
-  const ownerPrefix = item.name ? item.name.slice(0, item.name.lastIndexOf("/") + 1) : "";
-  const thumbnail = item.metadata?.thumbnail;
-  const keys = [item.name];
+  const partnershipPrefix = item.partnership_id != null ? `uploads/${item.partnership_id}/` : "";
+  if (!partnershipPrefix) return [];
 
-  if (typeof thumbnail === "string" && ownerPrefix && thumbnail.startsWith(ownerPrefix)) {
-    keys.push(thumbnail);
-  }
-
-  return keys.filter(Boolean);
+  const candidates = [item.name, item.metadata?.thumbnail];
+  return [...new Set(
+    candidates.filter((key) => typeof key === "string" && key.startsWith(partnershipPrefix))
+  )];
 }
 
 const purgeR2Object = async (item, userId) => {

@@ -300,6 +300,41 @@ describe("retentionJob - all cleanup jobs", () => {
     expect(keys.has("uploads/active_file.jpg")).toBe(true);
   });
 
+  test("preserves partnership-scoped Drive objects and thumbnails while sweeping orphans", async () => {
+    __tableState.drive_items.rows = [
+      {
+        name: "uploads/5/main.jpg",
+        metadata: { thumbnail: "uploads/5/thumb.jpg" },
+      },
+    ];
+    __tableState.user_profiles.rows = [
+      { profile_pic_url: "profile/42/avatar.jpg" },
+    ];
+    mockListObjects.mockImplementation(async (prefix) => {
+      if (prefix === "uploads/") {
+        return [
+          { key: "uploads/5/main.jpg", lastModified: now - 48 * 3600 * 1000 },
+          { key: "uploads/5/thumb.jpg", lastModified: now - 48 * 3600 * 1000 },
+          { key: "uploads/5/orphan.jpg", lastModified: now - 48 * 3600 * 1000 },
+        ];
+      }
+      if (prefix === "profile/") {
+        return [
+          { key: "profile/42/avatar.jpg", lastModified: now - 48 * 3600 * 1000 },
+          { key: "profile/42/old.jpg", lastModified: now - 48 * 3600 * 1000 },
+        ];
+      }
+      return [];
+    });
+
+    await startRetentionJobs();
+
+    expect(mockDeleteObjects).toHaveBeenCalledWith([
+      "uploads/5/orphan.jpg",
+      "profile/42/old.jpg",
+    ]);
+  });
+
   test("logs a failed referenced-key source and still runs the multipart sweep", async () => {
     __tableState.drive_items.error = {
       message: "column drive_items.name does not exist",

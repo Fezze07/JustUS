@@ -2,15 +2,13 @@ const { adminSupabase, AppError, getPartnershipById, isPartnershipParticipant } 
 const { sendNotificationToUser } = require("../notifications/notification.service");
 const { deleteObjectsByPrefix } = require("../media/r2.service");
 
-async function deletePartnershipMedia(user1Id, user2Id) {
-  const targets = [user1Id, user2Id].filter(Boolean);
-  for (const uid of targets) {
-    const prefix = `uploads/${uid}/`;
-    try {
-      await deleteObjectsByPrefix(prefix);
-    } catch (err) {
-      console.error("[partnership] Failed to delete media for user", uid, err?.message || err);
-    }
+async function deletePartnershipMedia(partnershipId) {
+  if (!partnershipId) return;
+  const prefix = `uploads/${partnershipId}/`;
+  try {
+    await deleteObjectsByPrefix(prefix);
+  } catch (err) {
+    console.error("[partnership] Failed to delete media for partnership", partnershipId, err?.message || err);
   }
 }
 
@@ -51,8 +49,6 @@ async function acceptPartnershipCancellation({ partnershipId, actorId }) {
   }
 
   const requesterId = row.cancel_requested_by;
-  const user1 = row.user_id_1;
-  const user2 = row.user_id_2;
 
   const { error: rpcErr } = await adminSupabase.rpc("partnership_cancel_accept", {
     p_partnership_id: partnershipId,
@@ -60,7 +56,7 @@ async function acceptPartnershipCancellation({ partnershipId, actorId }) {
   });
   if (rpcErr) throwCancelAcceptError(rpcErr);
 
-  await deletePartnershipMedia(user1, user2);
+  await deletePartnershipMedia(partnershipId);
   await notifyCancellationAccepted(requesterId);
 
   return { success: true };

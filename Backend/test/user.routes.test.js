@@ -47,6 +47,7 @@ jest.mock("../features/media/r2.service", () => ({
 
 jest.mock("../utils/misc/partnershipUtils", () => ({
   getPartnerId: jest.fn(async () => 77),
+  getPartnershipId: jest.fn(async () => 5),
 }));
 
 const {
@@ -54,6 +55,7 @@ const {
   adminSupabase,
   deleteObjectsByPrefix,
   getPartnerId,
+  getPartnershipId,
   resetRateLimitState,
 } = require("../all_imports");
 const { AppError } = require("../core/errors/AppError");
@@ -72,6 +74,7 @@ describe("user routes", () => {
     // stick for the rest of the file and turn every later wipe into a 500.
     deleteObjectsByPrefix.mockResolvedValue(0);
     getPartnerId.mockResolvedValue(77);
+    getPartnershipId.mockResolvedValue(5);
     authenticateToken.mockImplementation((req, _res, next) => {
       req.user = {
         id: "auth-user-1",
@@ -97,22 +100,36 @@ describe("user routes", () => {
     });
   });
 
-  test("deletes R2 objects under the user and partner prefixes after a wipe", async () => {
+  test("deletes R2 objects under the partnership Drive prefix and both profile prefixes after a wipe", async () => {
     adminSupabase.rpc.mockResolvedValue({ error: null });
     const app = createApp();
 
     const response = await request(app).post("/api/v1/users/wipe").send({});
 
     expect(response.status).toBe(200);
-    expect(deleteObjectsByPrefix).toHaveBeenCalledTimes(4);
+    expect(getPartnershipId).toHaveBeenCalledWith(42, { acceptedOnly: true });
+    expect(deleteObjectsByPrefix).toHaveBeenCalledTimes(3);
     for (const prefix of [
-      "uploads/42/",
+      "uploads/5/",
       "profile/42/",
-      "uploads/77/",
       "profile/77/",
     ]) {
       expect(deleteObjectsByPrefix).toHaveBeenCalledWith(prefix);
     }
+    expect(deleteObjectsByPrefix).not.toHaveBeenCalledWith("uploads/42/");
+    expect(deleteObjectsByPrefix).not.toHaveBeenCalledWith("uploads/77/");
+  });
+
+  test("deletes only the caller's profile prefix when wiping without an accepted partnership", async () => {
+    adminSupabase.rpc.mockResolvedValue({ error: null });
+    getPartnershipId.mockResolvedValue(null);
+    getPartnerId.mockResolvedValue(null);
+
+    const response = await request(createApp()).post("/api/v1/users/wipe").send({});
+
+    expect(response.status).toBe(200);
+    expect(deleteObjectsByPrefix).toHaveBeenCalledTimes(1);
+    expect(deleteObjectsByPrefix).toHaveBeenCalledWith("profile/42/");
   });
 
   test("returns a retryable read error when the partner lookup fails during wipe", async () => {
@@ -127,6 +144,17 @@ describe("user routes", () => {
     expect(response.body.error.code).toBe("DB-READ-001");
     // The partner prefix is unknown, so the wipe stops instead of silently
     // deleting only the caller's objects and reporting success.
+    expect(deleteObjectsByPrefix).not.toHaveBeenCalled();
+  });
+
+  test("returns a retryable read error when the partnership lookup fails during wipe", async () => {
+    adminSupabase.rpc.mockResolvedValue({ error: null });
+    getPartnershipId.mockRejectedValue(new AppError({ errorKey: "DB_READ_001" }));
+
+    const response = await request(createApp()).post("/api/v1/users/wipe").send({});
+
+    expect(response.status).toBe(500);
+    expect(response.body.error.code).toBe("DB-READ-001");
     expect(deleteObjectsByPrefix).not.toHaveBeenCalled();
   });
 

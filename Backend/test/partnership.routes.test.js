@@ -101,11 +101,23 @@ describe("POST /api/v1/partnership/cancel/accept", () => {
       p_partnership_id: 5,
       p_actor_id: 42,
     });
-    expect(deleteObjectsByPrefix).toHaveBeenCalledWith("uploads/42/");
-    expect(deleteObjectsByPrefix).toHaveBeenCalledWith("uploads/77/");
+    expect(deleteObjectsByPrefix).toHaveBeenCalledTimes(1);
+    expect(deleteObjectsByPrefix).toHaveBeenCalledWith("uploads/5/");
     expect(sendNotificationToUser).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 77, title: "cancellationAccepted" })
     );
+  });
+
+  test("still succeeds best-effort when R2 partnership prefix cleanup fails", async () => {
+    mockPartnershipRow(cancelledRow());
+    deleteObjectsByPrefix.mockRejectedValueOnce(new Error("R2 down"));
+
+    const response = await postAccept();
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ success: true });
+    expect(deleteObjectsByPrefix).toHaveBeenCalledWith("uploads/5/");
+    expect(sendNotificationToUser).toHaveBeenCalled();
   });
 
   test("rejects the requester with API-VALIDATION-012 and calls no RPC", async () => {
