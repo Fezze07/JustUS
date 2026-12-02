@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:justus/all_imports.dart';
+import 'package:logger/logger.dart';
 
 import 'test_helpers/mock_path_provider.dart';
 
@@ -72,6 +73,7 @@ class _FakeApi extends ApiService {
     return Success<Map<String, dynamic>>({
       'item': {'id': 1, 'name': body['filename']},
       'filename': body['filename'],
+      'notification_enqueued': true,
     });
   }
 }
@@ -243,6 +245,109 @@ void main() {
         (api.lastPresignBody!['uploads'] as List).cast<Map<String, dynamic>>();
     expect(uploads, hasLength(1));
     expect(uploads.single['id'], 'original');
+  });
+
+  test('uploadMedia logs every stage under one uploadId', () async {
+    FlutterImageCompressPlatform.instance = _FakeImageCompress();
+    final api = _FakeApi('https://r2.test/upload');
+    final output = MemoryOutput(bufferSize: 100);
+    final logger = Logger(
+      printer: SimplePrinter(colors: false),
+      output: output,
+    );
+
+    final tempDir = Directory.systemTemp.createTempSync('justus_upload_logs');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final original = File('${tempDir.path}/original.jpg');
+    await original.writeAsBytes(List<int>.filled(2048, 7));
+
+    final result = await MediaService(
+      api: api,
+      httpClient: MockClient((_) async => http.Response('', 200)),
+      logger: logger,
+    ).uploadMedia(file: original, type: MediaType.image, userId: 1);
+
+    expect(result, isNotNull);
+    final lines = output.buffer
+        .map((event) => event.lines.join('\n'))
+        .where((line) => line.contains('[MediaService]'))
+        .toList();
+    final ids = lines
+        .map((line) => RegExp(r'uploadId=(\S+)').firstMatch(line)?.group(1))
+        .whereType<String>()
+        .toSet();
+    expect(ids, hasLength(1));
+
+    for (final stage in [
+      'compression',
+      'thumbnail_generation',
+      'presign',
+      'original_upload',
+      'thumbnail_upload',
+      'metadata',
+      'notification',
+    ]) {
+      expect(lines.any((line) => line.contains('stage=$stage')), isTrue,
+          reason: 'missing $stage in $lines');
+    }
+
+    final compression =
+        lines.firstWhere((line) => line.contains('stage=compression'));
+    expect(compression, contains('result=success'));
+    expect(compression, contains('originalBytes=2048'));
+    expect(compression, contains('compressedBytes='));
+    expect(lines.firstWhere((line) => line.contains('stage=original_upload')),
+        contains('sizeBytes='));
+    expect(lines.firstWhere((line) => line.contains('stage=thumbnail_upload')),
+        contains('sizeBytes='));
+    expect(lines.firstWhere((line) => line.contains('stage=notification')),
+        contains('enqueued=true'));
+  });
+
+  test('uploadMedia logs the failing stage with the same uploadId', () async {
+    FlutterImageCompressPlatform.instance = _FakeImageCompress();
+    final api = _FakeApi(
+      'https://r2.test/upload',
+      resultBuilder: (upload, call) => {
+        'id': upload['id'],
+        'success': upload['id'] != 'original',
+        if (upload['id'] == 'original')
+          'error': {'code': 'API-FAIL-001', 'message': 'nope'},
+        if (upload['id'] != 'original') 'uploadUrl': 'https://r2.test/upload',
+        if (upload['id'] != 'original')
+          'filename': 'uploads/1/image/${upload['id']}-$call.jpg',
+      },
+    );
+    final output = MemoryOutput(bufferSize: 100);
+    final logger = Logger(
+      printer: SimplePrinter(colors: false),
+      output: output,
+    );
+
+    final tempDir =
+        Directory.systemTemp.createTempSync('justus_upload_log_fail');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final original = File('${tempDir.path}/original.jpg');
+    await original.writeAsBytes(List<int>.filled(2048, 7));
+
+    await expectLater(
+      MediaService(
+        api: api,
+        httpClient: MockClient((_) async => http.Response('', 200)),
+        logger: logger,
+      ).uploadMedia(file: original, type: MediaType.image, userId: 1),
+      throwsA(isA<AppError>()),
+    );
+
+    final lines = output.buffer
+        .map((event) => event.lines.join('\n'))
+        .where((line) => line.contains('[MediaService]'))
+        .toList();
+    final failure = lines.firstWhere((line) => line.contains('result=failure'));
+    expect(failure, contains('stage=presign'));
+    expect(failure, contains('uploadId='));
+    expect(failure, contains('totalDurationMs='));
+    expect(failure, contains('API-FAIL-001'));
   });
 
   test('createVideoThumbnail deletes the extracted video frame', () async {

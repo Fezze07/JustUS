@@ -2,23 +2,27 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:logger/logger.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:justus/all_imports.dart';
 
 class MediaService {
   final ApiService _api;
   final http.Client _http;
-  final _logger = Logger(
-    printer: PrettyPrinter(
-        methodCount: 0,
-        errorMethodCount: 5,
-        lineLength: 50,
-        dateTimeFormat: DateTimeFormat.onlyTimeAndSinceStart),
-  );
+  final Logger _logger;
 
-  MediaService({ApiService? api, http.Client? httpClient})
+  MediaService({ApiService? api, http.Client? httpClient, Logger? logger})
       : _api = api ?? ApiService(),
-        _http = httpClient ?? http.Client();
+        _http = httpClient ?? http.Client(),
+        _logger = logger ?? _buildLogger();
+
+  static Logger _buildLogger() => Logger(
+        printer: PrettyPrinter(
+            methodCount: 0,
+            errorMethodCount: 5,
+            lineLength: 50,
+            dateTimeFormat: DateTimeFormat.onlyTimeAndSinceStart),
+      );
 
   // ---------------------------------------------------------------------------
   // GET: Request a temporary signed URL for viewing a file
@@ -39,11 +43,22 @@ class MediaService {
     String? customFolder,
     bool skipRegistration = false,
   }) async {
+    final uploadId = const Uuid().v4();
+    final total = Stopwatch()..start();
+    var stage = 'validation';
+    var stageWatch = Stopwatch()..start();
+    void begin(String name) {
+      stage = name;
+      stageWatch = Stopwatch()..start();
+    }
+
     File? compressed;
     File? thumbnail;
+    int? originalSize;
     try {
       // 1. MIME validation of the source format (fast-fail before compression)
       final sourceMime = mimeType ?? _inferMime(file.path, type);
+      originalSize = await file.length();
       final allowed = _allowedMimes[type] ?? [];
       if (allowed.isNotEmpty && !allowed.contains(sourceMime)) {
         throw AppError(
@@ -61,7 +76,7 @@ class MediaService {
       }
 
       // 3. Compression
-      _logger.i('[MediaService] Starting compression for ${type.name}...');
+      begin('compression');
       if (type == MediaType.image) {
         compressed = await CompressionService.compressImage(file);
       } else if (type == MediaType.video) {
@@ -72,6 +87,17 @@ class MediaService {
 
       final finalSize = await compressed.length();
       final originalName = file.path.split(RegExp(r'[/\\]')).last;
+      _logStage(
+        uploadId: uploadId,
+        stage: 'compression',
+        result: 'success',
+        durationMs: stageWatch.elapsedMilliseconds,
+        fields: {
+          'type': type.name,
+          'originalBytes': originalSize,
+          'compressedBytes': finalSize,
+        },
+      );
 
       // 4. Describe the bytes actually uploaded: compression can change the
       // container (e.g. .mov -> .mp4), so the R2 key extension and the
@@ -84,16 +110,27 @@ class MediaService {
       );
 
       // 5. Thumbnail generation (best-effort) for Drive image/video uploads
+      begin('thumbnail_generation');
       if (!skipRegistration &&
           (type == MediaType.image || type == MediaType.video)) {
         thumbnail = await _createThumbnail(
+          uploadId: uploadId,
           source: type == MediaType.video ? compressed : file,
           type: type,
+        );
+      } else {
+        _logStage(
+          uploadId: uploadId,
+          stage: 'thumbnail_generation',
+          result: 'skipped',
+          durationMs: 0,
+          fields: {'reason': skipRegistration ? 'profile' : 'type'},
         );
       }
       final thumbnailSize = thumbnail == null ? null : await thumbnail.length();
 
       // 6. One batch presign request for the original and its thumbnail
+      begin('presign');
       final presignResult = await _api.createMediaUploadUrls({
         if (customFolder != null) 'folder': customFolder,
         'uploads': [
@@ -119,6 +156,18 @@ class MediaService {
         throw ErrorHandler.toAppError(presignResult);
       }
 
+      _logStage(
+        uploadId: uploadId,
+        stage: 'presign',
+        result: 'success',
+        durationMs: stageWatch.elapsedMilliseconds,
+        fields: {
+          'descriptors': thumbnail == null ? 1 : 2,
+          'originalBytes': finalSize,
+          if (thumbnailSize != null) 'thumbnailBytes': thumbnailSize,
+        },
+      );
+
       final presigned = _resultsById(presignResult.value);
       final original = presigned[_originalUploadId];
       if (original == null || original['success'] != true) {
@@ -132,7 +181,7 @@ class MediaService {
       final r2Filename = original['filename'] as String;
 
       // 7. Upload directly to Cloudflare R2
-      _logger.i('[MediaService] Uploading to R2: $r2Filename');
+      begin('original_upload');
       final uploadResult = await _http.put(
         Uri.parse(uploadUrl),
         body: await compressed.readAsBytes(),
@@ -147,20 +196,42 @@ class MediaService {
         );
       }
 
+      _logStage(
+        uploadId: uploadId,
+        stage: 'original_upload',
+        result: 'success',
+        durationMs: stageWatch.elapsedMilliseconds,
+        fields: {
+          'sizeBytes': finalSize,
+          'statusCode': uploadResult.statusCode,
+        },
+      );
+
       // 8. Thumbnail upload is best-effort: a failed presign or PUT must not
       // fail the original upload or its registration.
+      begin('thumbnail_upload');
       String? thumbnailKey;
       final thumbnailPresign = presigned[_thumbnailUploadId];
       if (thumbnail != null && thumbnailPresign?['success'] == true) {
         thumbnailKey = await _putThumbnail(
+          uploadId: uploadId,
           thumbnail: thumbnail,
+          sizeBytes: thumbnailSize!,
           uploadUrl: thumbnailPresign!['uploadUrl'] as String,
           storageKey: thumbnailPresign['filename'] as String,
+        );
+      } else if (thumbnail != null) {
+        _logStage(
+          uploadId: uploadId,
+          stage: 'thumbnail_upload',
+          result: 'skipped',
+          durationMs: 0,
+          fields: {'reason': 'presign_failed'},
         );
       }
 
       // 9. Register metadata via backend
-      _logger.i('[MediaService] Registering metadata in backend...');
+      begin('metadata');
       final completeResult = await _api.completeMediaUpload({
         'kind': skipRegistration ? 'profile' : 'drive',
         'type': type.name,
@@ -179,6 +250,38 @@ class MediaService {
         throw ErrorHandler.toAppError(completeResult);
       }
 
+      final item = completeResult.value['item'];
+      final itemId = item is Map ? item['id'] : null;
+      _logStage(
+        uploadId: uploadId,
+        stage: 'metadata',
+        result: 'success',
+        durationMs: stageWatch.elapsedMilliseconds,
+        fields: {
+          'kind': skipRegistration ? 'profile' : 'drive',
+          'sizeBytes': finalSize,
+          if (itemId != null) 'itemId': itemId,
+        },
+      );
+
+      // 10. Drive notifications are enqueued by the backend inside the
+      // completion RPC; the client only reports the returned flag.
+      final notificationEnqueued =
+          completeResult.value['notification_enqueued'] == true;
+      _logStage(
+        uploadId: uploadId,
+        stage: 'notification',
+        result: skipRegistration
+            ? 'skipped'
+            : (notificationEnqueued ? 'success' : 'skipped'),
+        durationMs: 0,
+        fields: {
+          'mode': 'backend_outbox',
+          if (skipRegistration) 'reason': 'profile',
+          if (!skipRegistration) 'enqueued': notificationEnqueued,
+        },
+      );
+
       if (skipRegistration) {
         return {
           'filename': completeResult.value['filename'],
@@ -188,8 +291,19 @@ class MediaService {
 
       return completeResult.value['item'] as Map<String, dynamic>?;
     } catch (e, stack) {
-      _logger.e('[MediaService] Exception in uploadMedia',
-          error: e, stackTrace: stack);
+      _logStage(
+        uploadId: uploadId,
+        stage: stage,
+        result: 'failure',
+        durationMs: stageWatch.elapsedMilliseconds,
+        fields: {
+          'totalDurationMs': total.elapsedMilliseconds,
+          'type': type.name,
+          if (originalSize != null) 'originalBytes': originalSize,
+        },
+        error: e,
+        stackTrace: stack,
+      );
       rethrow;
     } finally {
       if (compressed != null) {
@@ -240,26 +354,76 @@ class MediaService {
     return 'Upload URL generation failed';
   }
 
+  void _logStage({
+    required String uploadId,
+    required String stage,
+    required String result,
+    required int durationMs,
+    Map<String, Object?> fields = const {},
+    Object? error,
+    StackTrace? stackTrace,
+  }) {
+    final parts = <String>[
+      'uploadId=$uploadId',
+      'stage=$stage',
+      'result=$result',
+      'durationMs=$durationMs',
+      for (final entry in fields.entries) '${entry.key}=${entry.value}',
+    ];
+    final message = '[MediaService] ${parts.join(' ')}';
+
+    if (error != null) {
+      _logger.e(message, error: error, stackTrace: stackTrace);
+    } else if (result == 'failure') {
+      _logger.w(message);
+    } else {
+      _logger.i(message);
+    }
+  }
+
   Future<File?> _createThumbnail({
+    required String uploadId,
     required File source,
     required MediaType type,
   }) async {
+    final watch = Stopwatch()..start();
     try {
-      return type == MediaType.video
+      final thumbnail = type == MediaType.video
           ? await CompressionService.createVideoThumbnail(source)
           : await CompressionService.createThumbnail(source);
+      _logStage(
+        uploadId: uploadId,
+        stage: 'thumbnail_generation',
+        result: 'success',
+        durationMs: watch.elapsedMilliseconds,
+        fields: {
+          'type': type.name,
+          'sizeBytes': await thumbnail.length(),
+        },
+      );
+      return thumbnail;
     } catch (e, st) {
-      _logger.e('[MediaService] Thumbnail generation failed',
-          error: e, stackTrace: st);
+      _logStage(
+        uploadId: uploadId,
+        stage: 'thumbnail_generation',
+        result: 'failure',
+        durationMs: watch.elapsedMilliseconds,
+        fields: {'type': type.name},
+        error: e,
+        stackTrace: st,
+      );
       return null;
     }
   }
 
   Future<String?> _putThumbnail({
+    required String uploadId,
     required File thumbnail,
+    required int sizeBytes,
     required String uploadUrl,
     required String storageKey,
   }) async {
+    final watch = Stopwatch()..start();
     try {
       final result = await _http.put(
         Uri.parse(uploadUrl),
@@ -268,15 +432,40 @@ class MediaService {
       );
 
       if (result.statusCode != 200) {
-        _logger
-            .e('[MediaService] Thumbnail upload failed [${result.statusCode}]');
+        _logStage(
+          uploadId: uploadId,
+          stage: 'thumbnail_upload',
+          result: 'failure',
+          durationMs: watch.elapsedMilliseconds,
+          fields: {
+            'sizeBytes': sizeBytes,
+            'statusCode': result.statusCode,
+          },
+        );
         return null;
       }
 
+      _logStage(
+        uploadId: uploadId,
+        stage: 'thumbnail_upload',
+        result: 'success',
+        durationMs: watch.elapsedMilliseconds,
+        fields: {
+          'sizeBytes': sizeBytes,
+          'statusCode': result.statusCode,
+        },
+      );
       return storageKey;
     } catch (e, st) {
-      _logger.e('[MediaService] Thumbnail upload failed',
-          error: e, stackTrace: st);
+      _logStage(
+        uploadId: uploadId,
+        stage: 'thumbnail_upload',
+        result: 'failure',
+        durationMs: watch.elapsedMilliseconds,
+        fields: {'sizeBytes': sizeBytes},
+        error: e,
+        stackTrace: st,
+      );
       return null;
     }
   }

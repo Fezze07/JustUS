@@ -139,7 +139,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 ### Controllers & Routes
 - [`user.routes.js`](file:///f:/JustUS/Backend/features/user/user.routes.js): Defines `POST /api/v1/users/wipe`, guarded by authentication (`authenticated()`), rate limiting (`userRateLimit`: max 5 requests per window) and HMAC signing (`signed("user-wipe")`).
 - [`user.controller.js`](file:///f:/JustUS/Backend/features/user/user.controller.js): Implements `wipeUserDataController`, extracting `userId = req.user.profileId`, executing RPC `debug_wipe_couple_data`, then deleting R2 objects via `deleteUserR2Objects` (`profile/{userId}/`, plus `uploads/{partnershipId}/` and `profile/{partnerId}/` when paired with an accepted partnership; never `uploads/{userId}/`). A partnership- or partner-lookup read error stops the wipe with `DB-READ-001` (500) before deleting any R2 prefix.
-- [`mediaWorkflow.service.js`](file:///f:/JustUS/Backend/features/media/mediaWorkflow.service.js): Implements signed upload creation (`createPresignedUpload`) and registration (`registerCompletedUpload`). When `kind === 'profile'`, updates `user_profiles.profile_pic_url` directly.
+- [`mediaWorkflow.service.js`](file:///f:/JustUS/Backend/features/media/mediaWorkflow.service.js): Implements batch signed upload creation (`createPresignedUploads`) and registration (`registerCompletedUpload`). When `kind === 'profile'`, updates `user_profiles.profile_pic_url` directly.
 
 ---
 

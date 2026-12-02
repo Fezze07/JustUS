@@ -621,6 +621,7 @@ describe("media routes", () => {
     expect(response.status).toBe(200);
     expect(response.body.success).toBe(true);
     expect(response.body.item.id).toBe(10);
+    expect(response.body.notification_enqueued).toBe(true);
     expect(getPartnershipId).toHaveBeenCalledWith(42);
     expect(adminSupabase.rpc).toHaveBeenCalledWith("media_complete_drive_upload", {
       p_actor_id: 42,

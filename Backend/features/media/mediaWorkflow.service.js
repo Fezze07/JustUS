@@ -213,6 +213,7 @@ async function completeDriveUpload(userId, payload) {
   return {
     success: true,
     item: completion?.item ?? null,
+    notification_enqueued: Boolean(completion?.notification_enqueued),
   };
 }
 

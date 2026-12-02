@@ -68,10 +68,8 @@ abstract class BaseRepository {
       query = query.inFilter(filterColumn, filterValues);
     }
 
-    final data = await query
-        .order(field, ascending: false)
-        .limit(1)
-        .maybeSingle();
+    final data =
+        await query.order(field, ascending: false).limit(1).maybeSingle();
 
     return data?[field]?.toString();
   }
@@ -188,6 +186,8 @@ abstract class BaseRepository {
     final api = ApiService();
     try {
       await api.notifyPartner(notificationKey: notificationKey, params: params);
+      AnsiLogger.notification('notifyPartnerOnce sent ($notificationKey)',
+          tag: 'Notification');
     } catch (e) {
       AnsiLogger.error('notifyPartnerOnce failed ($notificationKey): $e',
           tag: 'Notification');
