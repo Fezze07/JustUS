@@ -18,6 +18,16 @@ class _PagedDriveRepository extends DriveRepository {
   final List<(int, int)> ranges = [];
   int fullFetchCalls = 0;
   int favoriteFetchCalls = 0;
+  int favoriteProbeCalls = 0;
+
+  @override
+  Future<ResultWrapper<DriveChangeProbe>> fetchFavoriteChangeProbe() async {
+    favoriteProbeCalls += 1;
+    return const Success(DriveChangeProbe(
+      maxUpdatedAt: '2026-01-31T00:00:00.000Z',
+      itemCount: 35,
+    ));
+  }
 
   @override
   Future<ResultWrapper<DriveChangeProbe>> fetchChangeProbe() async =>
@@ -137,5 +147,35 @@ void main() {
     expect(state.singleItem?.id, favorites.last.id);
 
     state.clear();
+  });
+
+  test('favorites restore from cache and force refresh bypasses revalidation',
+      () async {
+    final favorites = [
+      for (var id = 35; id >= 1; id--) _item(id, isFavorite: 1),
+    ];
+    final repo = _PagedDriveRepository(
+      items: const [],
+      favoriteItems: favorites,
+    );
+
+    final state = DriveState(repository: repo);
+    await state.loadFavorites();
+    expect(repo.favoriteFetchCalls, 1);
+
+    await state.loadFavorites();
+    expect(repo.favoriteFetchCalls, 1);
+
+    await state.loadFavorites(force: true);
+    expect(repo.favoriteFetchCalls, 2);
+
+    state.clear();
+
+    final restored = DriveState(repository: repo);
+    await restored.loadFavorites();
+    expect(restored.favoriteItems, hasLength(30));
+    expect(repo.favoriteFetchCalls, 2);
+
+    restored.clear();
   });
 }

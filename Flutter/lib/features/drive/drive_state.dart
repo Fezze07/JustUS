@@ -128,6 +128,25 @@ class DriveState extends BaseState with CheckpointMixin {
     );
   }
 
+  Future<void> _persistFavoritesCache() {
+    final snapshot = List<DriveItem>.from(_favoriteItems);
+    final hasMore = _hasMoreFavorites;
+
+    return _cacheWriteQueue.enqueue(
+      () => StorageService.saveFavoriteItems(snapshot, hasMore),
+    );
+  }
+
+  Future<void> _loadFavoritesFromCache() async {
+    if (_favoritesLoaded) return;
+    final (items, hasMore, cached) = await StorageService.getFavoriteItems();
+    if (!cached) return;
+    _favoriteItems = List<DriveItem>.from(items)..sort(_compareDriveItems);
+    _favoriteOffset = items.length;
+    _hasMoreFavorites = hasMore;
+    _favoritesLoaded = true;
+  }
+
   // ---------------------------------------------------------------------------
   // Initial load: show cache instantly, then run incremental sync
   // ---------------------------------------------------------------------------
@@ -288,6 +307,8 @@ class DriveState extends BaseState with CheckpointMixin {
               _mergeDriveItems(changes);
               _applyToFavorites(changes);
               await _persistDriveCache();
+              await _persistFavoritesCache();
+              _invalidateFavoriteProbe();
               _invalidateProbe();
 
               await saveMaxTimestampCheckpointFromItems(
@@ -329,6 +350,8 @@ class DriveState extends BaseState with CheckpointMixin {
         _updateHasMore(pageLength: value.length, serverCount: serverCount);
         _applyToFavorites(value);
         await _persistDriveCache();
+        await _persistFavoritesCache();
+        _invalidateFavoriteProbe();
         _invalidateProbe();
         if (!incrementalCapReached) {
           await _saveDriveCheckpointFromProbe(probe, value, effectiveEpoch);
@@ -355,6 +378,8 @@ class DriveState extends BaseState with CheckpointMixin {
         _updateHasMore(pageLength: value.length, serverCount: serverCount);
         _applyToFavorites(value);
         await _persistDriveCache();
+        await _persistFavoritesCache();
+        _invalidateFavoriteProbe();
         _invalidateProbe();
         notifyListeners();
       });
@@ -364,8 +389,58 @@ class DriveState extends BaseState with CheckpointMixin {
     notifyListeners();
   }
 
-  Future<void> loadFavorites() async {
+  DriveChangeProbe? _favoriteProbe;
+  DateTime? _favoriteProbeAt;
+
+  void _invalidateFavoriteProbe() {
+    _favoriteProbe = null;
+    _favoriteProbeAt = null;
+  }
+
+  Future<DriveChangeProbe?> _fetchFavoriteProbe() async {
+    final probe = _favoriteProbe;
+    final at = _favoriteProbeAt;
+    if (probe != null &&
+        at != null &&
+        DateTime.now().difference(at) < _probeTtl) {
+      return probe;
+    }
+
+    final result = await _repo.fetchFavoriteChangeProbe();
+    final fresh = result.valueOrNull;
+    if (fresh == null) return null;
+    _favoriteProbe = fresh;
+    _favoriteProbeAt = DateTime.now();
+    return fresh;
+  }
+
+  Future<bool> _hasFavoriteChanges() async {
+    final probe = await _fetchFavoriteProbe();
+    if (probe == null) return false;
+
+    final checkpoint =
+        await CacheService.getCheckpoint(CacheService.kFavoritesItems);
+    final serverMax = probe.maxUpdatedAt;
+    final serverCount = probe.itemCount;
+
+    if (checkpoint == null || checkpoint == CacheService.kCheckpointEmpty) {
+      return true;
+    }
+    if (serverMax == null) return false;
+    return checkpoint != '$serverMax|${serverCount ?? ''}';
+  }
+
+  Future<void> loadFavorites({bool force = false}) async {
     if (_isLoadingMoreFavorites) return;
+    await _loadFavoritesFromCache();
+    if (force) _invalidateFavoriteProbe();
+    if (!force) {
+      final hasChanges = await _hasFavoriteChanges();
+      if (_favoritesLoaded && !hasChanges) {
+        notifyListeners();
+        return;
+      }
+    }
     _isLoadingMoreFavorites = true;
     notifyListeners();
 
@@ -380,6 +455,14 @@ class DriveState extends BaseState with CheckpointMixin {
         _favoriteOffset = value.length;
         _hasMoreFavorites = value.length >= DriveRepository.drivePageSize;
         _favoritesLoaded = true;
+        await _persistFavoritesCache();
+        final probe = await _fetchFavoriteProbe();
+        final epoch = CacheService.checkpointEpoch;
+        await CacheService.saveCheckpoint(
+          CacheService.kFavoritesItems,
+          '${probe?.maxUpdatedAt ?? ''}|${probe?.itemCount ?? ''}',
+          epoch: epoch,
+        );
         notifyListeners();
       });
     }, showLoading: false);
@@ -407,6 +490,7 @@ class DriveState extends BaseState with CheckpointMixin {
         ]..sort(_compareDriveItems);
         _favoriteOffset += value.length;
         _hasMoreFavorites = value.length >= DriveRepository.drivePageSize;
+        await _persistFavoritesCache();
         notifyListeners();
       });
     }, showLoading: false);
@@ -433,6 +517,8 @@ class DriveState extends BaseState with CheckpointMixin {
         _updateHasMore(pageLength: value.length, serverCount: serverCount);
         _applyToFavorites(value);
         await _persistDriveCache();
+        await _persistFavoritesCache();
+        _invalidateFavoriteProbe();
         _invalidateProbe();
         await _saveDriveCheckpointFromProbe(probe, value, epoch);
       });
@@ -532,6 +618,8 @@ class DriveState extends BaseState with CheckpointMixin {
     if (wasInLoadedWindow && _driveOffset > 0) _driveOffset--;
     _removeFavorite(id);
     await _persistDriveCache();
+    await _persistFavoritesCache();
+    _invalidateFavoriteProbe();
     _invalidateProbe();
     notifyListeners();
 
@@ -544,6 +632,8 @@ class DriveState extends BaseState with CheckpointMixin {
         _favoriteItems = currentFavorites;
         _favoriteOffset = currentFavoriteOffset;
         await _persistDriveCache();
+        await _persistFavoritesCache();
+        _invalidateFavoriteProbe();
         _invalidateProbe();
         throw result;
       }
@@ -575,6 +665,7 @@ class DriveState extends BaseState with CheckpointMixin {
           _driveItems = _driveItems.map(withReaction).toList();
           _favoriteItems = _favoriteItems.map(withReaction).toList();
           await _persistDriveCache();
+          await _persistFavoritesCache();
           _invalidateProbe();
           setMessage(LanguageHelper.appLoc.drive_reactionAdded);
         },
@@ -607,6 +698,8 @@ class DriveState extends BaseState with CheckpointMixin {
       _removeFavorite(itemId);
     }
     await _persistDriveCache();
+    await _persistFavoritesCache();
+    _invalidateFavoriteProbe();
     _invalidateProbe();
     notifyListeners();
 
@@ -618,6 +711,8 @@ class DriveState extends BaseState with CheckpointMixin {
         _favoriteItems = previousFavorites;
         _favoriteOffset = previousFavoriteOffset;
         await _persistDriveCache();
+        await _persistFavoritesCache();
+        _invalidateFavoriteProbe();
         _invalidateProbe();
         throw result;
       }
@@ -644,6 +739,7 @@ class DriveState extends BaseState with CheckpointMixin {
     _serverItemCount = null;
     _selectedItemId = null;
     _myReactionEmoji.clear();
+    _invalidateFavoriteProbe();
     // The memoized probe is user-scoped: never let it survive a logout or a
     // partnership switch.
     _invalidateProbe();

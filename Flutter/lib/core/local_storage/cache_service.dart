@@ -6,6 +6,7 @@ class CacheService {
   static const kMoods = 'chk_moods';
   static const kBucketItems = 'chk_bucket_items';
   static const kDriveItems = 'chk_drive_items';
+  static const kFavoritesItems = 'chk_favorite_items';
   static const kMissYou = 'chk_miss_you';
   static const kCheckpointEmpty = 'EMPTY';
 
@@ -15,6 +16,7 @@ class CacheService {
     kMoods,
     kBucketItems,
     kDriveItems,
+    kFavoritesItems,
     kMissYou,
   ];
 

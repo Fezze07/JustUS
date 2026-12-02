@@ -22,7 +22,7 @@ State definition sites:
 | MoodState | `features/mood/mood_state.dart` | BaseState + CheckpointMixin | StorageService (moods, emojis, timeline) |
 | BucketState | `features/bucket_list/bucket_state.dart` | BaseState + CheckpointMixin | StorageService.get/saveBucketList |
 | GameState | `features/games/game_state.dart` | BaseState + CheckpointMixin | StorageService (question, history) |
-| DriveState | `features/drive/drive_state.dart` | BaseState + CheckpointMixin | StorageService.get/saveDriveItems |
+| DriveState | `features/drive/drive_state.dart` | BaseState + CheckpointMixin | StorageService.get/saveDriveItems and get/saveFavoriteItems |
 | ProfileState | `features/settings/profile_state.dart` | BaseState | StorageService (profiles, couple emoji) |
 | LanguageProvider | `core/localization/language_provider.dart` | ChangeNotifier (not BaseState) | SharedPreferences (direct) |
 | ThemeProvider | `core/theme/theme_provider.dart` | ChangeNotifier (not BaseState) | SharedPreferences (direct) |

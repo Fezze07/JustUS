@@ -37,6 +37,9 @@ class StorageService {
   static const String _keyGameQuestion = 'game_question';
   static const String _keyGameHistory = 'game_history';
   static const String _keyDriveCache = 'drive_cache';
+  static const String _keyFavoritesCache = 'favorites_cache';
+  static const String _keyFavoritesHasMore = 'favorites_has_more';
+  static const String _keyFavoritesCached = 'favorites_cached';
   static const String _keyUserProfile = 'user_profile';
   static const String _keyPartnerProfile = 'partner_profile';
   static const String _keyProfilePicVersion = 'profile_pic_version';
@@ -66,6 +69,9 @@ class StorageService {
     _keyGameQuestion,
     _keyGameHistory,
     _keyDriveCache,
+    _keyFavoritesCache,
+    _keyFavoritesHasMore,
+    _keyFavoritesCached,
     _keyPartnerProfile,
   ];
 
@@ -248,8 +254,7 @@ class StorageService {
 
   // -------------------- Couple Emoji --------------------
 
-  static Future<void> saveCoupleEmojis(
-      int partnershipId, String emojis) async {
+  static Future<void> saveCoupleEmojis(int partnershipId, String emojis) async {
     final p = await prefs;
     await p.setString(
       _keyCoupleEmojis,
@@ -340,6 +345,23 @@ class StorageService {
 
   static Future<List<DriveItem>> getDriveItems() async {
     return _getJsonList(_feat(_keyDriveCache), DriveItem.fromJson);
+  }
+
+  static Future<void> saveFavoriteItems(
+      List<DriveItem> items, bool hasMore) async {
+    await _saveJsonList(_feat(_keyFavoritesCache), items, (e) => e.toJson());
+    final p = await prefs;
+    await p.setBool(_feat(_keyFavoritesHasMore), hasMore);
+    await p.setBool(_feat(_keyFavoritesCached), true);
+  }
+
+  static Future<(List<DriveItem>, bool, bool)> getFavoriteItems() async {
+    final items =
+        await _getJsonList(_feat(_keyFavoritesCache), DriveItem.fromJson);
+    final p = await prefs;
+    final hasMore = p.getBool(_feat(_keyFavoritesHasMore)) ?? false;
+    final cached = p.getBool(_feat(_keyFavoritesCached)) ?? false;
+    return (items, hasMore, cached);
   }
 
   // -------------------- Profile --------------------

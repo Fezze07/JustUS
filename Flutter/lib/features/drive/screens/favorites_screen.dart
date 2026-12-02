@@ -22,7 +22,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> with TabScreenMixin {
   Future<void> loadData({bool force = false}) async {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(context.read<DriveState>().loadFavorites());
+      unawaited(context.read<DriveState>().loadFavorites(force: force));
     });
   }
 
@@ -38,110 +38,131 @@ class _FavoritesScreenState extends State<FavoritesScreen> with TabScreenMixin {
               onBack: () => MainShell.of(context)?.switchToTab(0),
             ),
             Expanded(
-              child: Selector<DriveState, (List<DriveItem>, bool, bool)>(
-                selector: (_, s) => (
-                  s.favoriteItems,
-                  s.hasMoreFavorites,
-                  s.isLoadingMoreFavorites,
-                ),
-                builder: (context, favData, _) {
-                  final favorites = favData.$1;
-                  final hasMore = favData.$2;
-                  final isLoading = favData.$3;
-                  final driveState = context.read<DriveState>();
+              child: RefreshIndicator(
+                onRefresh: () =>
+                    context.read<DriveState>().loadFavorites(force: true),
+                color: context.palette.primary,
+                backgroundColor: context.palette.canvas,
+                child: Selector<DriveState, (List<DriveItem>, bool, bool)>(
+                  selector: (_, s) => (
+                    s.favoriteItems,
+                    s.hasMoreFavorites,
+                    s.isLoadingMoreFavorites,
+                  ),
+                  builder: (context, favData, _) {
+                    final favorites = favData.$1;
+                    final hasMore = favData.$2;
+                    final isLoading = favData.$3;
+                    final driveState = context.read<DriveState>();
 
-                  if (isLoading && favorites.isEmpty) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-
-                  if (favorites.isEmpty) {
-                    return Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Text(
-                            '❤️',
-                            style: TextStyle(fontSize: 64),
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            context.loc.drive_noFavorites,
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            context.loc.drive_noFavoritesSubtitle,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
-                                ?.copyWith(
-                                  color: context.palette.neutralText,
-                                ),
-                            textAlign: TextAlign.center,
+                    if (isLoading && favorites.isEmpty) {
+                      return ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: const [
+                          SizedBox(
+                            height: 300,
+                            child: Center(child: CircularProgressIndicator()),
                           ),
                         ],
-                      ),
-                    );
-                  }
+                      );
+                    }
 
-                  return Column(
-                    children: [
-                      Expanded(
-                        child: GridView.builder(
-                          padding: const EdgeInsets.all(8),
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 3,
-                            mainAxisSpacing: 4,
-                            crossAxisSpacing: 4,
+                    if (favorites.isEmpty) {
+                      return ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          SizedBox(
+                            height: 400,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Text(
+                                  '❤️',
+                                  style: TextStyle(fontSize: 64),
+                                ),
+                                const SizedBox(height: 16),
+                                Text(
+                                  context.loc.drive_noFavorites,
+                                  style: Theme.of(context).textTheme.titleLarge,
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  context.loc.drive_noFavoritesSubtitle,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodyMedium
+                                      ?.copyWith(
+                                        color: context.palette.neutralText,
+                                      ),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ],
+                            ),
                           ),
-                          itemCount: favorites.length,
-                          itemBuilder: (context, index) {
-                            final item = favorites[index];
+                        ],
+                      );
+                    }
 
-                            return DriveGridItem(
-                              item: item,
-                              onTap: () {
-                                driveState.loadSingleItem(item.id);
-                                unawaited(Navigator.pushNamed(
-                                  context,
-                                  AppRoutes.driveItem,
-                                  arguments: item.id,
-                                ));
-                              },
-                            );
-                          },
+                    return Column(
+                      children: [
+                        Expanded(
+                          child: GridView.builder(
+                            padding: const EdgeInsets.all(8),
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 3,
+                              mainAxisSpacing: 4,
+                              crossAxisSpacing: 4,
+                            ),
+                            itemCount: favorites.length,
+                            itemBuilder: (context, index) {
+                              final item = favorites[index];
+
+                              return DriveGridItem(
+                                item: item,
+                                onTap: () {
+                                  driveState.loadSingleItem(item.id);
+                                  unawaited(Navigator.pushNamed(
+                                    context,
+                                    AppRoutes.driveItem,
+                                    arguments: item.id,
+                                  ));
+                                },
+                              );
+                            },
+                          ),
                         ),
-                      ),
-                      if (hasMore)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 16),
-                          child: TextButton.icon(
-                            onPressed: isLoading
-                                ? null
-                                : () =>
-                                    unawaited(driveState.loadMoreFavorites()),
-                            icon: isLoading
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
-                                  )
-                                : Icon(Icons.expand_more,
-                                    color: context.palette.primary),
-                            label: Text(
-                              context.loc.mood_showMore,
-                              style: VpWidgets.googleFont(
-                                color: context.palette.primary,
-                                fontWeight: FontWeight.bold,
+                        if (hasMore)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            child: TextButton.icon(
+                              onPressed: isLoading
+                                  ? null
+                                  : () =>
+                                      unawaited(driveState.loadMoreFavorites()),
+                              icon: isLoading
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    )
+                                  : Icon(Icons.expand_more,
+                                      color: context.palette.primary),
+                              label: Text(
+                                context.loc.mood_showMore,
+                                style: VpWidgets.googleFont(
+                                  color: context.palette.primary,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
-                  );
-                },
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ],

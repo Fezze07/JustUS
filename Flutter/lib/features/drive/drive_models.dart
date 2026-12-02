@@ -19,9 +19,11 @@ class DriveChangeProbe {
 class DriveItem {
   final int id;
   final String type;
+
   /// filename / storage key
   final String content;
   final Map<String, String>? metadata;
+
   /// Aggregated emoji reactions from v_drive_dashboard (list of emoji chars)
   final List<String> reactions;
   final String createdAt;
@@ -59,7 +61,9 @@ class DriveItem {
     return DriveItem(
       id: (json['id'] as num?)?.toInt() ?? 0,
       type: (json['type'] as String?) ?? '',
-      content: ((json['name'] ?? json['filename'] ?? json['content']) as String?) ?? '',
+      content:
+          ((json['name'] ?? json['filename'] ?? json['content']) as String?) ??
+              '',
       metadata: json['metadata'] != null
           ? Map<String, dynamic>.from(json['metadata'] as Map)
               .map((key, value) => MapEntry(key, value.toString()))

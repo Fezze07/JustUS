@@ -113,7 +113,10 @@ class DriveRepository extends BaseRepository {
 
   /// PostgREST answers a call to an unknown RPC with `PGRST202`
   /// ("Could not find the function …"); anything else is a real failure.
-  static bool _isMissingProbeFunction(PostgrestException e) {
+  static bool _isMissingProbeFunction(
+    PostgrestException e, [
+    String functionName = 'drive_change_probe',
+  ]) {
     final haystack = [e.code, e.message, e.details]
         .whereType<Object>()
         .map((part) => part.toString())
@@ -122,7 +125,39 @@ class DriveRepository extends BaseRepository {
 
     return haystack.contains('pgrst202') ||
         haystack.contains('could not find the function') ||
-        haystack.contains('drive_change_probe');
+        haystack.contains(functionName);
+  }
+
+  Future<ResultWrapper<DriveChangeProbe>> fetchFavoriteChangeProbe() {
+    return tryCall(() async {
+      try {
+        final data = await sbClient.rpc('favorites_change_probe');
+        final row = (data as List<dynamic>).first as Map<String, dynamic>;
+
+        return DriveChangeProbe(
+          maxUpdatedAt: row['max_updated_at']?.toString(),
+          itemCount: (row['item_count'] as num?)?.toInt(),
+        );
+      } on PostgrestException catch (e) {
+        if (!_isMissingProbeFunction(e, 'favorites_change_probe')) rethrow;
+
+        AnsiLogger.error(
+          'favorites_change_probe unavailable, falling back to direct probe',
+          tag: 'DriveRepository',
+        );
+
+        final maxCreatedAt = await fetchMaxTimestamp(
+          table: 'favorites',
+          field: 'created_at',
+        );
+        final favoriteCount = await sbClient.from('favorites').count();
+
+        return DriveChangeProbe(
+          maxUpdatedAt: maxCreatedAt,
+          itemCount: favoriteCount,
+        );
+      }
+    });
   }
 
   Future<ResultWrapper<DriveItem>> uploadDriveItemToR2({
