@@ -29,7 +29,9 @@
   - `supabase/schemas/**` is the source of truth; there are no tracked migrations. Applying a schema change means `npx supabase@3.4.0 db query --remote --yes --file <script>.sql` (fix-workflow §1.9).
   - Acceptance: the linked project is reachable, or every Phase 21 item is explicitly left `Unverified` with the query that still needs to run.
 
-## Phase 27 — Adjust drive bugs and non-correct behavior
+# Phase 27 — Drive, storage and backend reliability
+
+## Completed items retained for history
 
 ### 27.1 Add video selection to the Drive picker (🟡 MEDIUM)
 - [x] **Status: ✅ FIXED (2026-11-30, on `dev`)** — `MediaPickerService.showPickerSheet()` now offers a "Video" tile inside the existing `!imagesOnly` block, calling `ImagePicker.pickVideo(source: ImageSource.gallery)` and wrapping the result in `XFile(video.path, mimeType: _mimeFromName(video.name))`; `_mimeFromName` gained the video extensions so `DriveState.addFileItemR2` classifies the pick as `MediaType.video` instead of falling back to `image/jpeg` (the platform returns `XFile(path)` with no MIME). New `drive_fromVideo` key in EN/IT + regenerated l10n; the profile avatar's `imagesOnly: true` sheet still shows only camera/gallery · **Verification**: `flutter analyze` clean; `flutter test test/media_picker_service_test.dart` 2 passed (default sheet shows Take Photo / From Gallery / Video / Audio / Document (PDF); `imagesOnly` hides Video, Audio and Document); full `flutter test` 510 passed · **Residual**: `pickVideo` can return `.m4v`/`.webm`/`.mkv`/`.3gp`, which now carry their true MIME and are rejected by `MediaService`'s existing `video` allow-list (mp4/quicktime/avi) with the standard invalid-MIME error; `DriveScreen._uploadFile`'s null-MIME `image/jpeg` fallback remains tracked as 27.2; the platform picker itself is not exercised by a test (`_picker` is static)
@@ -55,32 +57,79 @@
 - **Fix**: Determine the effective MIME type and upload filename extension from the actual file returned by compression. Keep the original filename separately in metadata. When compression falls back to the original file, preserve its actual format and extension.
 - **Acceptance**: The uploaded file's actual format, R2 object extension and `Content-Type` always agree, both when compression succeeds and when it falls back to the original file. Original filename metadata remains preserved.
 
--- Raw
-CORREZIONI DOPO FULL TEST MANUALE:
+### 27.4 Generate partnership-scoped R2 keys for Drive uploads (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: `buildObjectKey()` generates Drive object keys under `uploads/{userId}/`, using the uploading user's profile ID instead of the shared partnership ID.
+- **Sources**: Current-code review.
+- **Files**: `Backend/features/media/r2.service.js`, `Backend/features/media/mediaWorkflow.service.js`, relevant backend tests.
+- **Defect**: Each partner uploads Drive objects into a separate user-scoped R2 prefix, despite all Drive items belonging to a shared `partnership_id`.
+- **Fix**: Generate all new Drive object keys under `uploads/{partnershipId}/`. Resolve the accepted partnership server-side during upload URL generation; never trust a partnership ID supplied by Flutter. Ensure original files and thumbnails use the same partnership prefix. Keep profile pictures under `profile/{userId}/`.
+- **Acceptance**: New Drive images, videos, audio files, PDFs and thumbnails are stored under the correct partnership prefix. Profile pictures remain user-scoped. Upload authorization and existing MIME, size and folder restrictions remain enforced.
 
--- arriva la mail dell'invito, ma se nella mail clicco sul sito justus.serverfede.eu non mi da nulla, infatti da come come errore " CANNOT GET /" non mostrando nulla. servirebbe una pagina statica con delle info (a cui in seguito inseriremo privacy, policy e altre cose)
+### 27.5 Update media ownership validation and download authorization (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: `isOwnedStorageKey()` and `parseStorageKeyOwner()` assume the second R2 path segment always identifies an individual user.
+- **Sources**: Current-code review.
+- **Files**: `Backend/features/media/mediaWorkflow.service.js`, `Backend/features/media/media.schemas.js`, `Backend/features/media/media.controller.js`, relevant backend tests.
+- **Defect**: Existing upload completion and download authorization rules are incompatible with partnership-scoped Drive object keys.
+- **Fix**: Update storage-key validation according to media ownership:
+  - Drive objects must belong to the partnership associated with the upload and its `drive_items` record.
+  - Only members of that partnership may access its original files and thumbnails.
+  - Profile objects must continue matching their individual profile owner.
+  - Resolve all ownership information server-side and never authorize access based only on the numeric ID contained in an R2 key.
+  - Remove obsolete user-scoped Drive ownership assumptions and compatibility logic.
+- **Acceptance**: Both partners can access all authorized objects in their shared Drive. Users outside the partnership cannot access its files or thumbnails. Profile-picture ownership rules remain unchanged.
 
--- batch presigned URL generation: Replace the two /media/upload-url requests with one /media/upload-urls request that generates URLs for both the original photo and thumbnail.
+### 27.6 Update R2 cleanup for partnership-scoped storage (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: individual deletion, account wipe and partnership cancellation cleanup currently operate on user-scoped `uploads/{userId}/` prefixes.
+- **Sources**: Current-code review.
+- **Files**: `Backend/features/media/media.controller.js`, `Backend/features/user/user.controller.js`, `Backend/features/partnership/partnership.service.js`, `Backend/core/jobs/retentionJob.js`, `Backend/features/media/r2.service.js`, relevant backend tests.
+- **Defect**: Existing cleanup operations target individual Drive prefixes and are incompatible with the new partnership-scoped storage layout.
+- **Fix**: Update storage cleanup according to the new ownership model:
+  - Individual Drive deletion removes the original object and its thumbnail.
+  - Partnership dissolution acceptance removes the entire `uploads/{partnershipId}/` prefix.
+  - Account wipe removes the shared Drive prefix and the appropriate individual profile-picture prefixes.
+  - Keep the orphan sweep consistent with the new key structure.
+  - Preserve best-effort cleanup, retryability and failure logging.
+- **Acceptance**: Drive deletion, partnership dissolution, account wipe and orphan cleanup remove the correct objects without deleting unrelated profile pictures or media belonging to another partnership. Cleanup remains safe to retry.
 
--- improve upload logging: Add distinct logs for compression, original photo upload, thumbnail upload, metadata registration and notification. Include duration, file size and upload ID.
+### 27.7 Complete storage tests and documentation (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — The current backend tests and documentation describe user-scoped Drive object ownership and cleanup.
+- **Sources**: Current-code review.
+- **Files**: Relevant tests under `Backend/test/`, `docs/features/shared-drive/doc.md`, `docs/backend/api-architecture/doc.md`, `docs/features/partnership/doc.md`, `docs/features/profile-settings/doc.md`, `docs/audits/data-retention.md`, `docs/fixing-phase-log.md`.
+- **Defect**: Existing tests and documentation describe a storage layout that will no longer be used.
+- **Fix**: Update tests and documentation to describe partnership-scoped Drive storage, individual profile-picture storage, authorization rules, upload completion and cleanup behavior. Remove obsolete user-scoped Drive assumptions and migration requirements.
+- **Acceptance**: Tests cover uploads, completion, thumbnail access, cross-partner access, unauthorized access, individual deletion, partnership cleanup and account wipe. Documentation consistently describes the final storage architecture.
 
--- optimize RealtimeSync: Avoid refreshing all application states after every reconnection. Refresh only what is necessary and prevent redundant subscriptions or refreshes.
+### 27.8 Introduce a durable notification outbox and background worker (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: notifications are dispatched directly through HTTP requests, without a persistent background job queue. Existing FCM retries do not guarantee that pending notifications survive backend restarts.
+- **Sources**: Current-code review.
+- **Files**: `Backend/features/notifications/`, `Backend/index.js`, `Backend/all_imports.js`, `supabase/migrations/`, relevant backend tests.
+- **Defect**: Fire-and-forget notification dispatch can lose events when requests fail or the backend shuts down before delivery.
+- **Fix**: Implement a database-backed notification outbox and a background worker. Support atomic job claiming, delivery status, retry attempts, exponential backoff, expired-job recovery and a maximum retry limit. Reuse the existing notification delivery service. Start and stop the worker through the backend lifecycle. Do not rely exclusively on in-memory queues or timers.
+- **Acceptance**: Pending notifications survive backend restarts, are processed without blocking HTTP requests, and are retried after temporary failures. Concurrent workers cannot claim the same active job. Exhausted jobs remain observable for diagnosis.
 
--- decouple notifications: Move partner notification dispatch into the backend's media completion flow, using reliable background processing.
+### 27.9 Enqueue Drive notifications during backend media completion (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: `registerCompletedUpload()` persists Drive items but does not enqueue partner notifications. Notification dispatch currently happens separately in Flutter after upload completion.
+- **Sources**: Current-code review.
+- **Files**: `Backend/features/media/mediaWorkflow.service.js`, `Backend/features/media/media.controller.js`, `Backend/features/notifications/`, `supabase/migrations/`, relevant backend tests.
+- **Defect**: Drive upload persistence and partner notification dispatch are separate operations. A successful upload can therefore remain unannounced when the client notification request fails.
+- **Fix**: Enqueue `driveItemAdded` from the backend media completion flow only for Drive uploads, never profile-picture uploads. Persist the Drive item and its notification outbox event atomically using a database transaction or RPC. Use a unique idempotency key so repeated media completion requests cannot enqueue duplicate notifications. Resolve the authorized partner and notification parameters using trusted backend data. Return successful media completion without waiting for FCM delivery.
+- **Acceptance**: Every newly completed Drive upload creates exactly one durable notification job. Retried completion requests do not create duplicate jobs. Profile uploads never generate Drive notifications. Database failures cannot leave the Drive item persisted without its corresponding notification job.
 
--- in drive screen posso solo selezionare foto o video o like, no audio o pdf.
+### 27.10 Remove Flutter-side Drive upload notification dispatch (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: `DriveRepository.uploadDriveItemToR2()` calls `unawaited(notifyPartnerOnce(notificationKey: 'driveItemAdded'))` after successful upload.
+- **Sources**: Current-code review.
+- **Files**: `Flutter/lib/features/drive/drive_repository.dart`, relevant Flutter repository tests, `docs/features/shared-drive/doc.md`, `docs/app/notifications/doc.md`.
+- **Defect**: Flutter remains responsible for notifying the partner after media uploads, duplicating responsibility that should belong to the backend and potentially producing missing or duplicate notifications.
+- **Fix**: Remove the client-side `driveItemAdded` notification dispatch. Keep the shared `notifyPartnerOnce()` functionality for unrelated features that still use client-triggered notifications. Update documentation and tests to reflect backend-owned Drive upload notifications.
+- **Acceptance**: Flutter no longer sends a separate partner notification after Drive uploads. Successful uploads rely exclusively on the backend notification outbox, and temporary FCM failures do not cause upload failures or duplicate client-side notifications.
 
--- posso reagire alle foto solo con un set di 8 emoji predefinite, io vorrei lo stesso emoji picker personalizzabile del mood, possiamo riutilizzare lo stesso.
-
--- non c'è la possibilità di scaricare gli item dal drive
-
--- gli oggetti all'interno di cloudflare vengono divisi per userid, non per partnershipId, quindi ogni utente ha il proprio spazio privato, questo non serve, lo spazio deve essere di copia, così tutto è più ordinato.
-
--- quando provo ad aprire un pdf/audio dall'app non vedo nulla, la sola scritta "file"
-
--- un file audio viene catalogato come pdf e la miniatura corretta
-
--- non c'è nessun resize image prima del caricamento, questo deve essere implementato soppratutto per le foto profilo.
+### 27.11 Fix audio MIME detection and classification in Drive (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: `MediaPickerService._mimeFromName()` maps AAC and FLAC extensions to `application/octet-stream` instead of audio MIME types. `DriveState.addFileItemR2()` classifies files as `MediaType.file` whenever their MIME type does not start with `audio/`, causing audio files to be displayed as generic files with the PDF icon.
+- **Sources**: Current-code review.
+- **Files**: `Flutter/lib/shared/utils/ui/media_picker_service.dart`, `Flutter/lib/features/drive/screens/drive_screen.dart`, `Flutter/lib/features/drive/drive_state.dart`, `Flutter/lib/core/media/media_service.dart`, `Flutter/lib/features/drive/drive_repository.dart`, `Flutter/lib/features/drive/drive_models.dart`, `Flutter/lib/features/drive/widgets/drive_grid_item.dart`, `Flutter/lib/features/drive/screens/drive_item_screen.dart`, relevant Flutter tests.
+- **Defect**: Audio files with missing or incorrectly mapped MIME types are registered as generic files instead of audio. The Drive grid consequently displays the PDF icon, and the detail screen uses the generic file view instead of the audio player. Audio MIME mappings and accepted MIME types are also inconsistent: AAC and FLAC are not included in the current audio MIME validation list.
+- **Fix**: Centralize and correct file-extension-to-MIME detection. Ensure all supported audio extensions resolve to their actual audio MIME types and are consistently classified as `MediaType.audio` throughout upload, backend validation, metadata registration and retrieval. Align the accepted audio MIME types between Flutter and the backend. Do not silently classify unknown formats as PDFs or generic files when their actual type cannot be established; reject unsupported formats with a clear error. Preserve actual PDFs as `MediaType.file`.
+- **Acceptance**: Supported audio formats, including AAC and FLAC where supported by the backend and player, are registered as audio and display the audio icon and audio player. PDFs continue displaying as documents. Unknown formats are handled explicitly. Tests cover MIME inference, media classification, upload validation, database metadata and detail-screen rendering.
 
 ## Phase 28 — Realtime Synchronization
 
@@ -484,6 +533,136 @@ CORREZIONI DOPO FULL TEST MANUALE:
 - **Defect**: Pagination and change-probe synchronization, favorite-list state, and media/reaction mutations are maintained in one large state class. The responsibilities have distinct data flows and test boundaries; no incorrect runtime behavior is asserted by this finding.
 - **Fix**: Extract the synchronization/cache-probe pipeline and favorite-specific state or mutation coordination into focused collaborators while preserving DriveState as the UI-facing facade. Avoid duplicating repository or checkpoint logic.
 - **Acceptance**: Focused tests cover paging/checkpoint refresh, favorites, uploads/deletes and reactions independently; the existing Drive test suite remains green; UI-facing DriveState behavior is unchanged.
+
+# Phase 36 — Upload pipeline optimization
+
+### 36.1 Introduce a generic batch presigned upload endpoint (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: `POST /api/v1/media/upload-url` generates one presigned URL per request through `createPresignedUpload()`, while original media and thumbnails independently invoke the same workflow and R2 URL-generation logic.
+- **Sources**: Current-code review; agreed batch upload architecture.
+- **Files**: `Backend/features/media/media.routes.js`, `Backend/features/media/media.controller.js`, `Backend/features/media/mediaWorkflow.service.js`, `Backend/features/media/media.schemas.js`, `Backend/features/media/r2.service.js`, `Backend/all_imports.js`, `Backend/test/media.routes.test.js`, `Backend/test/signing-boundary.test.js`, `docs/backend/api-architecture/doc.md`, `docs/features/shared-drive/doc.md`.
+- **Defect**: The API exposes only a single-file presigning operation, requiring multiple HTTP requests when an upload includes both original media and a thumbnail. Implementing a separate batch workflow without sharing the existing validation and URL-generation logic would duplicate the same backend behavior.
+- **Fix**: Introduce one generic `POST /api/v1/media/upload-urls` endpoint accepting an `uploads` array, including arrays containing only one file. Each descriptor must contain a stable client-generated ID, media type, filename, MIME type and size. Support the existing `uploads` and `profile` storage folders through a validated shared folder setting. Implement one shared presigning workflow that validates each descriptor, checks `can_upload_large` when required, enforces existing MIME and size restrictions, and delegates actual URL generation to the existing `createUploadUrl()` implementation. Return results associated with their original descriptor IDs. Handle individual presigning failures independently so one failed thumbnail does not invalidate a successfully generated original URL. Preserve authentication, capability checks, rate limiting and HMAC signing. Keep `/upload-url` temporarily as a backward-compatible single-file wrapper around the shared implementation, without duplicating business logic, so older installed app versions continue working. Update the signing-boundary test and API documentation.
+- **Acceptance**: The new endpoint generates presigned URLs for one or multiple files in a single request. Results can be matched reliably through descriptor IDs, including partial failures. Existing security, capability, MIME, size and folder restrictions remain enforced. The legacy endpoint continues working through the shared implementation, and backend tests cover single-file, multi-file, invalid descriptors, permission failures and partial presigning failures.
+
+### 36.2 Migrate all media uploads to the generic batch endpoint (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Depends on 36.1. Confirmed in the current code: `MediaService.uploadMedia()` separately requests presigned URLs for original media and thumbnails, while profile pictures use the same single-file endpoint without generating thumbnails.
+- **Sources**: Current-code review; agreed batch upload architecture.
+- **Files**: `Flutter/lib/core/media/media_service.dart`, `Flutter/lib/core/network/api_service.dart`, `Flutter/lib/core/network/api_routes.dart`, `Flutter/lib/features/drive/drive_repository.dart`, `Flutter/lib/features/settings/user_repository.dart`, `Flutter/test/media_temp_cleanup_test.dart`, relevant media upload and profile-picture tests, `docs/features/shared-drive/doc.md`, `docs/features/profile-settings/doc.md`.
+- **Defect**: Flutter still performs separate presigning requests for original media and thumbnails and uses the single-file API for uploads that do not require thumbnails. The upload flow does not yet support the generic batch response or independently handle individual descriptor results.
+- **Fix**: Replace the Flutter single-file presigning calls with the new `upload-urls` API for every media upload:
+  - Profile pictures: one descriptor for the original image, stored under `profile/`, without a thumbnail.
+  - Drive images and videos: prepare the compressed original and thumbnail before requesting both presigned URLs together.
+  - Drive audio and PDF files: one descriptor for the original file, without a thumbnail.
+  Match returned URLs using descriptor IDs rather than relying on array order. Upload the original media and register its metadata normally. Keep thumbnail generation and upload best-effort: if thumbnail generation, presigning or R2 upload fails, continue with the original media and register it without `metadata.thumbnail`. If the original presigning or upload fails, do not register an incomplete item. Preserve existing compression, file-size limits, temporary-file cleanup, profile registration and Drive metadata behavior. Remove the obsolete Flutter single-file API method and route constant once all current callers have migrated. Update relevant tests and documentation.
+- **Acceptance**: Every new Flutter media upload uses exactly one `POST /media/upload-urls` request, regardless of whether it contains one or two files. Profile pictures, Drive images, videos, audio and PDFs all retain their existing behavior. Original uploads succeed independently of thumbnail failures, and failed original uploads never produce incomplete database records. Existing installed app versions remain compatible through the backend legacy route. Relevant Flutter tests and analysis pass.
+
+### 36.3 Add correlated per-stage logging to Drive uploads (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: `MediaService` logs generic compression, R2 upload and metadata-registration messages without durations, file sizes or a shared upload identifier. Thumbnail failures have separate error messages but lack correlation data. The Drive notification is fire-and-forget, and `notifyPartnerOnce()` only logs failures.
+- **Sources**: Current-code review.
+- **Files**: `Flutter/lib/core/media/media_service.dart`, `Flutter/lib/core/media/compression_service.dart`, `Flutter/lib/features/drive/drive_repository.dart`, `Flutter/lib/core/network/base_repository.dart`, relevant Flutter upload and repository tests.
+- **Defect**: Upload logs cannot reliably identify or correlate individual upload operations, distinguish the duration of each stage, or determine which stage failed. Notification execution is also not independently observable.
+- **Fix**: Generate a unique `uploadId` for each Drive upload and propagate it through the complete upload and notification flow. Add distinct structured logs for compression, original media upload to R2, thumbnail generation/upload, metadata registration and partner notification. Include the `uploadId`, operation result, duration in milliseconds and relevant file size in bytes for each stage. Log both successful and failed operations, including best-effort thumbnail failures. Preserve the existing asynchronous notification behavior and ensure logging never exposes signed URLs, credentials or file contents.
+- **Acceptance**: A single upload can be traced through every stage using the same `uploadId`. Logs report individual durations and relevant original, compressed and thumbnail file sizes. Failures identify the exact stage and retain the original error details. Notification success and failure are independently visible without blocking or failing an otherwise successful upload.
+
+# Phase 37 — Unified media caching infrastructure
+
+### 37.1 Introduce a unified MediaCacheService (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: media caching is split between `MediaCacheManager`, `DefaultCacheManager` and direct network-based media players. There is no single API for retrieving, caching and exporting media files.
+- **Sources**: Current-code review.
+- **Files**: `Flutter/lib/core/media/media_cache_manager.dart`, `Flutter/lib/core/media/media_service.dart`, new `Flutter/lib/core/media/media_cache_service.dart`.
+- **Defect**: Media retrieval and caching are handled differently depending on the widget or media type, creating duplicated logic and preventing consistent local file reuse.
+- **Fix**: Introduce one `MediaCacheService` as the application-wide entry point for protected media. Provide shared operations to retrieve a local file, check cache availability, invalidate an entry and clear the cache. Reuse the existing `MediaCacheManager` and protected signed-URL workflow instead of creating parallel download implementations. Use stable R2 storage keys and optional content versions as cache identifiers.
+- **Acceptance**: All media types can be retrieved through one service returning local `File` instances. Widgets and repositories do not implement their own download or cache logic.
+
+### 37.2 Unify image and thumbnail caching (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: `DriveGridItem` and `ProtectedNetworkImage` use the default cache manager, while `MediaCacheManager` is explicitly used by profile avatars.
+- **Sources**: Current-code review.
+- **Files**: `Flutter/lib/shared/widgets/protected_network_image.dart`, `Flutter/lib/shared/widgets/vp_avatars.dart`, `Flutter/lib/features/drive/widgets/drive_grid_item.dart`, `Flutter/lib/core/media/media_cache_manager.dart`.
+- **Defect**: Protected images and thumbnails are not consistently stored and retrieved through the same cache.
+- **Fix**: Route profile images, Drive originals and thumbnails through the unified media cache. Remove unnecessary use of `DefaultCacheManager` for protected media and preserve existing loading placeholders, error states and image versioning.
+- **Acceptance**: All protected images and thumbnails use the same cache infrastructure and can be retrieved locally without additional network requests when already cached.
+
+### 37.3 Deduplicate downloads and keep cache entries consistent (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — The application does not currently expose a shared mechanism guaranteeing that concurrent media consumers reuse the same download operation.
+- **Sources**: Current-code review; agreed caching architecture.
+- **Files**: `Flutter/lib/core/media/media_cache_service.dart`, `Flutter/lib/core/media/media_cache_manager.dart`, relevant media cache tests.
+- **Defect**: Multiple consumers requesting the same uncached media could trigger unnecessary concurrent network operations. Cache entries also need consistent invalidation when media changes or is deleted.
+- **Fix**: Guarantee one in-flight download per stable media cache key and let concurrent callers await the same result. Reuse `CacheManager`'s existing request deduplication where sufficient instead of implementing a second mechanism. Support version-aware cache invalidation and remove incomplete or failed downloads.
+- **Acceptance**: Concurrent requests for the same media reuse one download. Updated or deleted media cannot leave stale cache entries accessible.
+
+### 37.4 Centralize cache limits, eviction and cleanup (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: `MediaCacheManager` uses a 30-day stale period and a 300-object limit, while other media can reside in a separate default cache. Cache lifecycle must be extended consistently to all media types.
+- **Sources**: Current-code review.
+- **Files**: `Flutter/lib/core/media/media_cache_manager.dart`, `Flutter/lib/core/media/media_cache_service.dart`, `Flutter/lib/features/drive/drive_state.dart`, existing logout and app-data cleanup flows, relevant cache tests.
+- **Defect**: Cache retention, storage limits and invalidation are not managed through one consistent policy for all media types.
+- **Fix**: Define centralized cache retention and storage limits, using LRU eviction and removing expired entries without evicting files currently in use. Ensure deleted Drive items and dissolved partnerships invalidate their cached media. Clear the complete protected media cache during logout and app-data wipe.
+- **Acceptance**: All media types follow the same configurable cache policy. Storage remains bounded, active files remain accessible during use, and logout, wipe, deletion and partnership dissolution correctly invalidate protected local media.
+
+### 37.5 Cache video files before playback (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: `DriveItemScreen` initializes videos using `VideoPlayerController.networkUrl`, without first obtaining a persistent local cached file.
+- **Sources**: Current-code review.
+- **Files**: `Flutter/lib/features/drive/screens/drive_item_screen.dart`, `Flutter/lib/core/media/media_cache_service.dart`, relevant video playback tests.
+- **Defect**: Video playback depends on network availability and does not guarantee that the complete original video is available locally for subsequent playback or export.
+- **Fix**: Retrieve videos through `MediaCacheService` before playback and initialize `VideoPlayerController.file` with the returned local file. Reuse cached files on subsequent openings and preserve existing playback controls and lifecycle handling.
+- **Acceptance**: Videos are downloaded and cached on first access, then played from local files on subsequent openings without additional network requests when the cache entry is valid.
+
+### 37.6 Cache audio files before playback (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: `DriveItemScreen` initializes audio through `AudioPlayer.setSourceUrl`, without retrieving the complete file through a shared local cache.
+- **Sources**: Current-code review.
+- **Files**: `Flutter/lib/features/drive/screens/drive_item_screen.dart`, `Flutter/lib/core/media/media_cache_service.dart`, relevant audio playback tests.
+- **Defect**: Audio playback depends on a remote source and does not guarantee local availability for subsequent playback or export.
+- **Fix**: Retrieve audio files through `MediaCacheService` and configure `audioplayers` to use the cached local file. Preserve playback controls, seeking, completion handling and player disposal.
+- **Acceptance**: Audio files are cached on first access and subsequent playback uses local files without additional network requests when the cache entry is valid.
+
+### 37.7 Export cached media without downloading it again (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Depends on 37.1 and the media-specific cache integrations. The current Drive detail screen has no user-facing media export action.
+- **Sources**: Current-code review; agreed caching architecture.
+- **Files**: `Flutter/lib/core/media/media_cache_service.dart`, new `Flutter/lib/core/media/media_export_service.dart`, `Flutter/lib/features/drive/screens/drive_item_screen.dart`, relevant localization files and Flutter tests.
+- **Defect**: Users cannot save Drive items to an accessible device location, even when the original file is already available in the app's local cache.
+- **Fix**: Add a shared export operation that obtains the file through `MediaCacheService` and saves a copy using the native file-saving interface. Reuse the cached file whenever available and download it only on a cache miss. Preserve the original filename, extension and contents.
+- **Acceptance**: Users can export photos, videos, audio and PDFs. Cached files are exported without additional network requests. Missing files are retrieved through the existing protected signed-URL workflow before export.
+
+# Phase 38 — Drive user-facing features and improvements
+
+### 38.1 Add audio and PDF filters to Drive (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: the Drive filter enum and UI expose only `all`, `photos`, `videos` and `likes`. Audio and PDF files are supported by the upload and display flows but cannot be filtered independently.
+- **Sources**: Current-code review.
+- **Files**: `Flutter/lib/features/drive/screens/drive_screen.dart`, `Flutter/test/drive_filter_test.dart`, relevant localization files.
+- **Defect**: Users cannot filter Drive contents by audio or PDF, even though both media types are supported and can be stored in Drive.
+- **Fix**: Add dedicated AUDIO and PDF filters to the Drive filter enum and UI. Ensure each filter returns only items matching the corresponding media type (`MediaType.audio` or `MediaType.file`, with the existing PDF restrictions). Preserve the current ALL, PHOTOS, VIDEOS and LIKES behavior. Add the appropriate localized labels for every supported language.
+- **Acceptance**: The Drive screen exposes AUDIO and PDF filters. Each filter displays only its corresponding files, including empty states when no matching items exist. Existing filters continue working unchanged. Tests cover audio and PDF filtering, empty results and compatibility with the existing filters.
+
+### 38.2 Implement an in-app PDF viewer for Drive (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: `DriveItemScreen._buildContent()` sends PDF items through the default branch, which displays only a generic file icon and filename. No PDF rendering or document preview is implemented.
+- **Sources**: Current-code review.
+- **Files**: `Flutter/lib/features/drive/screens/drive_item_screen.dart`, `Flutter/lib/features/drive/drive_models.dart`, `Flutter/test/drive_item_screen_test.dart`, `Flutter/pubspec.yaml`, relevant localization files.
+- **Defect**: Opening a PDF does not display its contents. Users see only the generic file representation and cannot read the document inside the app.
+- **Fix**: Implement an actual in-app PDF viewer using a maintained Flutter PDF rendering solution. Retrieve PDF content through the protected media download flow with the required authentication headers. Display document pages with appropriate navigation and zoom controls. Add loading, invalid-document and download-error states, and release temporary resources when the viewer is disposed.
+- **Acceptance**: Opening a PDF displays its actual pages inside the app. Users can navigate between pages and zoom in or out. Protected downloads work with the existing authentication system. Loading and error states are handled correctly, and existing image, video and audio detail views remain unaffected. Tests cover PDF loading, rendering, navigation and failure scenarios.
+
+### 38.3 Integrate PDF viewing with the unified media cache (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Depends on PDF viewer implementation in 38.2 and the unified `MediaCacheService` in 37.1. The current generic file display does not retrieve or render PDF contents.
+- **Sources**: Current-code review; agreed caching architecture.
+- **Files**: `Flutter/lib/features/drive/screens/drive_item_screen.dart`, `Flutter/lib/core/media/media_cache_service.dart`, `Flutter/pubspec.yaml`, relevant PDF viewer tests.
+- **Defect**: PDF documents are not rendered inside the app and do not have a reusable local copy.
+- **Fix**: Connect the PDF viewer to `MediaCacheService` and render documents from the returned local file. Reuse cached documents on subsequent openings and preserve existing loading and error handling.
+- **Acceptance**: PDFs are downloaded and cached on first access, displayed from local files and reopened without additional network requests when the cache entry is valid.
+
+### 38.4 Add an interactive profile photo crop and confirmation screen (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: profile photo selection passes `maxWidth: 512` and `maxHeight: 512` to `MediaPickerService`, then immediately uploads the selected image through `ProfileState.uploadProfilePhoto()`. No screen allows users to adjust the image framing, zoom or crop before uploading.
+- **Sources**: Current-code review.
+- **Files**: `Flutter/lib/features/settings/screens/profile_screen.dart`, `Flutter/lib/shared/utils/ui/media_picker_service.dart`, `Flutter/lib/features/settings/profile_state.dart`, `Flutter/lib/features/settings/user_repository.dart`, `Flutter/lib/core/media/compression_service.dart`, relevant Flutter tests.
+- **Defect**: Users cannot choose which portion of a photo appears in their profile avatar. The selected image is uploaded without an interactive cropping and confirmation step, potentially producing an undesirable framing.
+- **Fix**: Introduce a reusable image cropping and confirmation screen between image selection and upload:
+  - Allow users to zoom in/out and reposition the image through touch gestures.
+  - Display a live preview of the resulting crop.
+  - Enforce a square (1:1) crop area for profile pictures.
+  - Provide explicit confirmation and cancellation actions.
+  - Upload only the confirmed cropped image, not the original.
+  - Preserve sufficient output resolution and image quality while avoiding unnecessarily large uploads.
+  - Do not apply picker-level resizing before cropping in a way that unnecessarily reduces the available image detail.
+  - Keep the existing upload, error handling and temporary-file cleanup behavior intact.
+- **Acceptance**: Selecting a profile photo opens the crop screen before any upload begins. Users can zoom, reposition, preview, confirm or cancel the crop. The resulting uploaded image matches the confirmed square framing. Cancelling never starts an upload, and existing profile photo upload and error-handling flows continue working correctly. Tests cover cropping, gesture interaction, confirmation, cancellation and upload of the processed image.
 
 ## Known non-bugs & deliberate test isolation
 
