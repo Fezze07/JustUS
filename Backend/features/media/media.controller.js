@@ -4,25 +4,12 @@ const {
   AppError,
   isConfigured,
   deleteObject,
-  createPresignedUpload,
   createPresignedUploads,
   registerCompletedUpload,
   getSignedDownloadUrl,
   isPartnershipMember,
   logError,
 } = require("../../all_imports");
-
-const presignUploadController = asyncHandler(async (req, res) => {
-  const result = await createPresignedUpload({
-    user: req.user,
-    payload: req.body,
-  });
-
-  res.json({
-    success: true,
-    ...result,
-  });
-});
 
 const presignUploadsController = asyncHandler(async (req, res) => {
   const result = await createPresignedUploads({
@@ -131,7 +118,6 @@ const deleteMediaController = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
-  presignUploadController,
   presignUploadsController,
   completeUploadController,
   redirectToSignedDownloadController,

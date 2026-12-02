@@ -1,7 +1,6 @@
 const express = require("express");
 const router = express.Router();
 const {
-  presignUploadController,
   presignUploadsController,
   completeUploadController,
   redirectToSignedDownloadController,
@@ -17,7 +16,6 @@ const {
   limited,
 } = require("../../routes/routeHelpers");
 const {
-  presignSchema,
   presignBatchSchema,
   completeSchema,
   fileQuerySchema,
@@ -30,18 +28,6 @@ const mediaRateLimit = createIpUserRateLimit({
   ipMax: 60,
   userMax: 40,
 });
-
-router.post(
-  "/upload-url",
-  ...chain(
-    authenticated(),
-    capability("can_media_upload"),
-    limited(mediaRateLimit),
-    signed("media-upload-url"),
-    validated({ body: presignSchema })
-  ),
-  presignUploadController
-);
 
 router.post(
   "/upload-urls",

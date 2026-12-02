@@ -53,24 +53,6 @@ async function presignDescriptor({ user, descriptor, partnershipId, folder }) {
   });
 }
 
-async function createPresignedUpload({ user, payload }) {
-  ensureStorageConfigured();
-
-  const partnershipId = await resolveUploadPartnership(user, payload.folder);
-  const result = await presignDescriptor({
-    user,
-    descriptor: payload,
-    partnershipId,
-    folder: payload.folder,
-  });
-
-  return {
-    uploadUrl: result.uploadUrl,
-    filename: result.key,
-    expiresIn: result.expiresIn,
-  };
-}
-
 async function createPresignedUploads({ user, payload }) {
   ensureStorageConfigured();
 
@@ -314,7 +296,6 @@ async function getSignedDownloadUrl({ userId, filename }) {
 }
 
 module.exports = {
-  createPresignedUpload,
   createPresignedUploads,
   registerCompletedUpload,
   getSignedDownloadUrl,

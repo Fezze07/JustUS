@@ -373,54 +373,6 @@ describe("media routes", () => {
     });
   });
 
-  test("returns a signed upload URL", async () => {
-    const app = createApp();
-    const response = await request(app)
-      .post("/api/v1/media/upload-url")
-      .send({
-        type: "image",
-        filename: "memory.jpg",
-        mimeType: "image/jpeg",
-        size: 4096,
-      });
-
-    expect(response.status).toBe(200);
-    expect(response.body.success).toBe(true);
-    expect(response.body.uploadUrl).toContain("https://r2.test.local/upload/42/memory.jpg");
-    expect(response.body.filename).toContain("uploads/42/");
-  });
-
-  test("rejects an upload folder outside uploads/profile", async () => {
-    const response = await request(createApp())
-      .post("/api/v1/media/upload-url")
-      .send({
-        type: "image",
-        filename: "memory.jpg",
-        mimeType: "image/jpeg",
-        size: 4096,
-        folder: "custom",
-      });
-
-    expect(response.status).toBe(400);
-    expect(response.body.success).toBe(false);
-    expect(response.body.error.code).toBe("API-VALIDATION-001");
-  });
-
-  test("accepts the profile upload folder", async () => {
-    const response = await request(createApp())
-      .post("/api/v1/media/upload-url")
-      .send({
-        type: "image",
-        filename: "avatar.jpg",
-        mimeType: "image/jpeg",
-        size: 4096,
-        folder: "profile",
-      });
-
-    expect(response.status).toBe(200);
-    expect(response.body.success).toBe(true);
-  });
-
   describe("POST /upload-urls (batch presigning)", () => {
     const descriptor = (overrides = {}) => ({
       id: "original",
@@ -551,21 +503,6 @@ describe("media routes", () => {
       expect(badFolder.status).toBe(400);
       expect(badFolder.body.error.code).toBe("API-VALIDATION-001");
     });
-  });
-
-  test("rejects upload URL generation with invalid payload", async () => {
-    const app = createApp();
-    const response = await request(app)
-      .post("/api/v1/media/upload-url")
-      .send({
-        type: "invalid_type", // Must be image, video, audio, or file
-        filename: "", // Must be at least 1 char
-        size: -100, // Must be positive
-      });
-
-    expect(response.status).toBe(400);
-    expect(response.body.success).toBe(false);
-    expect(response.body.error.code).toBe("API-VALIDATION-001");
   });
 
   test("rejects upload completion when the storage key does not belong to the partnership", async () => {

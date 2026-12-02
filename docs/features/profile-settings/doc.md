@@ -156,8 +156,8 @@ The Profile & Settings subsystem crosses all architectural layers:
 
 ## Authentication & Authorization
 
-- **Backend Route Protection**: `POST /api/v1/users/wipe`, `POST /api/v1/media/upload-url`, `POST /api/v1/media/upload-urls`, `POST /api/v1/media/complete`, and `POST /api/v1/media/delete` require valid JWT Bearer tokens verified by backend middleware (`authenticated()`).
-- **HMAC Request Signing**: The wipe route and the media endpoints (`upload-url`, `upload-urls`, `complete`, `delete`) require cryptographic request signatures (`X-Request-Signature`) generated with the session's `binding_secret`; `ApiService.wipeUserData()` sends an empty JSON object so the signed bytes match the server's `{}` body.
+- **Backend Route Protection**: `POST /api/v1/users/wipe`, `POST /api/v1/media/upload-urls`, `POST /api/v1/media/complete`, and `POST /api/v1/media/delete` require valid JWT Bearer tokens verified by backend middleware (`authenticated()`).
+- **HMAC Request Signing**: The wipe route and the media endpoints (`upload-urls`, `complete`, `delete`) require cryptographic request signatures (`X-Request-Signature`) generated with the session's `binding_secret`; `ApiService.wipeUserData()` sends an empty JSON object so the signed bytes match the server's `{}` body.
 - **RPC Privileges**: Direct execution of `debug_wipe_couple_data` from client Supabase SDK is revoked for `anon` and `authenticated` roles. It can only be invoked by the backend via `adminSupabase` (`service_role`).
 
 ---

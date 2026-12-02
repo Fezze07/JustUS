@@ -27,7 +27,6 @@ jest.mock("../config/db", () => ({
 }));
 
 jest.mock("../features/media/media.controller", () => ({
-  presignUploadController: jest.fn((req, res) => res.status(200).json({ success: true })),
   presignUploadsController: jest.fn((req, res) => res.status(200).json({ success: true })),
   completeUploadController: jest.fn((req, res) => res.status(200).json({ success: true })),
   redirectToSignedDownloadController: jest.fn((req, res) => res.status(200).json({ success: true })),

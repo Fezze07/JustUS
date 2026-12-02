@@ -52,10 +52,6 @@ const SIGNING_DECISION = {
     reason:
       "Uses freshNonce instead: it is the call that creates the binding secret HMAC needs.",
   },
-  "POST /api/v1/media/upload-url": {
-    namespace: "media-upload-url",
-    authenticated: true,
-  },
   "POST /api/v1/media/upload-urls": {
     namespace: "media-upload-urls",
     authenticated: true,

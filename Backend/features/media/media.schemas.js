@@ -8,14 +8,6 @@ const uploadDescriptorSchema = z.object({
   size: z.number().int().positive(),
 });
 
-const presignSchema = z.object({
-  type: z.enum(["image", "video", "audio", "file"]),
-  filename: z.string().min(1).max(255),
-  mimeType: z.string().min(3).max(128),
-  size: z.number().int().positive(),
-  folder: z.enum(["uploads", "profile"]).optional(),
-});
-
 const presignBatchSchema = z.object({
   folder: z.enum(["uploads", "profile"]).optional(),
   uploads: z
@@ -47,7 +39,6 @@ const deleteSchema = z.object({
 });
 
 module.exports = {
-  presignSchema,
   presignBatchSchema,
   completeSchema,
   fileQuerySchema,

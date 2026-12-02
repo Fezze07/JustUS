@@ -24,7 +24,6 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
 ┌───────────────────────────────────────┐            │
 │       NODE.JS / EXPRESS API LAYER     │            │
 │  POST /api/v1/media/upload-urls       │            │
-│  POST /api/v1/media/upload-url        │            │
 │  POST /api/v1/media/complete          │            │
 │  GET /api/v1/media/file               │            │
 │  (Validates capability, size & MIME,  │            │
@@ -137,7 +136,6 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
      - For profile uploads (`folder: "profile"`), builds `profile/{userId}/{timestamp}-{uuid}-{basename}{extension}` without requiring a partnership. The folder is allowlisted to those two roots; `buildObjectKey` maps anything else to `uploads/`.
      - Delegates each descriptor to `createUploadUrl()`, which uses `@aws-sdk/s3-request-presigner` `getSignedUrl` with `PutObjectCommand` to generate an S3 presigned PUT URL valid for **300 seconds (5 minutes)** (`mediaUploadUrlExpiresSeconds`).
      - Returns one result per descriptor matched by `id`; a failed descriptor (for example a thumbnail without the large-upload capability) does not invalidate the others.
-   - The legacy `POST /api/v1/media/upload-url` remains a single-file wrapper over the same workflow for older app versions.
 
 4. **Direct R2 S3 HTTP PUT Upload**
    - File: [media_service.dart:91-101](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L91-L101)
