@@ -67,6 +67,7 @@ void main() {
         tester.widget<CachedNetworkImage>(find.byType(CachedNetworkImage));
     expect(image.imageUrl, contains('filename=uploads%2F1%2Fthumb.jpg'));
     expect(image.cacheManager, same(MediaCacheService().manager));
+    expect(image.cacheKey, 'uploads/1/thumb.jpg');
     expect(find.byType(VideoPlayer), findsNothing);
 
     await tester.pumpWidget(const SizedBox());

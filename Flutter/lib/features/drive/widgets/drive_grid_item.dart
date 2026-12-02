@@ -87,6 +87,7 @@ class DriveGridItem extends StatelessWidget {
 
         return CachedNetworkImage(
           imageUrl: mediaUrl,
+          cacheKey: MediaCacheService().cacheKeyFor(item.contentThumb!),
           httpHeaders: ApiService.authHeaders,
           cacheManager: MediaCacheService().manager,
           fit: BoxFit.cover,

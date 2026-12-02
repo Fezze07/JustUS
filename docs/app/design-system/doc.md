@@ -273,7 +273,7 @@ needs a blocking scrim must build it itself from `context.palette.scrim` + a
 
 - **Purpose**: authenticated image loader wrapping `cached_network_image`.
 - **API**: `{required String url, BoxFit? fit, placeholder, errorWidget, double? width, double? height}`.
-- **Behavior**: resolves via `ApiService.resolveProtectedMediaUrl(url) ?? url` (line 29) and fetches with `httpHeaders: ApiService.authHeaders` (line 33) through `MediaCacheService().manager` (the shared protected-media cache). Defaults: centered `CircularProgressIndicator` placeholder; `Icons.broken_image` 64px error.
+- **Behavior**: resolves via `ApiService.resolveProtectedMediaUrl(url) ?? url` (line 29) and fetches with `httpHeaders: ApiService.authHeaders` (line 33) through `MediaCacheService().manager` (the shared protected-media cache). `cacheKey` is `MediaCacheService().cacheKeyFor(url)`, so a bare R2 key and its resolved/versioned URL map to the same cache entry (and the same in-flight download). Defaults: centered `CircularProgressIndicator` placeholder; `Icons.broken_image` 64px error.
 - **Auth**: YES - requires a live Supabase session token in headers.
 - **NET**: yes; cached locally by `MediaCacheManager`.
 - **Deps**: `cached_network_image`, `ApiService`, `MediaCacheService`.

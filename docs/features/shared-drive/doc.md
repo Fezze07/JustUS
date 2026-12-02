@@ -258,7 +258,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 ### Disk Caching Architecture (`MediaCacheService` / `MediaCacheManager`)
 
 - Files: [media_cache_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_cache_service.dart), [media_cache_manager.dart:1-22](file:///f:/JustUS/Flutter/lib/core/media/media_cache_manager.dart#L1-L22)
-- `MediaCacheService` is the application-wide entry point: `getFile` returns a local `File` (downloading on a miss), `getCachedFile` checks the cache without downloading, `invalidate` drops one entry and `clear` empties the stores. Cache keys are stable R2 keys with an optional `#v=<version>` suffix for updated content.
+- `MediaCacheService` is the application-wide entry point: `getFile` returns a local `File` (downloading on a miss), `getCachedFile` checks the cache without downloading, `invalidate` drops one entry and `clear` empties the stores. Cache keys are stable R2 keys with an optional `#v=<version>` suffix for updated content; `cacheKeyFor()` normalizes bare keys and resolved media URLs to that key, so widgets and `getFile()` share one entry and one in-flight download (deduplicated by `flutter_cache_manager`).
 - Under it, Flutter uses a custom `CacheManager` (`MediaCacheManager`) for gallery grid images:
   - **Stale Period**: **30 days** (`Duration(days: 30)`).
   - **Max Cache Objects**: 300 items.

@@ -27,13 +27,17 @@ class ProtectedNetworkImage extends StatelessWidget {
 
     return CachedNetworkImage(
       imageUrl: resolvedUrl,
+      cacheKey: MediaCacheService().cacheKeyFor(url),
       httpHeaders: ApiService.authHeaders,
       fit: fit,
       width: width,
       height: height,
       cacheManager: MediaCacheService().manager,
-      placeholder: placeholder ?? (_, __) => const Center(child: CircularProgressIndicator()),
-      errorWidget: errorWidget ?? (_, __, ___) => const Center(child: Icon(Icons.broken_image, size: 64)),
+      placeholder: placeholder ??
+          (_, __) => const Center(child: CircularProgressIndicator()),
+      errorWidget: errorWidget ??
+          (_, __, ___) =>
+              const Center(child: Icon(Icons.broken_image, size: 64)),
     );
   }
 }

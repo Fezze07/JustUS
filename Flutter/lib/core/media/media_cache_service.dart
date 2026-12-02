@@ -22,16 +22,33 @@ class MediaCacheService {
   /// Manager used by `CachedNetworkImage` for protected media.
   BaseCacheManager get manager => _cache;
 
+  /// Stable cache identifier for [url], which may be a bare R2 key or an
+  /// already-resolved media URL. Resolved URLs are reduced to their R2 key so
+  /// every consumer of the same media shares one cache entry.
+  String cacheKeyFor(String url, {int? version}) {
+    var key = url;
+    final uri = Uri.tryParse(url);
+    if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+      final filename = uri.queryParameters['filename'];
+      if (filename != null && filename.isNotEmpty) {
+        key = filename;
+        version ??= int.tryParse(uri.queryParameters['v'] ?? '');
+      }
+    }
+    return _cacheKey(key, version);
+  }
+
   /// Local [File] for [key], downloading it on a cache miss.
   Future<File> getFile(String key, {int? version}) => _cache.getSingleFile(
         key,
-        key: _cacheKey(key, version),
+        key: cacheKeyFor(key, version: version),
         headers: ApiService.authHeaders,
       );
 
   /// Already-cached [File] for [key], or `null` on a miss.
   Future<File?> getCachedFile(String key, {int? version}) async {
-    final info = await _cache.getFileFromCache(_cacheKey(key, version));
+    final info =
+        await _cache.getFileFromCache(cacheKeyFor(key, version: version));
     return info?.file;
   }
 
@@ -40,8 +57,8 @@ class MediaCacheService {
   Future<void> invalidate(String? key, {int? version}) async {
     if (key == null || key.isEmpty) return;
     final keys = {
-      _cacheKey(key, version),
-      _cacheKey(key, null),
+      cacheKeyFor(key, version: version),
+      cacheKeyFor(key),
       ApiService.resolveProtectedMediaUrl(key),
       ApiService.versionedMediaUrl(key, version),
     };

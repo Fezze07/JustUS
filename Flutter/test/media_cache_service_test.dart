@@ -46,6 +46,29 @@ void main() {
     expect(await service.getCachedFile('uploads/1/a.jpg', version: 2), isNull);
   });
 
+  test('cacheKeyFor normalizes bare keys, resolved URLs and versions', () {
+    final service = MediaCacheService();
+    final resolved = ApiService.resolveProtectedMediaUrl('uploads/1/a.jpg')!;
+    final versioned = ApiService.versionedMediaUrl('uploads/1/a.jpg', 7)!;
+
+    expect(service.cacheKeyFor('uploads/1/a.jpg'), 'uploads/1/a.jpg');
+    expect(service.cacheKeyFor(resolved), 'uploads/1/a.jpg');
+    expect(service.cacheKeyFor(versioned), 'uploads/1/a.jpg#v=7');
+    expect(service.cacheKeyFor('uploads/1/a.jpg', version: 7),
+        'uploads/1/a.jpg#v=7');
+  });
+
+  test('invalidate also drops an entry cached under the resolved URL',
+      () async {
+    final service = MediaCacheService();
+    final resolved = ApiService.resolveProtectedMediaUrl('uploads/1/a.jpg')!;
+    await service.manager.putFile(resolved, _bytes);
+
+    await service.invalidate('uploads/1/a.jpg');
+
+    expect(await service.getCachedFile('uploads/1/a.jpg'), isNull);
+  });
+
   test('clear empties the protected media cache', () async {
     final service = MediaCacheService();
     await service.manager.putFile('uploads/1/a.jpg', _bytes);
