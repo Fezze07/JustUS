@@ -77,7 +77,7 @@ The Flutter client uses a **hybrid architecture** by design:
 #### `POST /api/v1/media/complete`
 - **Controller**: `completeUploadController` ([`media.routes.js`](file:///f:/JustUS/Backend/features/media/media.routes.js))
 - **Middleware Chain**: `authenticated()` $\rightarrow$ `capability("can_media_upload")` $\rightarrow$ `limited(mediaRateLimit)` $\rightarrow$ `signed("media-complete")` $\rightarrow$ `validated({ body: completeSchema })`
-- **Behavior**: If `kind === "profile"`, updates `user_profiles.profile_pic_url`. Otherwise upserts a `drive_items` row on the UNIQUE `name`, so a retried completion updates the same row instead of creating a duplicate.
+- **Behavior**: If `kind === "profile"`, updates `user_profiles.profile_pic_url` without enqueuing any notification. If `kind === "drive"`, validates `uploads/{partnershipId}/...` scope and calls the `media_complete_drive_upload` RPC to atomically upsert `drive_items` (on UNIQUE `name`) and enqueue one idempotent `driveItemAdded` job (`idempotency_key = 'drive_item_added:' || item.id`) into `public.notification_outbox` for the accepted partner using `user_profiles.display_name` resolved server-side; if `notification_enqueued` is true, wakes `notificationWorker.js` asynchronously and returns `{ success: true, item }` without waiting for FCM.
 
 #### `GET /api/v1/media/file`
 - **Controller**: `redirectToSignedDownloadController` ([`media.routes.js`](file:///f:/JustUS/Backend/features/media/media.routes.js))

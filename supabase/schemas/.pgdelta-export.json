@@ -81,6 +81,7 @@
     "public/functions/game_get_or_create_question.sql",
     "public/functions/favorites_change_probe.sql",
     "public/functions/notification_outbox_claim.sql",
+    "public/functions/media_complete_drive_upload.sql",
     "_cluster/publications.sql"
   ],
   "profile": "supabase",
@@ -104,6 +105,7 @@
     "public/functions/game_pick_question.sql",
     "public/functions/game_update_question_status.sql",
     "public/functions/logs_cleanup.sql",
+    "public/functions/media_complete_drive_upload.sql",
     "public/functions/missyou_send.sql",
     "public/functions/mood_set.sql",
     "public/functions/notification_outbox_claim.sql",

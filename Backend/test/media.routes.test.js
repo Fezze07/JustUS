@@ -60,18 +60,30 @@ jest.mock("../utils/misc/partnershipUtils", () => ({
   isPartnershipMember: jest.fn(async () => true),
 }));
 
-const { adminSupabase, authenticateToken, deleteObject, resetRateLimitState } = require("../all_imports");
+jest.mock("../features/notifications/notificationWorker", () => ({
+  triggerNotificationWorker: jest.fn(),
+}));
+
+const {
+  adminSupabase,
+  authenticateToken,
+  deleteObject,
+  resetRateLimitState,
+} = require("../all_imports");
 const {
   getPartnerId,
   getPartnershipId,
   isPartnershipMember,
 } = require("../utils/misc/partnershipUtils");
+const { triggerNotificationWorker } = require("../features/notifications/notificationWorker");
 const { createApp } = require("../app");
 
 describe("media routes", () => {
   beforeEach(() => {
     adminSupabase.from.mockReset();
+    adminSupabase.rpc.mockReset();
     deleteObject.mockClear();
+    triggerNotificationWorker.mockClear();
     getPartnerId.mockReset();
     getPartnerId.mockResolvedValue(77);
     getPartnershipId.mockReset();
@@ -508,25 +520,18 @@ describe("media routes", () => {
     expect(adminSupabase.from).not.toHaveBeenCalled();
   });
 
-  test("upserts drive metadata after a successful upload completion", async () => {
-    const driveItemsQuery = createQueryBuilder({
-      upsert: jest.fn(() => driveItemsQuery),
-      select: jest.fn(() => driveItemsQuery),
-      single: jest.fn().mockResolvedValue({
-        data: {
+  test("completes drive upload atomically via RPC and wakes notification worker", async () => {
+    adminSupabase.rpc.mockResolvedValueOnce({
+      data: {
+        item: {
           id: 10,
           name: "uploads/5/test-memory.jpg",
           partnership_id: 5,
         },
-        error: null,
-      }),
-    });
-
-    adminSupabase.from.mockImplementation((table) => {
-      if (table === "drive_items") {
-        return driveItemsQuery;
-      }
-      throw new Error(`Unexpected table: ${table}`);
+        notification_enqueued: true,
+        notification_job_id: 101,
+      },
+      error: null,
     });
 
     const app = createApp();
@@ -546,34 +551,40 @@ describe("media routes", () => {
     expect(response.body.success).toBe(true);
     expect(response.body.item.id).toBe(10);
     expect(getPartnershipId).toHaveBeenCalledWith(42);
-    expect(driveItemsQuery.upsert).toHaveBeenCalledWith(
-      {
-        partnership_id: 5,
-        type: "image",
-        name: "uploads/5/test-memory.jpg",
-        original_name: "memory.jpg",
-        mime_type: "image/jpeg",
-        size: 4096,
-        metadata: {
-          thumbnail: "uploads/5/test-thumb.jpg",
-          source: "backend-signed-url",
-        },
+    expect(adminSupabase.rpc).toHaveBeenCalledWith("media_complete_drive_upload", {
+      p_actor_id: 42,
+      p_partnership_id: 5,
+      p_type: "image",
+      p_name: "uploads/5/test-memory.jpg",
+      p_original_name: "memory.jpg",
+      p_mime_type: "image/jpeg",
+      p_size: 4096,
+      p_metadata: {
+        thumbnail: "uploads/5/test-thumb.jpg",
+        source: "backend-signed-url",
       },
-      { onConflict: "name" }
-    );
+    });
+    expect(triggerNotificationWorker).toHaveBeenCalledTimes(1);
   });
 
-  test("a retried completion upserts on name instead of inserting a duplicate", async () => {
-    const driveItemsQuery = createQueryBuilder({
-      upsert: jest.fn(() => driveItemsQuery),
-      select: jest.fn(() => driveItemsQuery),
-      single: jest.fn().mockResolvedValue({
-        data: { id: 10, name: "uploads/5/test-memory.jpg" },
+  test("a retried completion deduplicates via the RPC and does not wake worker twice", async () => {
+    adminSupabase.rpc
+      .mockResolvedValueOnce({
+        data: {
+          item: { id: 10, name: "uploads/5/test-memory.jpg" },
+          notification_enqueued: true,
+          notification_job_id: 101,
+        },
         error: null,
-      }),
-    });
-
-    adminSupabase.from.mockImplementation(() => driveItemsQuery);
+      })
+      .mockResolvedValueOnce({
+        data: {
+          item: { id: 10, name: "uploads/5/test-memory.jpg" },
+          notification_enqueued: false,
+          notification_job_id: null,
+        },
+        error: null,
+      });
 
     const app = createApp();
     const payload = {
@@ -590,14 +601,55 @@ describe("media routes", () => {
 
     expect(first.status).toBe(200);
     expect(retry.status).toBe(200);
-    expect(driveItemsQuery.upsert).toHaveBeenCalledTimes(2);
-    expect(driveItemsQuery.upsert).toHaveBeenLastCalledWith(
-      expect.objectContaining({ name: "uploads/5/test-memory.jpg" }),
-      { onConflict: "name" }
-    );
+    expect(adminSupabase.rpc).toHaveBeenCalledTimes(2);
+    expect(triggerNotificationWorker).toHaveBeenCalledTimes(1);
   });
 
-  test("updates user_profiles.profile_pic_url on profile upload completion", async () => {
+  test("returns DB-WRITE-001 and skips worker wakeup when atomic completion RPC fails", async () => {
+    adminSupabase.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: "simulated outbox insert failure" },
+    });
+
+    const response = await request(createApp())
+      .post("/api/v1/media/complete")
+      .send({
+        kind: "drive",
+        type: "image",
+        filename: "uploads/5/test-memory.jpg",
+        originalName: "memory.jpg",
+        mimeType: "image/jpeg",
+        size: 4096,
+      });
+
+    expect(response.status).toBe(500);
+    expect(response.body.error.code).toBe("DB-WRITE-001");
+    expect(triggerNotificationWorker).not.toHaveBeenCalled();
+  });
+
+  test("maps AUTH-FAIL-004 raised by atomic completion RPC without waking worker", async () => {
+    adminSupabase.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: "AUTH-FAIL-004: Partnership membership required" },
+    });
+
+    const response = await request(createApp())
+      .post("/api/v1/media/complete")
+      .send({
+        kind: "drive",
+        type: "image",
+        filename: "uploads/5/test-memory.jpg",
+        originalName: "memory.jpg",
+        mimeType: "image/jpeg",
+        size: 4096,
+      });
+
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe("AUTH-FAIL-004");
+    expect(triggerNotificationWorker).not.toHaveBeenCalled();
+  });
+
+  test("updates user_profiles.profile_pic_url on profile upload completion without queueing drive notifications", async () => {
     const profilesQuery = createQueryBuilder();
     adminSupabase.from.mockImplementation((table) => {
       if (table === "user_profiles") {
@@ -623,6 +675,8 @@ describe("media routes", () => {
       filename: "profile/42/avatar.jpg",
     });
     expect(getPartnershipId).not.toHaveBeenCalled();
+    expect(adminSupabase.rpc).not.toHaveBeenCalled();
+    expect(triggerNotificationWorker).not.toHaveBeenCalled();
     expect(profilesQuery.update).toHaveBeenCalledWith({
       profile_pic_url: "profile/42/avatar.jpg",
     });

@@ -7,6 +7,7 @@ const {
   getPartnershipId,
   getPartnerId,
   isPartnershipMember,
+  triggerNotificationWorker,
   AppError,
   assertDbSuccess,
 } = require("../../all_imports");
@@ -116,52 +117,73 @@ async function completeProfileUpload(userId, payload) {
   };
 }
 
-async function completeDriveUpload(userId, payload) {
-  const { filename, originalName, mimeType, size, type, metadata } = payload;
-  const thumbnail = metadata?.thumbnail;
+function throwDriveCompletionRpcError(result) {
+  const message = String(result?.error?.message || "");
+  if (message.startsWith("AUTH-FAIL-004")) {
+    throw new AppError({ errorKey: "AUTH_FAIL_004", message, cause: result.error });
+  }
+  if (message.startsWith("API-VALIDATION-001")) {
+    throw new AppError({ errorKey: "API_VALIDATION_001", message, cause: result.error });
+  }
+  return assertDbSuccess(result, "DB_WRITE_001");
+}
 
+function assertDriveKeyRoots(filename, thumbnail) {
   if (parseStorageKey(filename)?.root !== "uploads") {
     throw new AppError({ errorKey: "AUTH_FAIL_004", message: "Invalid storage key" });
   }
   if (thumbnail != null && parseStorageKey(thumbnail)?.root !== "uploads") {
     throw new AppError({ errorKey: "AUTH_FAIL_004", message: "Invalid thumbnail storage key" });
   }
+}
 
+async function resolveDrivePartnershipId(userId) {
   const partnershipId = await getPartnershipId(userId);
   if (partnershipId == null) {
     throw new AppError({ errorKey: "API_VALIDATION_001", message: "No partner found" });
   }
+  return Number(partnershipId);
+}
+
+async function completeDriveUpload(userId, payload) {
+  const { filename, originalName, mimeType, size, type, metadata } = payload;
+  const thumbnail = metadata?.thumbnail;
+
+  assertDriveKeyRoots(filename, thumbnail);
+  const partnershipId = await resolveDrivePartnershipId(userId);
 
   assertCompletionKeys({
     filename,
     thumbnail,
     expectedRoot: "uploads",
-    expectedScopeId: Number(partnershipId),
+    expectedScopeId: partnershipId,
   });
 
-  const item = assertDbSuccess(
-    await adminSupabase
-      .from("drive_items")
-      .upsert({
-        partnership_id: partnershipId,
-        type,
-        name: filename,
-        original_name: originalName,
-        mime_type: mimeType,
-        size,
-        metadata: {
-          ...metadata,
-          source: "backend-signed-url",
-        },
-      }, { onConflict: "name" })
-      .select()
-      .single(),
-    "DB_WRITE_001"
-  );
+  const rpcResult = await adminSupabase.rpc("media_complete_drive_upload", {
+    p_actor_id: userId,
+    p_partnership_id: partnershipId,
+    p_type: type,
+    p_name: filename,
+    p_original_name: originalName,
+    p_mime_type: mimeType,
+    p_size: size,
+    p_metadata: {
+      ...metadata,
+      source: "backend-signed-url",
+    },
+  });
+
+  const completion = rpcResult?.error
+    ? throwDriveCompletionRpcError(rpcResult)
+    : rpcResult.data;
+
+  if (completion?.notification_enqueued) {
+    triggerNotificationWorker();
+  }
 
   return {
     success: true,
-    item,
+    item: completion?.item ?? null,
   };
 }
 

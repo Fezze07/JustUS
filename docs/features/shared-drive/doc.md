@@ -152,12 +152,12 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
    - The thumbnail storage key is passed in `metadata.thumbnail` to `/complete-upload` and stored in `drive_items.metadata` (JSONB) — no new column.
 
 5. **Backend Database Registration**
-   - File: [media_service.dart:118-132](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L118-L132) & [mediaWorkflow.service.js:54-117](file:///f:/JustUS/Backend/features/media/mediaWorkflow.service.js#L54-L117)
-   - Flutter sends `POST /api/v1/media/complete-upload` containing `{ kind, type, filename, originalName, mimeType, size, metadata }`, where `mimeType` is the effective (post-compression) type and `originalName` keeps the user's original filename.
+   - File: [media_service.dart:118-132](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L118-L132) & [mediaWorkflow.service.js](file:///f:/JustUS/Backend/features/media/mediaWorkflow.service.js)
+   - Flutter sends `POST /api/v1/media/complete` containing `{ kind, type, filename, originalName, mimeType, size, metadata }`, where `mimeType` is the effective (post-compression) type and `originalName` keeps the user's original filename.
    - Backend `registerCompletedUpload()`:
      - Validates exact 3-segment key format (`parseStorageKey()`) and ownership (`assertCompletionKeys()`): `kind === 'profile'` requires `profile/{user.profileId}/...`, while `kind === 'drive'` requires `uploads/{partnershipId}/...` for both `filename` and `metadata.thumbnail`, matching the server-resolved partnership (`getPartnershipId(user.profileId)`), rejecting mismatches with `AUTH-FAIL-004`.
-     - **Profile Picture Flow** (`kind === 'profile'`): Updates `user_profiles.profile_pic_url = filename` for `user_id = user.profileId`.
-     - **Drive Item Flow** (`kind === 'drive'`): Resolves the caller's partnership via `getPartnershipId()` (accepted first, then the latest `cancelled` partnership). Upserts `name` (R2 key, UNIQUE), `original_name` and `partnership_id` into `public.drive_items`, returning the matching `item` object. A retried completion updates the existing row instead of creating a duplicate.
+     - **Profile Picture Flow** (`kind === 'profile'`): Updates `user_profiles.profile_pic_url = filename` for `user_id = user.profileId` and never enqueues a Drive notification.
+     - **Drive Item Flow** (`kind === 'drive'`): Resolves the caller's partnership via `getPartnershipId()` (accepted first, then the latest `cancelled` partnership) and calls the `media_complete_drive_upload` SQL RPC, which atomically upserts `drive_items` (`ON CONFLICT (name)`) and (when `partnerships.status = 'accepted'`) inserts a single `driveItemAdded` job into `public.notification_outbox` with `idempotency_key = 'drive_item_added:' || item.id` and `partnerName` resolved from `user_profiles.display_name`. When a new outbox job is inserted, `triggerNotificationWorker()` wakes the background worker without waiting for FCM, and `/media/complete` returns `{ success: true, item }`. A retried completion updates the existing row and returns the same item without duplicating either the row or the notification job.
 
 6. **Realtime Sync & Partner Notification**
    - File: [drive_repository.dart:73-78](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L73-L78) & [refetch_realtime_handler.dart](file:///f:/JustUS/Flutter/lib/core/realtime/refetch_realtime_handler.dart)
@@ -351,7 +351,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Image Upload & Compression | **IMPLEMENTED** | `FlutterImageCompress` (~80% quality JPEG) |
 | Video Upload & Compression | **IMPLEMENTED** | `LightCompressor` (`VideoQuality.medium`) |
 | Audio & Document Upload API | **IMPLEMENTED** | Supported in `MediaService` & Backend API; now reachable from the bottom sheet via `file_picker` |
-| Idempotent Upload Completion | **IMPLEMENTED** | `drive_items.name` is UNIQUE and `/complete` upserts on `name`, so a timeout retry or double tap returns the same row instead of duplicating it |
+| Idempotent Upload Completion | **IMPLEMENTED** | `media_complete_drive_upload` atomically upserts `drive_items` on UNIQUE `name` and enqueues one idempotent `driveItemAdded` outbox job (`drive_item_added:<item_id>`), so timeout retries never duplicate the item or notification |
 | Cloudflare R2 Presigned PUT URLs | **IMPLEMENTED** | S3 `PutObjectCommand` (300s lifetime) |
 | Cloudflare R2 Presigned GET Redirect | **IMPLEMENTED** | `GET /api/v1/media/file` (300s lifetime) |
 | Local Media Disk Cache | **IMPLEMENTED** | `MediaCacheManager` (30-day stale period) |

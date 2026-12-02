@@ -123,7 +123,8 @@ DECLARE
     'public.device_purge_dead_sessions()',
     'public.session_is_live(uuid)',
     'public.game_update_question_status()',
-    'public.notification_outbox_claim(text, integer, integer)'
+    'public.notification_outbox_claim(text, integer, integer)',
+    'public.media_complete_drive_upload(integer, integer, text, text, text, text, bigint, jsonb)'
   ];
   v_sig    text;
   v_offend text := '';
