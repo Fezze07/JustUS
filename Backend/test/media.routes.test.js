@@ -60,7 +60,7 @@ jest.mock("../utils/misc/partnershipUtils", () => ({
   isPartnershipMember: jest.fn(async () => true),
 }));
 
-const { adminSupabase, deleteObject, resetRateLimitState } = require("../all_imports");
+const { adminSupabase, authenticateToken, deleteObject, resetRateLimitState } = require("../all_imports");
 const {
   getPartnerId,
   getPartnershipId,
@@ -161,6 +161,52 @@ describe("media routes", () => {
         "metadata->>thumbnail",
         "uploads/5/memory_thumb.jpg",
       );
+    });
+
+    test("allows the other accepted partner to download shared Drive items and thumbnails", async () => {
+      mockMediaTables({ driveByName: driveItemRow() });
+      authenticateToken.mockImplementationOnce((req, _res, next) => {
+        req.user = {
+          id: "auth-user-2",
+          profileId: 77,
+          publicEmail: "partner@example.com",
+          capabilities: ["can_media_upload"],
+          role: "user",
+        };
+        next();
+      });
+
+      const response = await request(createApp())
+        .get("/api/v1/media/file")
+        .query({ filename: "uploads/5/memory.jpg" });
+
+      expect(response.status).toBe(302);
+      expect(response.headers.location).toBe(
+        "https://r2.test.local/download/uploads/5/memory.jpg",
+      );
+      expect(isPartnershipMember).toHaveBeenCalledWith(5, 77);
+
+      mockMediaTables({ driveByThumbnail: driveItemRow() });
+      authenticateToken.mockImplementationOnce((req, _res, next) => {
+        req.user = {
+          id: "auth-user-2",
+          profileId: 77,
+          publicEmail: "partner@example.com",
+          capabilities: ["can_media_upload"],
+          role: "user",
+        };
+        next();
+      });
+
+      const thumbResponse = await request(createApp())
+        .get("/api/v1/media/file")
+        .query({ filename: "uploads/5/memory_thumb.jpg" });
+
+      expect(thumbResponse.status).toBe(302);
+      expect(thumbResponse.headers.location).toBe(
+        "https://r2.test.local/download/uploads/5/memory_thumb.jpg",
+      );
+      expect(isPartnershipMember).toHaveBeenCalledWith(5, 77);
     });
 
     test("denies a legacy user-scoped Drive key when it mismatches the partnership_id", async () => {

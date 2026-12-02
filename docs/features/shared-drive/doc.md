@@ -35,7 +35,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
 ┌───────────────────────────────────────┐            │
 │         CLOUDFLARE R2 BUCKET          │            │
 │  Direct S3 Object Storage             │            │
-│  Keys: uploads/{userId}/{uuid}-{name} │            │
+│  Keys: uploads/{partnershipId}/{uuid}-{name} │            │
 └───────────────────────────────────────┘            │
                                                      │
 ┌────────────────────────────────────────────────────┴────────────────────┐
@@ -132,7 +132,8 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
      - Checks user capability `can_upload_large` if `size > 5 MB` (`largeUploadThresholdBytes`).
      - Validates size <= `maxUploadBytes` (15 MB) and checks allowed MIME types in `r2.service.js`.
      - Sanitizes the uploaded filename into a safe base name; its extension comes from the effective upload name (the compressed container), while the `Content-Type` comes from the matching effective MIME.
-     - Builds object key: `uploads/{userId}/{timestamp}-{uuid}-{basename}{extension}` (or `profile/{userId}/...` when `folder: "profile"`). The folder is allowlisted to those two roots; `buildObjectKey` maps anything else to `uploads/`.
+     - For Drive uploads (`folder` omitted or `"uploads"`), resolves the caller's accepted partnership server-side via `getPartnershipId(userId, { acceptedOnly: true })` (rejecting unpaired or cancelled callers with `API-VALIDATION-007`) and builds `uploads/{partnershipId}/{timestamp}-{uuid}-{basename}{extension}`, ignoring any partnership ID sent by the client.
+     - For profile uploads (`folder: "profile"`), builds `profile/{userId}/{timestamp}-{uuid}-{basename}{extension}` without requiring a partnership. The folder is allowlisted to those two roots; `buildObjectKey` maps anything else to `uploads/`.
      - Uses `@aws-sdk/s3-request-presigner` `getSignedUrl` with `PutObjectCommand` to generate an S3 presigned PUT URL valid for **300 seconds (5 minutes)** (`mediaUploadUrlExpiresSeconds`).
    - Returns `{ success: true, uploadUrl, filename, expiresIn }`.
 
@@ -145,7 +146,7 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
 4b. **Thumbnail Generation & Upload (image and video drive items, best-effort)**
    - File: [compression_service.dart:26-70](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart#L26-L70) & [media_service.dart:107-116](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L107-L116)
    - For image and video drive uploads (`skipRegistration == false`), `CompressionService.createThumbnail` produces a small (≤320 px, ~70% quality) JPEG. Videos first extract their first frame with `LightCompressor.getVideoThumbnail` (`CompressionService.createVideoThumbnail`), then run the same image thumbnail pipeline.
-   - A second `POST /media/upload-url` (existing endpoint, `thumb.jpg` filename) yields a fresh presigned URL; the thumb is PUT to R2 under the same `uploads/{userId}/...` prefix.
+   - A second `POST /media/upload-url` (existing endpoint, `thumb.jpg` filename) yields a fresh presigned URL; the thumb is PUT to R2 under the same `uploads/{partnershipId}/...` prefix.
    - Any presign/PUT failure is logged and results in **no thumbnail** (never fails the main upload).
    - The generated thumbnail (and, for videos, the extracted frame) is deleted after the PUT attempt.
    - The thumbnail storage key is passed in `metadata.thumbnail` to `/complete-upload` and stored in `drive_items.metadata` (JSONB) — no new column.
@@ -154,7 +155,7 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
    - File: [media_service.dart:118-132](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L118-L132) & [mediaWorkflow.service.js:54-117](file:///f:/JustUS/Backend/features/media/mediaWorkflow.service.js#L54-L117)
    - Flutter sends `POST /api/v1/media/complete-upload` containing `{ kind, type, filename, originalName, mimeType, size, metadata }`, where `mimeType` is the effective (post-compression) type and `originalName` keeps the user's original filename.
    - Backend `registerCompletedUpload()`:
-     - Verifies that `filename` and `metadata.thumbnail` (when present) carry the caller's profile id as the path segment immediately before the file name, rejecting a foreign key with `AUTH-FAIL-004`.
+     - Validates exact 3-segment key format (`parseStorageKey()`) and ownership (`assertCompletionKeys()`): `kind === 'profile'` requires `profile/{user.profileId}/...`, while `kind === 'drive'` requires `uploads/{partnershipId}/...` for both `filename` and `metadata.thumbnail`, matching the server-resolved partnership (`getPartnershipId(user.profileId)`), rejecting mismatches with `AUTH-FAIL-004`.
      - **Profile Picture Flow** (`kind === 'profile'`): Updates `user_profiles.profile_pic_url = filename` for `user_id = user.profileId`.
      - **Drive Item Flow** (`kind === 'drive'`): Resolves the caller's partnership via `getPartnershipId()` (accepted first, then the latest `cancelled` partnership). Upserts `name` (R2 key, UNIQUE), `original_name` and `partnership_id` into `public.drive_items`, returning the matching `item` object. A retried completion updates the existing row instead of creating a duplicate.
 
@@ -194,7 +195,7 @@ DriveScreen context menu → DriveState.deleteItem(id) (optimistic removal + cac
 - Obsolete direct SQL deletion (`sbClient.from('drive_items').delete()`) was replaced by this backend endpoint so R2 cleanup can never leave a dangling row (row delete is the transactional step; R2 is a best-effort side effect).
 - The client treats a `DB-NOT_FOUND-001` response (`drive_repository.dart` `_isAlreadyDeleted`) as success, so a lost-response retry does not restore an already-deleted item locally.
 - `media-complete` also completes a file whose signed URL was issued while the pair was `accepted`: if the partnership is now `cancelled` it resolves the cancelled partnership's id via `getPartnershipId()` and upserts the row against it (cascade-deleted if the partner accepts, kept if they decline). `createUploadUrl` stays accepted-only, so no new upload can start while cancelled; once the row is gone the completion fails and the object is reclaimed by the orphan sweep.
-- The same R2 deletion primitive (`deleteObjectsByPrefix`) is reused by the account wipe to purge all objects under a user's prefixes, and by the partnership cancellation acceptance endpoint, which sweeps `uploads/<user1>/` and `uploads/<user2>/` for the ex-couple — never `profile/<uid>/`. Failures are logged and the orphan sweep catches leftovers; the database delete is not rolled back.
+- The same R2 deletion primitive (`deleteObjectsByPrefix`) is reused by the account wipe to purge `uploads/{partnershipId}/` (when paired with an accepted partnership) plus `profile/{userId}/` and `profile/{partnerId}/`, and by the partnership cancellation acceptance endpoint, which sweeps `uploads/{partnershipId}/` for the dissolved partnership — never `profile/{uid}/`. Failures are logged and the orphan sweep catches leftovers; the database delete is not rolled back.
 
 ---
 
@@ -243,9 +244,9 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 - **Signed Download Route**: `GET /api/v1/media/file?filename=...`
   - Requires `Authorization: Bearer <token>` **and** `X-Device-Fingerprint`: the auth middleware hashes the header and compares it with `session_bindings.device_fingerprint_hash`, rejecting a missing or mismatched value with `AUTH_FAIL_006` (401) once the session is bound. The Flutter client sends both headers on every protected media request via `ApiService.authHeaders`.
   - Validates caller authentication.
-  - Only accepts keys rooted at `uploads/<userId>/` or `profile/<userId>/`; a key outside those roots is rejected before any signing.
-  - Resolves a drive object by `drive_items.name = filename` **or** `drive_items.metadata->>thumbnail = filename`, then confirms both the caller and the key's owner segment are members of the item's accepted partnership.
-  - Falls back to `user_profiles.profile_pic_url = filename`, allowing the profile owner or their accepted partner.
+  - Only accepts exact 3-segment keys rooted at `uploads/{partnershipId}/` or `profile/{userId}/` (positive integer ID, no nested paths); a key outside those formats is rejected with `AUTH-FAIL-004` before any DB lookup or signing.
+  - For `uploads/` keys, resolves `drive_items` by `name = filename` **or** `metadata->>thumbnail = filename` (never `user_profiles`), confirms `drive_items.partnership_id` matches the key's partnership ID, and verifies the caller is a member of that accepted partnership (`isPartnershipMember()`).
+  - For `profile/` keys, resolves `user_profiles.profile_pic_url = filename` (never `drive_items`), confirms `user_profiles.user_id` matches the key's user ID, and allows only the profile owner or their accepted partner.
   - Generates S3 `GetObjectCommand` presigned URL and returns an HTTP `302 Redirect` to Cloudflare R2.
 
 ### Disk Caching Architecture (`MediaCacheManager`)
@@ -358,7 +359,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Paginated Favorites Subsystem | **IMPLEMENTED** | Dedicated 30-item `v_drive_dashboard` pages filtered by `is_favorite` |
 | Emoji Reactions Subsystem | **IMPLEMENTED** | `public.drive_item_reactions` + `emoji_get_or_create` |
 | Profile Picture Upload | **IMPLEMENTED** | Custom R2 folder `profile/` + `user_profiles` update |
-| R2 Storage Deletion Cleanup | **IMPLEMENTED** | `POST /api/v1/media/delete` deletes row first + best-effort R2 object; orphan safety net via `retentionJob.sweepStaleOrphanObjects` (24 h); wipe purges all user-prefix objects |
+| R2 Storage Deletion Cleanup | **IMPLEMENTED** | `POST /api/v1/media/delete` deletes row first + best-effort R2 object/thumbnail cleanup scoped to `uploads/{partnership_id}/`; orphan safety net via `retentionJob.sweepStaleOrphanObjects` (24 h); wipe purges the accepted `uploads/{partnershipId}/` prefix plus member `profile/{userId}/` prefixes |
 | Failed Upload-Completion Orphan Cleanup | **IMPLEMENTED** | PUT-to-R2-then-`/complete-upload` interruption (`media_service.dart`) leaves an object for ≤24 h; `retentionJob.sweepStaleOrphanObjects` (6-hour cadence, `ORPHAN_MAX_AGE_MS` 24 h, `uploads/` + `profile/` prefixes vs `drive_items.name` / `user_profiles.profile_pic_url`) reclaims it — no permanent orphan accumulation (todo 5.3) |
 | 15 MB Upload Size Cap | **IMPLEMENTED** | Deliberate 15 MB hard cap on source files: client fast-fail pre-compression (`CompressionService.isWithinSizeLimit`, media_service.dart:54) + backend presign validation on the post-compression `size` (`env.maxUploadBytes`) — intended behavior (todo 5.4), not a defect |
 | Media Thumbnail Generation | **IMPLEMENTED** | Client-side ≤320 px JPEG (`CompressionService.createThumbnail`, `FlutterImageCompress`) generated at upload for image and video drive items (videos extract their first frame with `LightCompressor.getVideoThumbnail` first), stored as a `*_thumb.jpg` object in R2 (2nd presigned URL, best-effort) with its key in `drive_items.metadata.thumbnail` (JSONB); grid + favorites render `DriveItem.contentThumb` and show a type placeholder when it is missing — never the full-size object. Tap loads the full file |

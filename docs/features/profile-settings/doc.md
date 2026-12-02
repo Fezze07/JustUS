@@ -78,8 +78,8 @@ Profile Screen (Debug) → Tap Wipe Data → Confirmation Dialog → User Confir
   → Backend Executes RPC debug_wipe_couple_data(userId)
   → PostgreSQL deletes the accepted couple's shared rows and both members'
     user-scoped rows (an unpaired caller clears only their own user-scoped rows)
-  → Backend enumerates & deletes R2 objects under uploads/{userId}/, profile/{userId}/,
-    and, when paired, uploads/{partnerId}/, profile/{partnerId}/ (r2.service deleteObjectsByPrefix)
+  → Backend enumerates & deletes R2 objects under profile/{userId}/ and, when paired
+    (accepted partnership), uploads/{partnershipId}/ and profile/{partnerId}/ (r2.service deleteObjectsByPrefix)
   → StorageService.clearAppCache() → CacheService.clearAll() → emptyAppMediaCaches() → Clear In-Memory Providers
   → RealtimeSyncService.refreshChannel() → Profile Reloaded (Empty State)
   → On failure: RealtimeSyncService.resume() → processing restored + full state refresh
@@ -138,7 +138,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 
 ### Controllers & Routes
 - [`user.routes.js`](file:///f:/JustUS/Backend/features/user/user.routes.js): Defines `POST /api/v1/users/wipe`, guarded by authentication (`authenticated()`), rate limiting (`userRateLimit`: max 5 requests per window) and HMAC signing (`signed("user-wipe")`).
-- [`user.controller.js`](file:///f:/JustUS/Backend/features/user/user.controller.js): Implements `wipeUserDataController`, extracting `userId = req.user.profileId`, executing RPC `debug_wipe_couple_data`, then deleting the R2 objects under the user's and their accepted partner's prefixes via `deleteUserR2Objects` (`uploads/{id}/`, `profile/{id}/`). A partner-lookup read error stops the wipe with `DB-READ-001` (500) instead of deleting only the caller's prefixes and leaving partner media behind.
+- [`user.controller.js`](file:///f:/JustUS/Backend/features/user/user.controller.js): Implements `wipeUserDataController`, extracting `userId = req.user.profileId`, executing RPC `debug_wipe_couple_data`, then deleting R2 objects via `deleteUserR2Objects` (`profile/{userId}/`, plus `uploads/{partnershipId}/` and `profile/{partnerId}/` when paired with an accepted partnership; never `uploads/{userId}/`). A partnership- or partner-lookup read error stops the wipe with `DB-READ-001` (500) before deleting any R2 prefix.
 - [`mediaWorkflow.service.js`](file:///f:/JustUS/Backend/features/media/mediaWorkflow.service.js): Implements signed upload creation (`createPresignedUpload`) and registration (`registerCompletedUpload`). When `kind === 'profile'`, updates `user_profiles.profile_pic_url` directly.
 
 ---
@@ -251,7 +251,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 | **Supabase PostgreSQL** | `pending` / `cancelled` partnership rows and their shared data | **SURVIVES** | Only an `accepted` partnership is a couple; invitations and frozen cancellations are not wiped. |
 | **Supabase PostgreSQL** | `public.users` / `public.user_profiles` | **SURVIVES** | User account and profile rows are **NOT** deleted (profile picture URL is reset to `NULL`). Auth credentials remain valid. |
 | **Supabase Auth** | `auth.users` / `auth.sessions` | **SURVIVES** | Active auth user and JWT sessions remain active. |
-| **Cloudflare R2** | Physical Storage Files (`uploads/{userId}/`, `profile/{userId}/`, and partner prefixes) | **DELETED** | `wipeUserDataController` enumerates objects by prefix (`r2.service` `listObjectKeys` + batched `DeleteObjectsCommand`) after the DB RPC succeeds. |
+| **Cloudflare R2** | Physical Storage Files (`profile/{userId}/`, plus `uploads/{partnershipId}/` and `profile/{partnerId}/` when paired) | **DELETED** | `wipeUserDataController` enumerates objects by prefix (`r2.service` `listObjectKeys` + batched `DeleteObjectsCommand`) after the DB RPC succeeds. |
 | **Local Storage** | `SharedPreferences` (App Cache) | **DELETED** | `StorageService.clearAppCache()` removes feature-cache keys (`bucket_list`, `drive_cache`, `mood_*`, etc.). |
 | **Local Storage** | `SharedPreferences` (`chk_*` checkpoints) | **DELETED** | `wipeAppData` also calls `CacheService.clearAll()` (F-SC10 resolved). |
 | **Local Storage** | `SharedPreferences` (`username`, `partner_display_name`) | **SURVIVES** | Deliberate — display names are a cosmetic convenience; tokens stay for an active session. |
@@ -338,7 +338,7 @@ No known bugs remain in the account-wipe flow. The R2 object cleanup and the del
 | Manual Update Check from Profile | **IMPLEMENTED** | Setting tile & app version tap trigger manual update check via `UpdateService` with `showNoUpdateToast: true`, so an up-to-date answer is reported instead of silently ignored; covered by `test/version_update_test.dart` |
 | Session Logout | **IMPLEMENTED** | Clears tokens, local storage, closes WebSocket connection |
 | Password Change Navigation | **IMPLEMENTED** | Wired submit form with reauthentication, loading state, localized validation & error handling |
-| Account Data Wipe (Debug) | **IMPLEMENTED** | Purges PostgreSQL, R2 objects (`uploads/` + `profile/` prefixes for user & partner), & local app cache; secure storage (tokens) intentionally retained |
+| Account Data Wipe (Debug) | **IMPLEMENTED** | Purges PostgreSQL, R2 objects (`uploads/{partnershipId}/` for accepted couples + member `profile/` prefixes), & local app cache; secure storage (tokens) intentionally retained |
 | Partnership Cancellation Request | **IMPLEMENTED** | Danger tile shown only when paired; simple confirmation dialog; `partnership_request_cancel` + `cancellationRequested` push; success replaces the route with `PartnerScreen`; cooldown/errors stay on Profile |
 
 ---
