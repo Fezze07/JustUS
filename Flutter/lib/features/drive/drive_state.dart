@@ -567,9 +567,10 @@ class DriveState extends BaseState with CheckpointMixin {
   // ---------------------------------------------------------------------------
   Future<void> addFileItemR2({
     required String filePath,
-    required String mimeType,
+    required String? mimeType,
   }) async {
-    final type = MediaService.mediaTypeForMime(mimeType);
+    final type =
+        mimeType == null ? null : MediaService.mediaTypeForMime(mimeType);
     if (type == null) {
       setMessage(LanguageHelper.appLoc.drive_unsupportedFile);
       return;
