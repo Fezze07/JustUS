@@ -569,17 +569,17 @@ class DriveState extends BaseState with CheckpointMixin {
     required String filePath,
     required String mimeType,
   }) async {
+    final type = MediaService.mediaTypeForMime(mimeType);
+    if (type == null) {
+      setMessage(LanguageHelper.appLoc.drive_unsupportedFile);
+      return;
+    }
+
     _isUploading = true;
     notifyListeners();
 
     await runSafe(() async {
       setMessage(LanguageHelper.appLoc.drive_uploadInProgress);
-      final type = switch (true) {
-        _ when mimeType.startsWith('image') => MediaType.image,
-        _ when mimeType.startsWith('video') => MediaType.video,
-        _ when mimeType.startsWith('audio') => MediaType.audio,
-        _ => MediaType.file,
-      };
 
       final result = await _repo.uploadDriveItemToR2(
         filePath: filePath,

@@ -43,6 +43,8 @@ describe("r2.service createUploadUrl", () => {
     ["image", "thumb.jpg", "image/jpeg", ".jpg"],
     ["video", "clip.mp4", "video/mp4", ".mp4"],
     ["audio", "voice.mp3", "audio/mpeg", ".mp3"],
+    ["audio", "voice.aac", "audio/aac", ".aac"],
+    ["audio", "voice.flac", "audio/flac", ".flac"],
     ["file", "notes.pdf", "application/pdf", ".pdf"],
   ])(
     "stores %s Drive uploads under uploads/{partnershipId}/",

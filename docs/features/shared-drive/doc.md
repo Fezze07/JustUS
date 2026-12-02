@@ -205,7 +205,7 @@ DriveScreen context menu → DriveState.deleteItem(id) (optimistic removal + cac
 |---|---|---|---|---|
 | **Image** | `image/jpeg`, `image/png`, `image/webp`, `image/gif` | `FlutterImageCompress` (~80% quality JPEG) | `CachedNetworkImage` via `MediaCacheManager` | `InteractiveViewer` + `ProtectedNetworkImage` |
 | **Video** | `video/mp4`, `video/quicktime`, `video/x-msvideo` | `LightCompressor` (`MediumQuality`) | First-frame thumbnail (`metadata.thumbnail`) via `CachedNetworkImage` with Play Icon overlay; type placeholder if missing | `VideoPlayerController.networkUrl` |
-| **Audio** | `audio/mpeg`, `audio/mp4`, `audio/ogg`, `audio/wav` | None (Original file) | Static `Icons.audiotrack` (payload only in the viewer) | `AudioPlayer` (`audioplayers` package) |
+| **Audio** | `audio/mpeg`, `audio/mp4`, `audio/aac`, `audio/flac`, `audio/ogg`, `audio/wav` | None (Original file) | Static `Icons.audiotrack` (payload only in the viewer) | `AudioPlayer` (`audioplayers` package) |
 | **PDF / File**| `application/pdf`, `application/octet-stream` | None (Original file) | Static `Icons.picture_as_pdf` (payload only in the viewer) | Generic File Icon + Filename text |
 
 ---

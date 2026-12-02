@@ -269,12 +269,24 @@ class MediaService {
       'avi': 'video/x-msvideo',
       'mp3': 'audio/mpeg',
       'm4a': 'audio/mp4',
+      'aac': 'audio/aac',
+      'flac': 'audio/flac',
       'ogg': 'audio/ogg',
       'wav': 'audio/wav',
       'pdf': 'application/pdf',
     };
 
     return map[ext];
+  }
+
+  /// Drive upload type for a MIME string, or `null` when the format is not
+  /// supported (including `application/octet-stream`, which carries no type).
+  static MediaType? mediaTypeForMime(String mimeType) {
+    if (mimeType.startsWith('image/')) return MediaType.image;
+    if (mimeType.startsWith('video/')) return MediaType.video;
+    if (mimeType.startsWith('audio/')) return MediaType.audio;
+    if (mimeType == 'application/pdf') return MediaType.file;
+    return null;
   }
 
   String _inferMime(String path, MediaType type) =>
@@ -286,6 +298,13 @@ enum MediaType { image, video, audio, file }
 const _allowedMimes = {
   MediaType.image: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
   MediaType.video: ['video/mp4', 'video/quicktime', 'video/x-msvideo'],
-  MediaType.audio: ['audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav'],
+  MediaType.audio: [
+    'audio/mpeg',
+    'audio/mp4',
+    'audio/aac',
+    'audio/flac',
+    'audio/ogg',
+    'audio/wav',
+  ],
   MediaType.file: ['application/pdf', 'application/octet-stream'],
 };

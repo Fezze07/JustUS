@@ -129,6 +129,46 @@ void main() {
     expect(find.text(LanguageHelper.appLoc.drive_deleted), findsOneWidget);
   });
 
+  testWidgets('an audio item renders the audio player, not the PDF card',
+      (tester) async {
+    final item = DriveItem(
+      id: 2,
+      type: 'audio',
+      content: 'uploads/5/song.aac',
+      metadata: {'filename': 'song.aac'},
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      isFavorite: 0,
+    );
+    final state = DriveState(repository: _FakeDriveRepository([item]));
+
+    await tester.runAsync(() async {
+      await StorageService.saveDriveItems([item]);
+      await CacheService.saveCheckpoint(
+          CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+      await state.initialLoad();
+      await settleMicrotasks();
+    });
+    state.loadSingleItem(2);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<DriveState>.value(
+        value: state,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('it'),
+          home: DriveItemScreen(itemId: 2),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('song.aac'), findsOneWidget);
+    expect(find.byIcon(Icons.audiotrack), findsOneWidget);
+    expect(find.byIcon(Icons.picture_as_pdf), findsNothing);
+  });
+
   testWidgets('the reaction action uses the shared picker and saves the pick',
       (tester) async {
     final item = _fileItem(1, 'notes.pdf');

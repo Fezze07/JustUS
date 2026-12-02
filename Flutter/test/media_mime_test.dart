@@ -15,6 +15,8 @@ void main() {
       '/tmp/clip.avi': 'video/x-msvideo',
       '/tmp/song.mp3': 'audio/mpeg',
       '/tmp/song.m4a': 'audio/mp4',
+      '/tmp/song.aac': 'audio/aac',
+      '/tmp/song.flac': 'audio/flac',
       '/tmp/song.ogg': 'audio/ogg',
       '/tmp/song.wav': 'audio/wav',
       '/tmp/document.pdf': 'application/pdf',
@@ -30,6 +32,24 @@ void main() {
     expect(MediaService.inferMimeFromPath('/tmp/clip.mkv'), isNull);
     expect(MediaService.inferMimeFromPath('/tmp/archive.zip'), isNull);
     expect(MediaService.inferMimeFromPath('/tmp/no-extension'), isNull);
+  });
+
+  group('mediaTypeForMime', () {
+    test('classifies every supported family, including AAC and FLAC audio', () {
+      expect(MediaService.mediaTypeForMime('image/png'), MediaType.image);
+      expect(MediaService.mediaTypeForMime('video/mp4'), MediaType.video);
+      expect(MediaService.mediaTypeForMime('audio/aac'), MediaType.audio);
+      expect(MediaService.mediaTypeForMime('audio/flac'), MediaType.audio);
+      expect(MediaService.mediaTypeForMime('application/pdf'), MediaType.file);
+    });
+
+    test('rejects formats whose actual type cannot be established', () {
+      expect(
+        MediaService.mediaTypeForMime('application/octet-stream'),
+        isNull,
+      );
+      expect(MediaService.mediaTypeForMime('text/plain'), isNull);
+    });
   });
 
   group('effectiveUpload (27.3)', () {

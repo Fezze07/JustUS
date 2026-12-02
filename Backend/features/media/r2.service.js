@@ -14,7 +14,14 @@ const { env, AppError } = require("../../all_imports");
 const allowedMimeTypes = {
   image: ["image/jpeg", "image/png", "image/webp", "image/gif"],
   video: ["video/mp4", "video/quicktime", "video/x-msvideo"],
-  audio: ["audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav"],
+  audio: [
+    "audio/mpeg",
+    "audio/mp4",
+    "audio/aac",
+    "audio/flac",
+    "audio/ogg",
+    "audio/wav",
+  ],
   file: ["application/pdf", "application/octet-stream"],
 };
 

@@ -58,9 +58,8 @@ class _DriveScreenState extends State<DriveScreen>
 
   Future<void> _uploadFile(XFile file) async {
     if (!mounted) return;
-    final mimeType =
-        file.mimeType ?? MediaService.inferMimeFromPath(file.path);
-    if (mimeType == null) {
+    final mimeType = file.mimeType ?? MediaService.inferMimeFromPath(file.path);
+    if (mimeType == null || MediaService.mediaTypeForMime(mimeType) == null) {
       ErrorHandler.showSnackBar(
         context,
         context.loc.drive_unsupportedFile,
