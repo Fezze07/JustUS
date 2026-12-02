@@ -122,7 +122,8 @@ DECLARE
     'public.user_create_from_auth()',
     'public.device_purge_dead_sessions()',
     'public.session_is_live(uuid)',
-    'public.game_update_question_status()'
+    'public.game_update_question_status()',
+    'public.notification_outbox_claim(text, integer, integer)'
   ];
   v_sig    text;
   v_offend text := '';

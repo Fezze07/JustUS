@@ -1,4 +1,4 @@
-const { asyncHandler, dispatchNotification, AppError } = require("../../all_imports");
+const { asyncHandler, dispatchNotification } = require("../../all_imports");
 
 const sendNotificationController = asyncHandler(async (req, res) => {
   const result = await dispatchNotification({
@@ -7,21 +7,13 @@ const sendNotificationController = asyncHandler(async (req, res) => {
     payload: req.body,
   });
 
-  // Verbose log for debugging background-notification issues
-  console.log(`[notify] Dispatch result: delivered=${result.delivered} failed=${result.failed} devices=${result.deviceCount} invalidRemoved=${result.invalidInstallationsRemoved} configured=${result.configured ?? true}`);
-
-  if (result.deviceCount === 0) {
-    const isPartner = (req.params.type || "partner") === "partner";
-    throw new AppError({
-      errorKey: "DB_NOT_FOUND_001",
-      message: isPartner
-        ? "Partner not found or without a valid installation id"
-        : "Recipient not found or without a valid installation id",
-    });
-  }
-
-  res.status(200).json(result);
+  res.status(202).json({
+    success: true,
+    queued: result.queued ?? true,
+    deduplicated: result.deduplicated ?? false,
+    jobId: result.jobId ?? null,
+    status: result.status ?? "pending",
+  });
 });
 
 module.exports = { sendNotificationController };
-

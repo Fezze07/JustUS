@@ -26,23 +26,31 @@ Twelve event types are defined: `requestAccepted`, `missyou`, `moodUpdated`, `an
 ## The Pipeline
 
 ```
-Feature action (Supabase mutation succeeds)
-  └─ unawaited(notifyPartnerOnce(notificationKey, params))      base_repository.dart:163-174
-        └─ transient ApiService.notifyPartner()                 api_service.dart:387-399
-              └─ POST /api/v1/notify/partner (JWT + HMAC + rate limit 12/min, answerReminder 1/30 min)   notify.routes.js:24-45
-                    └─ sendNotificationController
-                          └─ dispatchNotification(type='partner', senderId)   notify.controller.js
-                                └─ resolveNotificationTarget → partnership_get_accepted_partner(senderId)  service:129-154
-                                      └─ sendNotificationToUser(receiverId, type, key, params)  service:59-105
-                                            ├─ fetchUserDevices → isDeliverableDevice filter   service:30-42,22-29
-                                            ├─ group fids by device.locale ('en' default)      utils:214-224
-                                            ├─ per-locale batch ≤ 500 fids                     utils:272-293
-                                            │     └─ sendMulticastNotification(buildFcmMessage)  fcm-key.js
-                                            │           - localizes title/body (LOCALIZATIONS) utils:32-132
-                                            │           - android: priority high, apns: priority 10
-                                            │           - retry up to 3x (500ms * attempt)      utils:226-241
-                                            └─ deleteInvalidInstallations(userId, post-delivery)  service:43-57,92
-                                                  └─ logs_notifications + notification.delivery_summary
+Feature actions (HTTP client or backend triggers):
+  └─ POST /api/v1/notify/partner (JWT + HMAC + rate limit 12/min, answerReminder 1/30 min)   notify.routes.js
+        └─ sendNotificationController (returns 202 queued immediately)                        notify.controller.js
+              └─ dispatchNotification(type='partner', senderId)                               notification.service.js
+                    ├─ resolveNotificationTarget → partnership_get_accepted_partner(senderId) notification.service.js
+                    ├─ enqueueNotification → INSERT public.notification_outbox                notificationOutbox.service.js
+                    └─ triggerNotificationWorker() (non-blocking microtask wakeup)            notificationWorker.js
+
+Background outbox worker (started/stopped by Backend/index.js lifecycle, 5s poll + immediate wakeup):
+  └─ notification_outbox_claim(worker_id, limit, lease_seconds)   [PostgreSQL FOR UPDATE SKIP LOCKED + expired-lease recovery]
+        └─ sendNotificationToUser(receiverId, type, key, params)  notification.service.js
+              ├─ fetchUserDevices → isDeliverableDevice filter
+              ├─ group fids by device.locale ('en' default)
+              ├─ per-locale batch ≤ 500 fids
+              │     └─ sendMulticastNotification(buildFcmMessage)
+              │           - localizes title/body (LOCALIZATIONS)
+              │           - android: priority high, apns: priority 10
+              │           - in-attempt transient retry up to 3x (500ms * attempt)
+              ├─ deleteInvalidInstallations(userId, post-delivery)
+              ├─ logs_notifications + notification.delivery_summary
+              └─ outcome handling (notificationOutbox.service.js):
+                    ├─ delivered / no_devices / skipped_unconfigured / invalid-FID-only → status='sent'
+                    └─ throw or 0 delivered with transient failure:
+                          ├─ attempts < max_attempts → status='pending' + exponential backoff (5s * 2^(attempts-1), cap 5m)
+                          └─ attempts >= max_attempts → status='exhausted' + logError('notification.outbox_exhausted')
 Receiver device (FCM delivery):
   ├─ Foreground (Android/iOS): onMessage → showRemoteMessage
   │     ├─ localize via LanguageHelper.appLoc (notificationKey, params)
@@ -240,21 +248,27 @@ notifySchema = z.object({
 | Invalid payload (missing/empty `notificationKey`) | 400 | `API-VALIDATION-001` | Silently ignored |
 | Sender without an accepted partner | 403 | `AUTH-FAIL-004` | Silently ignored |
 | Unknown path (e.g. `/notify/nonexistent`) | 404 | `API-NOT_FOUND-001` | Not called (client only uses `/notify/partner`) |
-| Receiver has no registered device | 404 | `DB-NOT_FOUND-001` | Logged only; no retry |
-| FCM not configured (no service account) | 200 | — | Status `skipped_firebase_not_configured`; logged only |
+| Valid request accepted for async delivery | 202 | — | Enqueued in `notification_outbox`; returns `{ success: true, queued: true, deduplicated, jobId, status: 'pending' }` without waiting for FCM |
+| Receiver has no registered device / FCM unconfigured | 202 (HTTP) | — | Handled asynchronously by the outbox worker; logged (`no_devices` / `skipped_firebase_not_configured`) and marked `sent` without retrying |
 
 ---
 
-## Backend Dispatch
+## Backend Dispatch & Durable Outbox
 
-`notification.service.js` (orchestration) and `notification.utils.js` (message building + FCM delivery):
+`notification.service.js` (target resolution, enqueue orchestration & FCM delivery), `notification.utils.js` (message building + FCM batching), `notificationOutbox.service.js` (persistence, outcomes & backoff), and `notificationWorker.js` (background polling & lifecycle):
 
-1. **`resolveNotificationTarget(type='partner', body, senderId)`** (`:130-159`)
-   - Resolves the receiver through RPC `partnership_get_accepted_partner(target_user_id=senderId)` (`partnershipUtils.js:3-10`) for accepted partnerships.
+1. **`resolveNotificationTarget(type='partner', body, senderId)`** (`notification.service.js`)
+   - Resolves the receiver through RPC `partnership_get_accepted_partner(target_user_id=senderId)` (`partnershipUtils.js`) for accepted partnerships.
    - If `getPartnerId` returns null and `notificationKey === 'cancellationRequested'`, falls back to `getCancellationPartnerId(senderId)` via `partnership_get_cancellation_partner`.
-   - `type === 'partner'` → receiver is the active or cancellation partner; otherwise the sender must have an accepted partner and `receiverId` must equal it. The receiver is taken from the partnership, never from the body, so a partnerless sender is rejected with `AUTH-FAIL-004`.
+   - `type === 'partner'` → receiver is the active or cancellation partner; otherwise the sender must have an accepted partner and `receiverId` must equal it. The receiver is taken from the partnership, never from the body, so a partnerless sender is rejected synchronously with `403 AUTH-FAIL-004` before any outbox row is written.
 
-2. **`sendNotificationToUser(...)`** (`:59-105`) — thin orchestrator; the delivery machinery lives in `notification.utils.js`.
+2. **Durable Outbox (`public.notification_outbox`, `notification_outbox_claim`, `notificationOutbox.service.js`, `notificationWorker.js`)**
+   - `dispatchNotification(...)` inserts a durable `pending` job into `public.notification_outbox` (optional `idempotency_key` enforced with a partial/unique constraint so `missyou` taps with `NULL` key remain distinct while idempotent callers deduplicate via `ON CONFLICT DO NOTHING`) and invokes `triggerNotificationWorker()` without blocking the HTTP response.
+   - `notificationWorker.js` is started with the server in `Backend/index.js` (`startNotificationWorker()`) and drained/stopped cleanly on `SIGTERM`/`SIGINT` (`stopNotificationWorker()`). On startup and every 5 s poll tick (plus non-blocking microtask wakeups while running), `claimOutboxBatch` invokes the backend-only SQL RPC `notification_outbox_claim(p_worker_id, p_limit, p_lease_seconds)`.
+   - The RPC first recovers expired `processing` rows (`locked_until <= now()`) whose worker crashed—re-queueing rows below `max_attempts` (default 5) and marking rows at/above `max_attempts` as `exhausted`—and then atomically claims up to `p_limit` due rows using `FOR UPDATE SKIP LOCKED`, incrementing `attempts` and setting a 60 s lease (`locked_by`, `locked_until`). Completion/failure updates filter by `(id, status='processing', locked_by)` so a stale stalled worker cannot overwrite another worker's lease.
+   - Failed attempts schedule exponential backoff (`5_000 * 2^(attempts - 1)` ms capped at `300_000` ms) until `attempts >= max_attempts`, when the row transitions to `exhausted` (with `exhausted_at`, `last_error`, and `last_result` preserved in Postgres for diagnosis) and logs `notification.outbox_exhausted`. Both HTTP exceptions and all-device transient FCM failures (`delivered === 0` with `failed > invalidInstallationsRemoved`) trigger backoff retries; permanent outcomes (`deviceCount === 0`, `configured === false`, or invalid-FID-only cleanups) mark the row `sent`.
+
+3. **`sendNotificationToUser(...)`** (`notification.service.js`) — shared delivery service invoked by the outbox worker (and direct internal callers).
    - `fetchUserDevices(userId)` (`:31-42`): selects `installation_id, device_type, locale` where `notifications_enabled = true` and the row has a non-null installation id, then filters via `isDeliverableDevice` (drops empty/`windows`/`macos`/`linux`). A device whose owner turned the toggle off is therefore excluded in every app state, including background/killed.
    - FIDs grouped by `device.locale || 'en'` in `groupByLocale` (`notification.utils.js:214-224`) — per-locale messages.
    - Delivery in batches of `FCM_BATCH_SIZE = 500` via `deliverToBatches` (`notification.utils.js:272-293`).
@@ -483,6 +497,7 @@ Findings use the `F-PN` prefix (Push Notifications); navigation findings use `F-
 | Other-device installation id revocation on password write (`POST /auth/installation-id-revoke-all`) | IMPLEMENTED (best-effort, keeps caller's row, every other row deleted) |
 | Stale registration cleanup (dead-session prune + age fallback) | IMPLEMENTED (`device_purge_dead_sessions()` RPC via the retention job, `USER_DEVICE_RETENTION_DAYS = 30` age purge as fallback) |
 | Backend `POST /notify/partner` route + zod validation | IMPLEMENTED |
+| Durable notification outbox + background worker (`notification_outbox`, `notification_outbox_claim`, `notificationWorker.js`) | IMPLEMENTED |
 | JWT auth + rate limiting (30/ip, 12/user per 60 s; `answerReminder` 1/user per 30 min) | IMPLEMENTED |
 | Request signing on notify endpoint | IMPLEMENTED (`signed("notify-send")` + `requireSignature: true`) |
 | Partner resolution via `partnership_get_accepted_partner` RPC | IMPLEMENTED |
@@ -516,7 +531,7 @@ The suite exercises `POST /api/v1/notify/partner`:
 
 `Backend/test/auth.routes.test.js` covers the installation id lifecycle endpoints: the `POST /auth/installation-id-revoke` delete is asserted to be scoped by both `installation_id` and `user_id`, a DB failure surfaces `500 DB-WRITE-001`, and a malformed installation id is rejected with `400 API-VALIDATION-001`. `POST /auth/installation-id-revoke-all` is asserted to delete every row but the one whose installation id is in the body (`eq user_id`, `neq installation_id`), with the same failure and validation cases; `POST /auth/installation-id` is asserted to register the row with the caller's `session_id` so the retention sweep can prune it later, to persist `notificationsEnabled`, to leave the column untouched when a legacy client omits it, to reject the empty string with `400 API-VALIDATION-001` because it fails `min(16)`, and to sniff `device_type` from the client user-agent (ios-before-macos precedence) unless the body sends an explicit `deviceType`. The retention sweep itself (`Backend/test/retentionJob.test.js`) asserts the job calls `device_purge_dead_sessions()` and still ages out unrefreshed rows, and `supabase/test/prune_user_devices_dead_sessions.test.sql` proves the RPC keeps live/sessionless rows and deletes gone/expired-session rows.
 
-The `sendNotificationController` is fully mocked in the route suite — FCM multicast and retry/backoff have no test. `Backend/test/notification.service.test.js` covers the locale fallback (unknown/missing device locale → English) and `resolveNotificationTarget`: a partnerless sender is rejected with `403 AUTH-FAIL-004` before any `logs_notifications` row is written, the receiver is taken from the partnership, and a body `receiverId` that differs from the partner is rejected.
+The `sendNotificationController` is mocked in `Backend/test/notify.routes.test.js`; `Backend/test/notify.controller.test.js` directly verifies the non-blocking `202` queued response contract (`success`, `queued`, `deduplicated`, `jobId`, `status`). `Backend/test/notification.service.test.js` covers the locale fallback (unknown/missing device locale → English), `resolveNotificationTarget`, and `dispatchNotification` persisting a `pending` `notification_outbox` row without invoking FCM synchronously. `Backend/test/notificationOutbox.test.js` covers idempotency-key deduplication vs null-key preservation, concurrent claim exclusion, exponential backoff, max-attempt exhaustion with `notification.outbox_exhausted`, expired-lease recovery + stale-worker write rejection, terminal non-retry outcomes (`deviceCount === 0`, `configured === false`, invalid-FID-only), and startup/shutdown lifecycle via `startNotificationWorker()` / `stopNotificationWorker()`. `supabase/test/notification_outbox.test.sql` verifies table RLS/grants, RPC execute grants, unique idempotency index behavior, SQL `FOR UPDATE SKIP LOCKED` claiming, expired-lease recovery, and the `updated_at` trigger on Postgres.
 
 `Backend/test/notification.service.test.js` covers `deleteInvalidInstallations` against an in-memory `user_devices` table: an installation id invalidated for user A but reassigned to user B is left untouched (`user_id` scoping), the caller's own row is deleted, and an all-falsy installation id list returns `0` without querying. The scoping assertion is falsifiable — dropping the `.eq("user_id", ...)` predicate makes the first test fail. A send-path case asserts the FCM message carries `fids` and that a `messaging/installation-id-not-registered` per-message error deletes the row, while a non-dead-FID error keeps it; another asserts a row with `notifications_enabled: false` is excluded while an enabled row is sent; further send-path cases cover a transient multicast failure being retried once and then delivered, and a `configured: false` response aborting the remaining locale batches.
 
@@ -534,7 +549,7 @@ The `sendNotificationController` is fully mocked in the route suite — FCM mult
 
 ## Notes
 
-- **Fire-and-forget**: every repository notification is `unawaited(notifyPartnerOnce(...))` and creates a transient `ApiService` (`base_repository.dart:167`). Failures are logged with `AnsiLogger` only; there is no retry, queue, or offline-outbox. Mutation visibility is instead guaranteed by Supabase Realtime echoes.
+- **Async backend delivery + client fire-and-forget**: client repository notifications remain `unawaited(notifyPartnerOnce(...))` (`base_repository.dart`) without client-side offline outbox; once a request reaches `POST /api/v1/notify/partner`, the backend persists the job to `public.notification_outbox` and the background worker delivers/retries it with exponential backoff across backend restarts. Mutation visibility continues to rely on Supabase Realtime echoes as well.
 - **iOS push certificates**: the OS FCM flow (background-killed) requires APNs credentials configured in Firebase; they are assumed by the backend config and not verifiable from code.
 - **`user_devices` schema**: `supabase/schemas/public/tables/user_devices.sql` is the source of truth; it contains the `locale`, `updated_at`, `session_id` and `notifications_enabled` columns.
 - **Cross-doc references**:

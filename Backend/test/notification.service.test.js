@@ -1,10 +1,28 @@
 // In-memory stand-in for the `user_devices` table so the delete predicate can be
 // exercised as behaviour (a filtered delete), not as a mocked call chain.
-const mockDb = { rows: [] };
+const mockDb = { rows: [], outbox: [] };
+
+const handleOutboxQuery = (state, builder) => ({
+  insert: (row) => {
+    state.op = "insert";
+    state.payload = { id: mockDb.outbox.length + 1, ...row };
+    return builder;
+  },
+  single: () => builder,
+  maybeSingle: () => builder,
+  then: (resolve) => {
+    if (state.op === "insert") {
+      mockDb.outbox.push(state.payload);
+      return resolve({ data: state.payload, error: null });
+    }
+    return resolve({ data: null, error: null });
+  },
+});
 
 const mockQueryBuilder = (table) => {
   const filters = { eq: [], in: [] };
   let deleting = false;
+  const outboxState = { op: "select", payload: null };
   const builder = {
     delete: () => {
       deleting = true;
@@ -20,19 +38,26 @@ const mockQueryBuilder = (table) => {
       filters.in.push([column, values]);
       return builder;
     },
-    then: (resolve) => {
-      if (table !== "user_devices") return resolve({ data: null, error: null });
-      const matches = (row) =>
-        filters.eq.every(([column, value]) => row[column] === value) &&
-        filters.in.every(([column, values]) => values.includes(row[column]));
-      if (!deleting) {
-        return resolve({ data: mockDb.rows.filter(matches), error: null });
-      }
-      const deleted = mockDb.rows.filter(matches);
-      mockDb.rows = mockDb.rows.filter((row) => !matches(row));
-      resolve({ data: deleted, error: null });
-    },
+    ...(table === "notification_outbox"
+      ? handleOutboxQuery(outboxState, null)
+      : {
+          then: (resolve) => {
+            if (table !== "user_devices") return resolve({ data: null, error: null });
+            const matches = (row) =>
+              filters.eq.every(([column, value]) => row[column] === value) &&
+              filters.in.every(([column, values]) => values.includes(row[column]));
+            if (!deleting) {
+              return resolve({ data: mockDb.rows.filter(matches), error: null });
+            }
+            const deleted = mockDb.rows.filter(matches);
+            mockDb.rows = mockDb.rows.filter((row) => !matches(row));
+            resolve({ data: deleted, error: null });
+          },
+        }),
   };
+  if (table === "notification_outbox") {
+    Object.assign(builder, handleOutboxQuery(outboxState, builder));
+  }
   return builder;
 };
 
@@ -66,6 +91,7 @@ const {
 
 beforeEach(() => {
   mockDb.rows = [];
+  mockDb.outbox = [];
   mockSendMulticast.mockReset();
   mockGetPartnerId.mockReset();
   mockGetCancellationPartnerId.mockReset();
@@ -112,6 +138,33 @@ describe("resolveNotificationTarget receiver authorization", () => {
       }),
     ).rejects.toMatchObject({ code: "AUTH-FAIL-004", status: 403 });
     expect(mockLogNotification).not.toHaveBeenCalled();
+    expect(mockDb.outbox).toHaveLength(0);
+  });
+
+  test("dispatchNotification persists an outbox job without calling FCM synchronously", async () => {
+    mockGetPartnerId.mockResolvedValueOnce(77);
+
+    const queued = await dispatchNotification({
+      type: "partner",
+      senderId: 42,
+      payload: { notificationKey: "missyou", params: { partnerName: "Alex" } },
+    });
+
+    expect(queued).toEqual({
+      queued: true,
+      deduplicated: false,
+      jobId: 1,
+      status: "pending",
+    });
+    expect(mockDb.outbox).toHaveLength(1);
+    expect(mockDb.outbox[0]).toMatchObject({
+      receiver_id: 77,
+      sender_id: 42,
+      type: "partner",
+      notification_key: "missyou",
+      status: "pending",
+    });
+    expect(mockSendMulticast).not.toHaveBeenCalled();
   });
 
   test("resolves the receiver from the partnership, not from the body", async () => {

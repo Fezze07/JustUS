@@ -11,6 +11,8 @@ const {
   safeLogInfo,
   deliverToBatches,
 } = require("./notification.utils");
+const { enqueueNotification } = require("./notificationOutbox.service");
+const { triggerNotificationWorker } = require("./notificationWorker");
 
 const FCM_DEVICE_TYPES = new Set(["android", "ios", "web"]);
 
@@ -137,20 +139,29 @@ async function resolveNotificationTarget(type, body, senderId) {
   return { receiverId: partnerId, notificationKey, params };
 }
 
-async function dispatchNotification({ type, senderId, payload }) {
+async function dispatchNotification({ type, senderId, payload, idempotencyKey = null }) {
   const target = await resolveNotificationTarget(type, payload, senderId);
-
-  return sendNotificationToUser({
-    userId: target.receiverId,
+  const { job, deduplicated } = await enqueueNotification({
+    receiverId: target.receiverId,
+    senderId,
     type,
-    title: target.notificationKey,
-    body: target.notificationKey,
-    data: {
+    notificationKey: target.notificationKey,
+    payload: {
       senderId,
       notificationKey: target.notificationKey,
       ...(target.params && { params: target.params }),
     },
+    idempotencyKey,
   });
+
+  triggerNotificationWorker();
+
+  return {
+    queued: true,
+    deduplicated,
+    jobId: job?.id ?? null,
+    status: job?.status ?? "pending",
+  };
 }
 
 module.exports = {

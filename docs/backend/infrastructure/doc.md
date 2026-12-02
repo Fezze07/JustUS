@@ -16,7 +16,7 @@ The application initialization sequence follows a strict synchronous-to-asynchro
 2. Configuration Object Initialization (config/env.js)
    └── Parses numbers, lists, defaults (e.g. port: 5001, requestTimeoutMs: 15,000)
 3. Barrel Import Resolution (all_imports.js)
-   └── Exposes lazy getters for 134 modules avoiding circular dependency deadlocks
+   └── Exposes lazy getters for backend modules avoiding circular dependency deadlocks
 4. Express App Instantiation (app.js: createApp())
    ├── Disable 'x-powered-by'
    ├── Set 'trust proxy' (env.trustProxy = 1)
@@ -31,10 +31,10 @@ The application initialization sequence follows a strict synchronous-to-asynchro
    ├── app.use('/api', createApiRouter())    [Mounts /api/v1 routes]
    └── app.use(errorHandler)                 [Global handler: AppError / body-parser 4xx / SYS-FAIL-001]
 5. Server Binding & Listener (index.js)
-   └── app.listen(env.port, "0.0.0.0")
-6. Background Retention Jobs Launch (core/jobs/retentionJob.js: startRetentionJobs())
-   ├── Immediate initial sweeps (Nonces, Logs, R2 Multipart, R2 Orphans, Cancellations)
-   └── Timed interval registrations (setInterval)
+   └── app.listen(env.port, "0.0.0.0") + SIGTERM/SIGINT graceful shutdown
+6. Background Jobs Launch (index.js)
+   ├── core/jobs/retentionJob.js: startRetentionJobs() — immediate initial sweeps + setInterval
+   └── features/notifications/notificationWorker.js: startNotificationWorker() — immediate outbox drain + 5s poll + microtask wakeup
 ```
 
 ---
@@ -77,6 +77,11 @@ Background retention tasks are managed by [`retentionJob.js`](file:///f:/JustUS/
 - **Interval**: Every 6 hours (`INVITATION_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000`), plus once on startup.
 - **Threshold**: Deletes pending rows older than 30 days (`INVITATION_RETENTION_DAYS = 30`).
 - **Logic**: `DELETE FROM partnerships WHERE status = 'pending' AND created_at < cutoff`; logs `retention.invitations` with the deleted count. `partnership_get_pending_invitations()` and `partnership_accept()` independently ignore rows older than 30 days, and `partnership_request()` purges the caller's expired rows before its duplicate check, so expiry applies even between sweeps. Expiry is silent — no push.
+
+### 7. Durable Notification Outbox Worker (`notificationWorker.js`)
+- **Target Table & RPC**: `public.notification_outbox` + `public.notification_outbox_claim(worker_id, limit, lease_seconds)`.
+- **Interval**: Started by `startNotificationWorker()` in [`index.js`](file:///f:/JustUS/Backend/index.js) (initial drain on startup + 5 s poll interval + non-blocking microtask wakeup on enqueue) and stopped gracefully on `SIGTERM`/`SIGINT` (`stopNotificationWorker()`).
+- **Logic**: Claims due `pending` jobs atomically with `FOR UPDATE SKIP LOCKED` after recovering expired `processing` leases (`locked_until <= now()`). Dispatches via `sendNotificationToUser(...)`, retries transient failures with exponential backoff (`5_000 * 2^(attempts - 1)` ms capped at `300_000` ms) up to `max_attempts` (default 5), and transitions exhausted jobs to `status = 'exhausted'` (preserved for diagnosis alongside `last_error` and `last_result`).
 
 ---
 

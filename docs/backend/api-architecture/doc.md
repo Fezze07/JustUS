@@ -128,12 +128,13 @@ The Flutter client uses a **hybrid architecture** by design:
 ### 3. Push Notification Endpoints
 
 #### `POST /api/v1/notify/partner`
-- **Controller**: `sendNotificationController` ([`notify.routes.js`](file:///f:/JustUS/Backend/features/notifications/notify.routes.js))
+- **Controller**: `sendNotificationController` ([`notify.routes.js`](file:///f:/JustUS/Backend/features/notifications/notify.routes.js), [`notify.controller.js`](file:///f:/JustUS/Backend/features/notifications/notify.controller.js))
 - **Middleware Chain**: `authenticated()` $\rightarrow$ `limited(notifyRateLimit)` $\rightarrow$ `limited(reminderRateLimit)` $\rightarrow$ `signed("notify-send")` $\rightarrow$ `validated({ body: notifySchema })`
 - **Rate limiting**: the limiter runs before `validated(...)`, so a malformed request still spends one of the per-minute user slots — deliberate, so a typo flood is throttled instead of free. `answerReminder` additionally carries a key-scoped rule (1 per user per 30 minutes); other notification keys skip that rule.
-- **External Dependencies**: Firebase Admin SDK (`messaging.sendEachForMulticast`). Resolves partner Firebase Installation IDs (FIDs) from `user_devices` table and dispatches localized push notification.
+- **Behavior**: Resolves the authorized receiver synchronously, persists a durable `pending` job to `public.notification_outbox`, triggers the background outbox worker (`notificationWorker.js`) without waiting on FCM, and returns `202` (`{ success: true, queued: true, deduplicated, jobId, status }`).
+- **External Dependencies**: The background worker delivers via `sendNotificationToUser(...)` and Firebase Admin SDK (`messaging.sendEachForMulticast`) from `user_devices`, retrying transient failures with exponential backoff and preserving `exhausted` rows for diagnosis.
 - **Receiver authorization**: the receiver is resolved from the partnership, never from the request body — a sender without an accepted partner gets `403 AUTH-FAIL-004`; a body `receiverId` is ignored.
-- **Cancellation Push Partner**: `cancellationRequested` resolves via `getCancellationPartnerId` (uses `partnership_get_cancellation_partner`); `cancellationAccepted` is sent directly by the acceptance endpoint.
+- **Cancellation Push Partner**: `cancellationRequested` resolves via `getCancellationPartnerId` (uses `partnership_get_cancellation_partner`); `cancellationAccepted` is dispatched directly by the acceptance endpoint via `sendNotificationToUser`.
 
 ---
 

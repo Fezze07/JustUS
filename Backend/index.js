@@ -1,15 +1,52 @@
-const { env, startRetentionJobs } = require("./all_imports");
+const {
+  env,
+  startRetentionJobs,
+  stopRetentionJobs,
+  startNotificationWorker,
+  stopNotificationWorker,
+} = require("./all_imports");
 const { createApp } = require("./app");
 
 const app = createApp();
 
+function registerShutdownHandlers(server) {
+  let shuttingDown = false;
+
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+
+    const forceExitTimer = setTimeout(() => process.exit(0), 5_000);
+    if (typeof forceExitTimer.unref === "function") {
+      forceExitTimer.unref();
+    }
+
+    stopRetentionJobs();
+    await stopNotificationWorker();
+    server.close(() => {
+      clearTimeout(forceExitTimer);
+      process.exit(0);
+    });
+  };
+
+  process.once("SIGTERM", () => {
+    void shutdown();
+  });
+  process.once("SIGINT", () => {
+    void shutdown();
+  });
+}
+
 if (require.main === module) {
-  app.listen(env.port, "0.0.0.0", () => {
+  const server = app.listen(env.port, "0.0.0.0", () => {
     console.log(`Server ${env.nodeEnv} attivo su ${env.port}`);
     startRetentionJobs();
+    startNotificationWorker();
   });
+  registerShutdownHandlers(server);
 }
 
 module.exports = {
   app,
+  registerShutdownHandlers,
 };
