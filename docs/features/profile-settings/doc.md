@@ -31,7 +31,7 @@ This document provides a reverse-engineering technical analysis of the end-to-en
 ### Profile Photo Update Flow
 ```
 User Taps Avatar → Gallery Picker (512x512) → Image Selected → Local File Path
-  → CompressionService (80% JPEG) → POST /api/v1/media/upload-url (Signed R2 PUT URL)
+  → CompressionService (80% JPEG) → POST /api/v1/media/upload-urls (one `original` descriptor, `folder: "profile"`, signed R2 PUT URL)
   → HTTP PUT to Cloudflare R2 → POST /api/v1/media/complete (kind: 'profile')
   → UPDATE user_profiles SET profile_pic_url = filename
   → Local Storage & ProfileState Updated (user_profile + profile_pic_version)

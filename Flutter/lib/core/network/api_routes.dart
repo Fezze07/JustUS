@@ -17,7 +17,7 @@ class ApiRoutes {
   static const String authLoginAttempt = '$apiPrefix/auth/login-attempt';
   static const String authSessionBind = '$apiPrefix/auth/session-bind';
 
-  static const String mediaUploadUrl = '$apiPrefix/media/upload-url';
+  static const String mediaUploadUrls = '$apiPrefix/media/upload-urls';
   static const String mediaComplete = '$apiPrefix/media/complete';
   static const String mediaFile = '$apiPrefix/media/file';
   static const String mediaDelete = '$apiPrefix/media/delete';

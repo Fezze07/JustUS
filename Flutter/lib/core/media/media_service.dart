@@ -40,6 +40,7 @@ class MediaService {
     bool skipRegistration = false,
   }) async {
     File? compressed;
+    File? thumbnail;
     try {
       // 1. MIME validation of the source format (fast-fail before compression)
       final sourceMime = mimeType ?? _inferMime(file.path, type);
@@ -82,23 +83,55 @@ class MediaService {
         fallbackMimeType: sourceMime,
       );
 
-      // 5. Request PUT Signed URL from Edge Function
-      final presignResult = await _api.createMediaUploadUrl({
-        'type': type.name,
-        'filename': upload.filename,
-        'mimeType': upload.mimeType,
-        'size': finalSize,
+      // 5. Thumbnail generation (best-effort) for Drive image/video uploads
+      if (!skipRegistration &&
+          (type == MediaType.image || type == MediaType.video)) {
+        thumbnail = await _createThumbnail(
+          source: type == MediaType.video ? compressed : file,
+          type: type,
+        );
+      }
+      final thumbnailSize = thumbnail == null ? null : await thumbnail.length();
+
+      // 6. One batch presign request for the original and its thumbnail
+      final presignResult = await _api.createMediaUploadUrls({
         if (customFolder != null) 'folder': customFolder,
+        'uploads': [
+          {
+            'id': _originalUploadId,
+            'type': type.name,
+            'filename': upload.filename,
+            'mimeType': upload.mimeType,
+            'size': finalSize,
+          },
+          if (thumbnail != null)
+            {
+              'id': _thumbnailUploadId,
+              'type': MediaType.image.name,
+              'filename': 'thumb.jpg',
+              'mimeType': 'image/jpeg',
+              'size': thumbnailSize,
+            },
+        ],
       });
 
       if (presignResult is! Success<Map<String, dynamic>>) {
         throw ErrorHandler.toAppError(presignResult);
       }
 
-      final uploadUrl = presignResult.value['uploadUrl'] as String;
-      final r2Filename = presignResult.value['filename'] as String;
+      final presigned = _resultsById(presignResult.value);
+      final original = presigned[_originalUploadId];
+      if (original == null || original['success'] != true) {
+        throw AppError(
+          code: ErrorCodes.apiFail001,
+          message: _descriptorErrorMessage(original),
+        );
+      }
 
-      // 6. Upload directly to Cloudflare R2
+      final uploadUrl = original['uploadUrl'] as String;
+      final r2Filename = original['filename'] as String;
+
+      // 7. Upload directly to Cloudflare R2
       _logger.i('[MediaService] Uploading to R2: $r2Filename');
       final uploadResult = await _http.put(
         Uri.parse(uploadUrl),
@@ -114,18 +147,19 @@ class MediaService {
         );
       }
 
-      // 7. Thumbnail generation + upload (image/video drive items, best-effort)
+      // 8. Thumbnail upload is best-effort: a failed presign or PUT must not
+      // fail the original upload or its registration.
       String? thumbnailKey;
-      if (!skipRegistration &&
-          (type == MediaType.image || type == MediaType.video)) {
-        thumbnailKey = await _uploadThumbnail(
-          source: type == MediaType.video ? compressed : file,
-          type: type,
-          customFolder: customFolder,
+      final thumbnailPresign = presigned[_thumbnailUploadId];
+      if (thumbnail != null && thumbnailPresign?['success'] == true) {
+        thumbnailKey = await _putThumbnail(
+          thumbnail: thumbnail,
+          uploadUrl: thumbnailPresign!['uploadUrl'] as String,
+          storageKey: thumbnailPresign['filename'] as String,
         );
       }
 
-      // 8. Register metadata via backend
+      // 9. Register metadata via backend
       _logger.i('[MediaService] Registering metadata in backend...');
       final completeResult = await _api.completeMediaUpload({
         'kind': skipRegistration ? 'profile' : 'drive',
@@ -161,6 +195,9 @@ class MediaService {
       if (compressed != null) {
         await CompressionService.deleteGenerated(compressed, file);
       }
+      if (thumbnail != null) {
+        await CompressionService.deleteGenerated(thumbnail, file);
+      }
     }
   }
 
@@ -177,34 +214,53 @@ class MediaService {
     return result?['filename'] as String?;
   }
 
-  /// Generates a low-res thumbnail and uploads it to R2 under the same prefix.
-  /// Returns the `uploads/...` storage key of the thumbnail, or `null` on any
-  /// failure (best-effort: a failed thumbnail never fails the main upload).
-  Future<String?> _uploadThumbnail({
+  static const String _originalUploadId = 'original';
+  static const String _thumbnailUploadId = 'thumbnail';
+
+  static Map<String, Map<String, dynamic>> _resultsById(
+      Map<String, dynamic> response) {
+    final results = <String, Map<String, dynamic>>{};
+    final rows = response['results'];
+    if (rows is List) {
+      for (final row in rows) {
+        if (row is Map) {
+          final id = row['id']?.toString();
+          if (id != null) results[id] = Map<String, dynamic>.from(row);
+        }
+      }
+    }
+    return results;
+  }
+
+  static String _descriptorErrorMessage(Map<String, dynamic>? result) {
+    final error = result?['error'];
+    if (error is Map && error['message'] != null) {
+      return error['message'].toString();
+    }
+    return 'Upload URL generation failed';
+  }
+
+  Future<File?> _createThumbnail({
     required File source,
     required MediaType type,
-    String? customFolder,
   }) async {
-    File? thumbnail;
     try {
-      thumbnail = type == MediaType.video
+      return type == MediaType.video
           ? await CompressionService.createVideoThumbnail(source)
           : await CompressionService.createThumbnail(source);
-      final thumbSize = await thumbnail.length();
+    } catch (e, st) {
+      _logger.e('[MediaService] Thumbnail generation failed',
+          error: e, stackTrace: st);
+      return null;
+    }
+  }
 
-      final presignResult = await _api.createMediaUploadUrl({
-        'type': 'image',
-        'filename': 'thumb.jpg',
-        'mimeType': 'image/jpeg',
-        'size': thumbSize,
-        if (customFolder != null) 'folder': customFolder,
-      });
-
-      if (presignResult is! Success<Map<String, dynamic>>) return null;
-
-      final uploadUrl = presignResult.value['uploadUrl'] as String;
-      final thumbKey = presignResult.value['filename'] as String;
-
+  Future<String?> _putThumbnail({
+    required File thumbnail,
+    required String uploadUrl,
+    required String storageKey,
+  }) async {
+    try {
       final result = await _http.put(
         Uri.parse(uploadUrl),
         body: await thumbnail.readAsBytes(),
@@ -212,19 +268,16 @@ class MediaService {
       );
 
       if (result.statusCode != 200) {
-        _logger.e('[MediaService] Thumbnail upload failed [${result.statusCode}]');
+        _logger
+            .e('[MediaService] Thumbnail upload failed [${result.statusCode}]');
         return null;
       }
 
-      return thumbKey;
+      return storageKey;
     } catch (e, st) {
-      _logger.e('[MediaService] Thumbnail generation/upload failed',
+      _logger.e('[MediaService] Thumbnail upload failed',
           error: e, stackTrace: st);
       return null;
-    } finally {
-      if (thumbnail != null) {
-        await CompressionService.deleteGenerated(thumbnail, source);
-      }
     }
   }
 

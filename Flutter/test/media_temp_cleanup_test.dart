@@ -36,27 +36,44 @@ class _FakeImageCompress extends UnsupportedFlutterImageCompress {
 }
 
 class _FakeApi extends ApiService {
-  _FakeApi(this.uploadUrl);
+  _FakeApi(this.uploadUrl, {this.resultBuilder});
 
   final String uploadUrl;
+  final Map<String, dynamic> Function(Map<String, dynamic> upload, int call)?
+      resultBuilder;
   int presignCalls = 0;
+  Map<String, dynamic>? lastPresignBody;
+  Map<String, dynamic>? lastCompleteBody;
 
   @override
-  Future<ResultWrapper<Map<String, dynamic>>> createMediaUploadUrl(
+  Future<ResultWrapper<Map<String, dynamic>>> createMediaUploadUrls(
       Map<String, dynamic> body) async {
     presignCalls++;
+    lastPresignBody = body;
+    final uploads = (body['uploads'] as List).cast<Map<String, dynamic>>();
     return Success<Map<String, dynamic>>({
-      'uploadUrl': uploadUrl,
-      'filename': 'uploads/1/image/file$presignCalls.jpg',
+      'results': [
+        for (final upload in uploads)
+          resultBuilder?.call(upload, presignCalls) ??
+              {
+                'id': upload['id'],
+                'success': true,
+                'uploadUrl': uploadUrl,
+                'filename': 'uploads/1/image/${upload['id']}-$presignCalls.jpg',
+              }
+      ],
     });
   }
 
   @override
   Future<ResultWrapper<Map<String, dynamic>>> completeMediaUpload(
-          Map<String, dynamic> body) async =>
-      Success<Map<String, dynamic>>({
-        'item': {'id': 1, 'name': body['filename']},
-      });
+      Map<String, dynamic> body) async {
+    lastCompleteBody = body;
+    return Success<Map<String, dynamic>>({
+      'item': {'id': 1, 'name': body['filename']},
+      'filename': body['filename'],
+    });
+  }
 }
 
 void main() {
@@ -96,14 +113,145 @@ void main() {
     }
   });
 
+  test('uploadMedia presigns original and thumbnail in one batch request',
+      () async {
+    FlutterImageCompressPlatform.instance = _FakeImageCompress();
+    final api = _FakeApi('https://r2.test/upload');
+    var puts = 0;
+
+    final tempDir = Directory.systemTemp.createTempSync('justus_batch_upload');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final original = File('${tempDir.path}/original.jpg');
+    await original.writeAsBytes(List<int>.filled(1024, 7));
+
+    final result = await MediaService(
+      api: api,
+      httpClient: MockClient((_) async {
+        puts++;
+        return http.Response('', 200);
+      }),
+    ).uploadMedia(file: original, type: MediaType.image, userId: 1);
+
+    expect(result, isNotNull);
+    expect(api.presignCalls, 1);
+    final uploads =
+        (api.lastPresignBody!['uploads'] as List).cast<Map<String, dynamic>>();
+    expect(uploads.map((upload) => upload['id']), ['original', 'thumbnail']);
+    expect(puts, 2);
+    expect(api.lastCompleteBody!['metadata']['thumbnail'],
+        'uploads/1/image/thumbnail-1.jpg');
+  });
+
+  test('a failed thumbnail descriptor still completes the original', () async {
+    FlutterImageCompressPlatform.instance = _FakeImageCompress();
+    final api = _FakeApi(
+      'https://r2.test/upload',
+      resultBuilder: (upload, call) => upload['id'] == 'thumbnail'
+          ? {
+              'id': 'thumbnail',
+              'success': false,
+              'error': {'code': 'API-VALIDATION-001', 'message': 'nope'},
+            }
+          : {
+              'id': upload['id'],
+              'success': true,
+              'uploadUrl': 'https://r2.test/upload',
+              'filename': 'uploads/1/image/${upload['id']}-$call.jpg',
+            },
+    );
+    var puts = 0;
+
+    final tempDir = Directory.systemTemp.createTempSync('justus_thumb_fail');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final original = File('${tempDir.path}/original.jpg');
+    await original.writeAsBytes(List<int>.filled(1024, 7));
+
+    final result = await MediaService(
+      api: api,
+      httpClient: MockClient((_) async {
+        puts++;
+        return http.Response('', 200);
+      }),
+    ).uploadMedia(file: original, type: MediaType.image, userId: 1);
+
+    expect(result, isNotNull);
+    expect(puts, 1);
+    expect(api.lastCompleteBody!['metadata'].containsKey('thumbnail'), isFalse);
+  });
+
+  test('a failed original descriptor aborts before upload and completion',
+      () async {
+    FlutterImageCompressPlatform.instance = _FakeImageCompress();
+    final api = _FakeApi(
+      'https://r2.test/upload',
+      resultBuilder: (upload, call) => {
+        'id': upload['id'],
+        'success': upload['id'] != 'original',
+        if (upload['id'] == 'original')
+          'error': {'code': 'API-FAIL-001', 'message': 'nope'},
+        if (upload['id'] != 'original') 'uploadUrl': 'https://r2.test/upload',
+        if (upload['id'] != 'original')
+          'filename': 'uploads/1/image/${upload['id']}-$call.jpg',
+      },
+    );
+    var puts = 0;
+
+    final tempDir = Directory.systemTemp.createTempSync('justus_orig_fail');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final original = File('${tempDir.path}/original.jpg');
+    await original.writeAsBytes(List<int>.filled(1024, 7));
+
+    await expectLater(
+      MediaService(
+        api: api,
+        httpClient: MockClient((_) async {
+          puts++;
+          return http.Response('', 200);
+        }),
+      ).uploadMedia(file: original, type: MediaType.image, userId: 1),
+      throwsA(isA<AppError>()),
+    );
+
+    expect(puts, 0);
+    expect(api.lastCompleteBody, isNull);
+  });
+
+  test('profile uploads presign only the original under profile', () async {
+    FlutterImageCompressPlatform.instance = _FakeImageCompress();
+    final api = _FakeApi('https://r2.test/upload');
+
+    final tempDir =
+        Directory.systemTemp.createTempSync('justus_profile_upload');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final original = File('${tempDir.path}/avatar.jpg');
+    await original.writeAsBytes(List<int>.filled(1024, 7));
+
+    final result = await MediaService(
+      api: api,
+      httpClient: MockClient((_) async => http.Response('', 200)),
+    ).uploadMedia(
+      file: original,
+      type: MediaType.image,
+      userId: 1,
+      customFolder: 'profile',
+      skipRegistration: true,
+    );
+
+    expect(result, isNotNull);
+    expect(api.lastPresignBody!['folder'], 'profile');
+    final uploads =
+        (api.lastPresignBody!['uploads'] as List).cast<Map<String, dynamic>>();
+    expect(uploads, hasLength(1));
+    expect(uploads.single['id'], 'original');
+  });
+
   test('createVideoThumbnail deletes the extracted video frame', () async {
     final compressor = _FakeImageCompress();
     FlutterImageCompressPlatform.instance = compressor;
 
     final tempDir = Directory.systemTemp.createTempSync('justus_video_source');
     addTearDown(() => tempDir.delete(recursive: true));
-    final video = File('${tempDir.path}/clip.mp4')
-      ..writeAsBytesSync([1, 2, 3]);
+    final video = File('${tempDir.path}/clip.mp4')..writeAsBytesSync([1, 2, 3]);
     final frame = File('${tempDir.path}/frame.jpg')
       ..writeAsBytesSync([4, 5, 6]);
 
@@ -111,11 +259,10 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
       channel,
-      (call) async =>
-          call.method == 'getVideoThumbnail' ? frame.path : null,
+      (call) async => call.method == 'getVideoThumbnail' ? frame.path : null,
     );
-    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
-        .defaultBinaryMessenger
+    addTearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null));
 
     final thumbnail = await CompressionService.createVideoThumbnail(video);

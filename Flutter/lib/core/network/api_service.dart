@@ -551,10 +551,10 @@ class ApiService {
     return _post(ApiRoutes.authSessionBind, body: body, label: 'Bind Session');
   }
 
-  Future<ResultWrapper<Map<String, dynamic>>> createMediaUploadUrl(
+  Future<ResultWrapper<Map<String, dynamic>>> createMediaUploadUrls(
       Map<String, dynamic> body) async {
-    return _post(ApiRoutes.mediaUploadUrl,
-        body: body, requireSignature: true, label: 'Create Media Upload URL');
+    return _post(ApiRoutes.mediaUploadUrls,
+        body: body, requireSignature: true, label: 'Create Media Upload URLs');
   }
 
   Future<ResultWrapper<Map<String, dynamic>>> completeMediaUpload(

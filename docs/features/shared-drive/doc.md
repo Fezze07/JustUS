@@ -62,7 +62,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
 2. **Node.js / Express API**:
    - [r2.service.js](file:///f:/JustUS/Backend/features/media/r2.service.js): AWS S3 SDK (`@aws-sdk/client-s3`) integration for Cloudflare R2. Sanitizes filenames, validates MIME/size, and generates S3 presigned PUT upload and GET download URLs.
    - [mediaWorkflow.service.js](file:///f:/JustUS/Backend/features/media/mediaWorkflow.service.js): Enforces upload permissions (`can_upload_large` capability for files > 5 MB), verifies `filename` and `metadata.thumbnail` ownership (the caller's profile id is the path segment immediately before the file name), updates user profile pictures or upserts `public.drive_items` records on `name`.
-   - [media.controller.js](file:///f:/JustUS/Backend/features/media/media.controller.js): Route handlers `presignUploadController`, `completeUploadController`, and `redirectToSignedDownloadController`.
+   - [media.controller.js](file:///f:/JustUS/Backend/features/media/media.controller.js): Route handlers `presignUploadsController`, `presignUploadController`, `completeUploadController`, and `redirectToSignedDownloadController`.
 
 3. **Database Layer (Supabase / PostgreSQL)**:
    - `public.drive_items`: Main metadata table storing media items. Columns: `id`, `partnership_id`, `name` (R2 storage key), `original_name`, `type`, `mime_type`, `size`, `metadata` (JSONB), `created_at`, `updated_at`. Do not add `filename` / `user_id` / `partner_id` columns: `name` and `partnership_id` already back `v_drive_dashboard` and the Flutter model, so duplicating them would need a data migration.
@@ -88,7 +88,7 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
       │ ── 3. Compression ─────────>│                          │                      │                    │
       │    (JPEG / Video Compress)  │                          │                      │                    │
       │                             │                          │                      │                    │
-      │ ── 4. POST /upload-url ────>│                          │                      │                    │
+      │ ── 4. POST /upload-urls ───>│                          │                      │                    │
       │                             │ ── Generate PutObject ──>│                      │                    │
       │                             │    (Presigned URL 300s)  │                      │                    │
       │ <─ Returns Presigned URL ───│                          │                      │                    │
@@ -98,7 +98,7 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
       │ <─ HTTP 200 OK ────────────────────────────────────────│                      │                    │
       │                             │                          │                      │                    │
       │ ── 5b. PUT Thumbnail JPEG (image/video) ─────────────────>│                      │                    │
-      │    (2nd presigned URL, best-effort)                    │                      │                    │
+      │    (presigned in the same batch, best-effort)          │                      │                    │
       │ ── 6. POST /complete ─────────>                        │                      │                    │
       │                             │ ── Upsert drive_items (name) ───────────────────>│                    │
       │ <─ Returns DB DriveItem ────│                          │                      │                    │
@@ -126,17 +126,18 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
    - **Step D: Final Size & Effective Upload Identity**: `finalSize = await compressed.length()`. `MediaService.effectiveUpload()` derives the upload filename's extension and the `Content-Type` from the actually uploaded file (the compressed one when compression succeeds, the original otherwise), so a `.mov` compressed to `.mp4` uploads as `.mp4` / `video/mp4` and a `.png` compressed to `.jpg` uploads as `.jpg` / `image/jpeg`. The original name is kept in `originalName` metadata.
    - Generated compression artifacts (compressed image/video, extracted video frame, thumbnail) are deleted in `finally` blocks when the upload finishes, success or failure; the original picked file is never deleted.
 
-3. **Backend Presigned Upload URL Request**
+3. **Backend Batch Presigned Upload URL Request**
    - File: [media_service.dart:75-86](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L75-L86) & [r2.service.js:76-96](file:///f:/JustUS/Backend/features/media/r2.service.js#L76-L96)
-   - Flutter calls `ApiService.createMediaUploadUrl()` sending `POST /api/v1/media/upload-url`. The backend also exposes `POST /api/v1/media/upload-urls` for batch presigning (1–10 descriptors, one shared `folder`, per-descriptor results matched by client ID); the legacy single-file route wraps the same shared workflow.
-   - Backend `presignUploadController` -> `createPresignedUpload()`:
-     - Checks user capability `can_upload_large` if `size > 5 MB` (`largeUploadThresholdBytes`).
-     - Validates size <= `maxUploadBytes` (15 MB) and checks allowed MIME types in `r2.service.js`.
-     - Sanitizes the uploaded filename into a safe base name; its extension comes from the effective upload name (the compressed container), while the `Content-Type` comes from the matching effective MIME.
-     - For Drive uploads (`folder` omitted or `"uploads"`), resolves the caller's accepted partnership server-side via `getPartnershipId(userId, { acceptedOnly: true })` (rejecting unpaired or cancelled callers with `API-VALIDATION-007`) and builds `uploads/{partnershipId}/{timestamp}-{uuid}-{basename}{extension}`, ignoring any partnership ID sent by the client.
+   - Flutter calls `ApiService.createMediaUploadUrls()` sending one `POST /api/v1/media/upload-urls` with one descriptor per file: `original` plus, for Drive image/video items, `thumbnail` (both carry a stable client ID, type, filename, MIME type and size); profile uploads send a single `original` descriptor with `folder: "profile"`.
+   - Backend `presignUploadsController` -> `createPresignedUploads()`:
+     - Resolves the caller's accepted partnership once for Drive uploads via `getPartnershipId(userId, { acceptedOnly: true })` (rejecting unpaired or cancelled callers with `API-VALIDATION-007`); profile uploads need none.
+     - Checks user capability `can_upload_large` per descriptor if `size > 5 MB` (`largeUploadThresholdBytes`), and validates size <= `maxUploadBytes` (15 MB) and allowed MIME types in `r2.service.js`.
+     - Sanitizes each uploaded filename into a safe base name; its extension comes from the effective upload name (the compressed container), while the `Content-Type` comes from the matching effective MIME.
+     - For Drive uploads (`folder` omitted or `"uploads"`), builds `uploads/{partnershipId}/{timestamp}-{uuid}-{basename}{extension}`, ignoring any partnership ID sent by the client.
      - For profile uploads (`folder: "profile"`), builds `profile/{userId}/{timestamp}-{uuid}-{basename}{extension}` without requiring a partnership. The folder is allowlisted to those two roots; `buildObjectKey` maps anything else to `uploads/`.
-     - Uses `@aws-sdk/s3-request-presigner` `getSignedUrl` with `PutObjectCommand` to generate an S3 presigned PUT URL valid for **300 seconds (5 minutes)** (`mediaUploadUrlExpiresSeconds`).
-   - Returns `{ success: true, uploadUrl, filename, expiresIn }`.
+     - Delegates each descriptor to `createUploadUrl()`, which uses `@aws-sdk/s3-request-presigner` `getSignedUrl` with `PutObjectCommand` to generate an S3 presigned PUT URL valid for **300 seconds (5 minutes)** (`mediaUploadUrlExpiresSeconds`).
+     - Returns one result per descriptor matched by `id`; a failed descriptor (for example a thumbnail without the large-upload capability) does not invalidate the others.
+   - The legacy `POST /api/v1/media/upload-url` remains a single-file wrapper over the same workflow for older app versions.
 
 4. **Direct R2 S3 HTTP PUT Upload**
    - File: [media_service.dart:91-101](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L91-L101)
@@ -147,8 +148,8 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
 4b. **Thumbnail Generation & Upload (image and video drive items, best-effort)**
    - File: [compression_service.dart:26-70](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart#L26-L70) & [media_service.dart:107-116](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L107-L116)
    - For image and video drive uploads (`skipRegistration == false`), `CompressionService.createThumbnail` produces a small (≤320 px, ~70% quality) JPEG. Videos first extract their first frame with `LightCompressor.getVideoThumbnail` (`CompressionService.createVideoThumbnail`), then run the same image thumbnail pipeline.
-   - A second `POST /media/upload-url` (existing endpoint, `thumb.jpg` filename) yields a fresh presigned URL; the thumb is PUT to R2 under the same `uploads/{partnershipId}/...` prefix.
-   - Any presign/PUT failure is logged and results in **no thumbnail** (never fails the main upload).
+   - The thumbnail is a descriptor in the same `/media/upload-urls` request, so its presigned URL arrives with the original's (`thumb.jpg`); the thumb is PUT to R2 under the same `uploads/{partnershipId}/...` prefix.
+   - Any thumbnail generation, presign or PUT failure is logged and results in **no thumbnail** (never fails the main upload).
    - The generated thumbnail (and, for videos, the extracted frame) is deleted after the PUT attempt.
    - The thumbnail storage key is passed in `metadata.thumbnail` to `/complete-upload` and stored in `drive_items.metadata` (JSONB) — no new column.
 
@@ -224,7 +225,7 @@ DriveScreen context menu → DriveState.deleteItem(id) (optimistic removal + cac
 3. **Compression**: Executed third in `MediaService.uploadMedia()` ([media_service.dart:62-67](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L62-L67)). Compresses images/videos.
 4. **Thumbnail**: For image and video drive items, `CompressionService.createThumbnail` produces a ≤320 px JPEG ([compression_service.dart:26-58](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart#L26-L58)); videos extract their first frame first with `LightCompressor.getVideoThumbnail`.
 5. **Upload**: Presign + PUT of the compressed main file ([media_service.dart:75-105](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L75-L105)).
-6. **Thumbnail Upload**: Second presign + PUT of the thumbnail (best-effort, image and video items).
+6. **Thumbnail Upload**: Presigned together with the original in the batch request, then PUT (best-effort, image and video items).
 7. **Complete**: `POST /media/complete-upload` registers the `drive_items` row (metadata includes `thumbnail` when present).
 
 ### 15 MB Size Limit (intended behavior)
@@ -363,5 +364,5 @@ During reverse-engineering analysis, the following technical findings were ident
 | R2 Storage Deletion Cleanup | **IMPLEMENTED** | `POST /api/v1/media/delete` deletes row first + best-effort R2 object/thumbnail cleanup scoped to `uploads/{partnership_id}/`; orphan safety net via `retentionJob.sweepStaleOrphanObjects` (24 h); wipe purges the accepted `uploads/{partnershipId}/` prefix plus member `profile/{userId}/` prefixes |
 | Failed Upload-Completion Orphan Cleanup | **IMPLEMENTED** | PUT-to-R2-then-`/complete-upload` interruption (`media_service.dart`) leaves an object for ≤24 h; `retentionJob.sweepStaleOrphanObjects` (6-hour cadence, `ORPHAN_MAX_AGE_MS` 24 h, `uploads/` + `profile/` prefixes vs `drive_items.name` / `user_profiles.profile_pic_url`) reclaims it — no permanent orphan accumulation (todo 5.3) |
 | 15 MB Upload Size Cap | **IMPLEMENTED** | Deliberate 15 MB hard cap on source files: client fast-fail pre-compression (`CompressionService.isWithinSizeLimit`, media_service.dart:54) + backend presign validation on the post-compression `size` (`env.maxUploadBytes`) — intended behavior (todo 5.4), not a defect |
-| Media Thumbnail Generation | **IMPLEMENTED** | Client-side ≤320 px JPEG (`CompressionService.createThumbnail`, `FlutterImageCompress`) generated at upload for image and video drive items (videos extract their first frame with `LightCompressor.getVideoThumbnail` first), stored as a `*_thumb.jpg` object in R2 (2nd presigned URL, best-effort) with its key in `drive_items.metadata.thumbnail` (JSONB); grid + favorites render `DriveItem.contentThumb` and show a type placeholder when it is missing — never the full-size object. Tap loads the full file |
+| Media Thumbnail Generation | **IMPLEMENTED** | Client-side ≤320 px JPEG (`CompressionService.createThumbnail`, `FlutterImageCompress`) generated at upload for image and video drive items (videos extract their first frame with `LightCompressor.getVideoThumbnail` first), stored as a `*_thumb.jpg` object in R2 (presigned in the same batch request, best-effort) with its key in `drive_items.metadata.thumbnail` (JSONB); grid + favorites render `DriveItem.contentThumb` and show a type placeholder when it is missing — never the full-size object. Tap loads the full file |
 | Video / Audio / PDF Picker Buttons in UI | **IMPLEMENTED** | Video via `image_picker.pickVideo`; audio/PDF via `file_picker` |
