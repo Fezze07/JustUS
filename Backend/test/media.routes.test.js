@@ -127,19 +127,20 @@ describe("media routes", () => {
     };
 
     test("redirects a partnered drive item to its signed R2 download URL", async () => {
-      const { driveNameQuery } = mockMediaTables({ driveByName: driveItemRow() });
+      const { driveNameQuery, profileQuery } = mockMediaTables({ driveByName: driveItemRow() });
 
       const response = await request(createApp())
         .get("/api/v1/media/file")
-        .query({ filename: "uploads/42/memory.jpg" });
+        .query({ filename: "uploads/5/memory.jpg" });
 
       expect(response.status).toBe(302);
       expect(response.headers.location).toBe(
-        "https://r2.test.local/download/uploads/42/memory.jpg",
+        "https://r2.test.local/download/uploads/5/memory.jpg",
       );
       expect(driveNameQuery.select).toHaveBeenCalledWith("partnership_id");
-      expect(driveNameQuery.eq).toHaveBeenCalledWith("name", "uploads/42/memory.jpg");
+      expect(driveNameQuery.eq).toHaveBeenCalledWith("name", "uploads/5/memory.jpg");
       expect(isPartnershipMember).toHaveBeenCalledWith(5, 42);
+      expect(profileQuery.eq).not.toHaveBeenCalled();
     });
 
     test("redirects a generated thumbnail found in metadata.thumbnail", async () => {
@@ -149,21 +150,33 @@ describe("media routes", () => {
 
       const response = await request(createApp())
         .get("/api/v1/media/file")
-        .query({ filename: "uploads/42/memory_thumb.jpg" });
+        .query({ filename: "uploads/5/memory_thumb.jpg" });
 
       expect(response.status).toBe(302);
       expect(response.headers.location).toBe(
-        "https://r2.test.local/download/uploads/42/memory_thumb.jpg",
+        "https://r2.test.local/download/uploads/5/memory_thumb.jpg",
       );
-      expect(driveNameQuery.eq).toHaveBeenCalledWith("name", "uploads/42/memory_thumb.jpg");
+      expect(driveNameQuery.eq).toHaveBeenCalledWith("name", "uploads/5/memory_thumb.jpg");
       expect(driveThumbnailQuery.eq).toHaveBeenCalledWith(
         "metadata->>thumbnail",
-        "uploads/42/memory_thumb.jpg",
+        "uploads/5/memory_thumb.jpg",
       );
     });
 
+    test("denies a legacy user-scoped Drive key when it mismatches the partnership_id", async () => {
+      mockMediaTables({ driveByName: driveItemRow({ partnership_id: 5 }) });
+
+      const response = await request(createApp())
+        .get("/api/v1/media/file")
+        .query({ filename: "uploads/42/memory.jpg" });
+
+      expect(response.status).toBe(403);
+      expect(response.body.error.code).toBe("AUTH-FAIL-004");
+      expect(isPartnershipMember).not.toHaveBeenCalled();
+    });
+
     test("redirects an owner's profile picture", async () => {
-      mockMediaTables({ profileOwner: 42 });
+      const { driveNameQuery } = mockMediaTables({ profileOwner: 42 });
 
       const response = await request(createApp())
         .get("/api/v1/media/file")
@@ -173,6 +186,7 @@ describe("media routes", () => {
       expect(response.headers.location).toBe(
         "https://r2.test.local/download/profile/42/avatar.jpg",
       );
+      expect(driveNameQuery.eq).not.toHaveBeenCalled();
     });
 
     test("redirects an accepted partner's profile picture", async () => {
@@ -208,18 +222,16 @@ describe("media routes", () => {
 
       const response = await request(createApp())
         .get("/api/v1/media/file")
-        .query({ filename: "uploads/999/secret.jpg" });
+        .query({ filename: "uploads/6/secret.jpg" });
 
       expect(response.status).toBe(403);
       expect(response.body.success).toBe(false);
       expect(response.body.error.code).toBe("AUTH-FAIL-004");
+      expect(isPartnershipMember).toHaveBeenCalledWith(6, 42);
     });
 
-    test("rejects a drive row that points at another user's key", async () => {
+    test("rejects a drive row that points at another partnership's key", async () => {
       mockMediaTables({ driveByName: driveItemRow() });
-      isPartnershipMember
-        .mockResolvedValueOnce(true)
-        .mockResolvedValueOnce(false);
 
       const response = await request(createApp())
         .get("/api/v1/media/file")
@@ -227,7 +239,7 @@ describe("media routes", () => {
 
       expect(response.status).toBe(403);
       expect(response.body.error.code).toBe("AUTH-FAIL-004");
-      expect(isPartnershipMember).toHaveBeenCalledWith(5, 99);
+      expect(isPartnershipMember).not.toHaveBeenCalled();
     });
 
     test("rejects a key outside the allowed storage roots", async () => {
@@ -250,24 +262,46 @@ describe("media routes", () => {
       expect(response.body.error.code).toBe("AUTH-FAIL-004");
     });
 
-    test("returns 404 when the filename is in neither drive_items nor user_profiles", async () => {
+    test("rejects nested paths inside uploads/", async () => {
+      const response = await request(createApp())
+        .get("/api/v1/media/file")
+        .query({ filename: "uploads/5/nested/file.jpg" });
+
+      expect(response.status).toBe(403);
+      expect(response.body.error.code).toBe("AUTH-FAIL-004");
+    });
+
+    test("returns 404 when a Drive key is not in drive_items", async () => {
       const { driveNameQuery, driveThumbnailQuery, profileQuery } = mockMediaTables();
 
       const response = await request(createApp())
         .get("/api/v1/media/file")
-        .query({ filename: "uploads/42/ghost.jpg" });
+        .query({ filename: "uploads/5/ghost.jpg" });
 
       expect(response.status).toBe(404);
       expect(response.body.error.code).toBe("DB-NOT_FOUND-001");
-      expect(driveNameQuery.eq).toHaveBeenCalledWith("name", "uploads/42/ghost.jpg");
+      expect(driveNameQuery.eq).toHaveBeenCalledWith("name", "uploads/5/ghost.jpg");
       expect(driveThumbnailQuery.eq).toHaveBeenCalledWith(
         "metadata->>thumbnail",
-        "uploads/42/ghost.jpg",
+        "uploads/5/ghost.jpg",
       );
+      expect(profileQuery.eq).not.toHaveBeenCalled();
+    });
+
+    test("returns 404 when a profile key is not in user_profiles", async () => {
+      const { driveNameQuery, profileQuery } = mockMediaTables();
+
+      const response = await request(createApp())
+        .get("/api/v1/media/file")
+        .query({ filename: "profile/42/ghost.jpg" });
+
+      expect(response.status).toBe(404);
+      expect(response.body.error.code).toBe("DB-NOT_FOUND-001");
       expect(profileQuery.eq).toHaveBeenCalledWith(
         "profile_pic_url",
-        "uploads/42/ghost.jpg",
+        "profile/42/ghost.jpg",
       );
+      expect(driveNameQuery.eq).not.toHaveBeenCalled();
     });
 
     test("rejects a download request with no filename", async () => {
@@ -342,7 +376,7 @@ describe("media routes", () => {
     expect(response.body.error.code).toBe("API-VALIDATION-001");
   });
 
-  test("rejects upload completion when the storage key does not belong to the user", async () => {
+  test("rejects upload completion when the storage key does not belong to the partnership", async () => {
     const app = createApp();
     const response = await request(app)
       .post("/api/v1/media/complete")
@@ -360,14 +394,62 @@ describe("media routes", () => {
     expect(response.body.error.code).toBe("AUTH-FAIL-004");
   });
 
-  test("rejects upload completion when the thumbnail key does not belong to the user", async () => {
+  test("rejects upload completion when a user-scoped key is used for a Drive upload", async () => {
+    const response = await request(createApp())
+      .post("/api/v1/media/complete")
+      .send({
+        kind: "drive",
+        type: "image",
+        filename: "uploads/42/user-scoped.jpg",
+        originalName: "user-scoped.jpg",
+        mimeType: "image/jpeg",
+        size: 2048,
+      });
+
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe("AUTH-FAIL-004");
+    expect(adminSupabase.from).not.toHaveBeenCalled();
+  });
+
+  test("rejects upload completion when key root mismatches upload kind", async () => {
+    const driveWithProfileKey = await request(createApp())
+      .post("/api/v1/media/complete")
+      .send({
+        kind: "drive",
+        type: "image",
+        filename: "profile/42/avatar.jpg",
+        originalName: "avatar.jpg",
+        mimeType: "image/jpeg",
+        size: 2048,
+      });
+
+    expect(driveWithProfileKey.status).toBe(403);
+    expect(driveWithProfileKey.body.error.code).toBe("AUTH-FAIL-004");
+
+    const profileWithUploadsKey = await request(createApp())
+      .post("/api/v1/media/complete")
+      .send({
+        kind: "profile",
+        type: "image",
+        filename: "uploads/42/photo.jpg",
+        originalName: "photo.jpg",
+        mimeType: "image/jpeg",
+        size: 2048,
+      });
+
+    expect(profileWithUploadsKey.status).toBe(403);
+    expect(profileWithUploadsKey.body.error.code).toBe("AUTH-FAIL-004");
+    expect(adminSupabase.from).not.toHaveBeenCalled();
+  });
+
+  test("rejects upload completion when the thumbnail key does not belong to the partnership", async () => {
     const app = createApp();
     const response = await request(app)
       .post("/api/v1/media/complete")
       .send({
         kind: "drive",
         type: "image",
-        filename: "uploads/42/test-memory.jpg",
+        filename: "uploads/5/test-memory.jpg",
         originalName: "memory.jpg",
         mimeType: "image/jpeg",
         size: 2048,
@@ -387,7 +469,7 @@ describe("media routes", () => {
       single: jest.fn().mockResolvedValue({
         data: {
           id: 10,
-          name: "uploads/42/test-memory.jpg",
+          name: "uploads/5/test-memory.jpg",
           partnership_id: 5,
         },
         error: null,
@@ -407,11 +489,11 @@ describe("media routes", () => {
       .send({
         kind: "drive",
         type: "image",
-        filename: "uploads/42/test-memory.jpg",
+        filename: "uploads/5/test-memory.jpg",
         originalName: "memory.jpg",
         mimeType: "image/jpeg",
         size: 4096,
-        metadata: { thumbnail: "uploads/42/test-thumb.jpg" },
+        metadata: { thumbnail: "uploads/5/test-thumb.jpg" },
       });
 
     expect(response.status).toBe(200);
@@ -422,12 +504,12 @@ describe("media routes", () => {
       {
         partnership_id: 5,
         type: "image",
-        name: "uploads/42/test-memory.jpg",
+        name: "uploads/5/test-memory.jpg",
         original_name: "memory.jpg",
         mime_type: "image/jpeg",
         size: 4096,
         metadata: {
-          thumbnail: "uploads/42/test-thumb.jpg",
+          thumbnail: "uploads/5/test-thumb.jpg",
           source: "backend-signed-url",
         },
       },
@@ -440,7 +522,7 @@ describe("media routes", () => {
       upsert: jest.fn(() => driveItemsQuery),
       select: jest.fn(() => driveItemsQuery),
       single: jest.fn().mockResolvedValue({
-        data: { id: 10, name: "uploads/42/test-memory.jpg" },
+        data: { id: 10, name: "uploads/5/test-memory.jpg" },
         error: null,
       }),
     });
@@ -451,7 +533,7 @@ describe("media routes", () => {
     const payload = {
       kind: "drive",
       type: "image",
-      filename: "uploads/42/test-memory.jpg",
+      filename: "uploads/5/test-memory.jpg",
       originalName: "memory.jpg",
       mimeType: "image/jpeg",
       size: 4096,
@@ -464,9 +546,41 @@ describe("media routes", () => {
     expect(retry.status).toBe(200);
     expect(driveItemsQuery.upsert).toHaveBeenCalledTimes(2);
     expect(driveItemsQuery.upsert).toHaveBeenLastCalledWith(
-      expect.objectContaining({ name: "uploads/42/test-memory.jpg" }),
+      expect.objectContaining({ name: "uploads/5/test-memory.jpg" }),
       { onConflict: "name" }
     );
+  });
+
+  test("updates user_profiles.profile_pic_url on profile upload completion", async () => {
+    const profilesQuery = createQueryBuilder();
+    adminSupabase.from.mockImplementation((table) => {
+      if (table === "user_profiles") {
+        return profilesQuery;
+      }
+      throw new Error(`Unexpected table: ${table}`);
+    });
+
+    const response = await request(createApp())
+      .post("/api/v1/media/complete")
+      .send({
+        kind: "profile",
+        type: "image",
+        filename: "profile/42/avatar.jpg",
+        originalName: "avatar.jpg",
+        mimeType: "image/jpeg",
+        size: 2048,
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      success: true,
+      filename: "profile/42/avatar.jpg",
+    });
+    expect(getPartnershipId).not.toHaveBeenCalled();
+    expect(profilesQuery.update).toHaveBeenCalledWith({
+      profile_pic_url: "profile/42/avatar.jpg",
+    });
+    expect(profilesQuery.eq).toHaveBeenCalledWith("user_id", 42);
   });
 
   test("deletes a drive item and its R2 object through the delete endpoint", async () => {

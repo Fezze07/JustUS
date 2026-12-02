@@ -58,55 +58,87 @@ async function createPresignedUpload({ user, payload }) {
   };
 }
 
-function isOwnedStorageKey(key, userId) {
-  if (typeof key !== "string") return false;
+const STORAGE_KEY_ROOTS = new Set(["uploads", "profile"]);
+
+function parseStorageKey(key) {
+  if (typeof key !== "string") return null;
   const segments = key.split("/");
-  return (
-    segments.length >= 2 &&
-    segments[segments.length - 1].length > 0 &&
-    segments[segments.length - 2] === String(userId)
-  );
+  if (segments.length !== 3) return null;
+  const [root, rawId, file] = segments;
+  const scopeId = Number(rawId);
+  if (
+    !STORAGE_KEY_ROOTS.has(root) ||
+    !Number.isInteger(scopeId) ||
+    scopeId <= 0 ||
+    rawId !== String(scopeId) ||
+    !file ||
+    file === "." ||
+    file === ".."
+  ) {
+    return null;
+  }
+  return { root, scopeId };
 }
 
-async function registerCompletedUpload({ user, payload }) {
-  const {
-    filename,
-    originalName,
-    mimeType,
-    size,
-    type,
-    metadata,
-    kind,
-  } = payload;
+function assertStorageKeyScope(key, expectedRoot, expectedScopeId, message) {
+  const parsed = parseStorageKey(key);
+  if (!parsed || parsed.root !== expectedRoot || parsed.scopeId !== expectedScopeId) {
+    throw new AppError({ errorKey: "AUTH_FAIL_004", message });
+  }
+}
 
-  if (!isOwnedStorageKey(filename, user.profileId)) {
+function assertCompletionKeys({ filename, thumbnail, expectedRoot, expectedScopeId }) {
+  assertStorageKeyScope(filename, expectedRoot, expectedScopeId, "Invalid storage key");
+  if (thumbnail != null) {
+    assertStorageKeyScope(thumbnail, expectedRoot, expectedScopeId, "Invalid thumbnail storage key");
+  }
+}
+
+async function completeProfileUpload(userId, payload) {
+  assertCompletionKeys({
+    filename: payload.filename,
+    thumbnail: payload.metadata?.thumbnail,
+    expectedRoot: "profile",
+    expectedScopeId: userId,
+  });
+
+  assertDbSuccess(
+    await adminSupabase
+      .from("user_profiles")
+      .update({ profile_pic_url: payload.filename })
+      .eq("user_id", userId),
+    "DB_WRITE_001"
+  );
+
+  return {
+    success: true,
+    filename: payload.filename,
+  };
+}
+
+async function completeDriveUpload(userId, payload) {
+  const { filename, originalName, mimeType, size, type, metadata } = payload;
+  const thumbnail = metadata?.thumbnail;
+
+  if (parseStorageKey(filename)?.root !== "uploads") {
     throw new AppError({ errorKey: "AUTH_FAIL_004", message: "Invalid storage key" });
   }
-
-  const thumbnail = metadata?.thumbnail;
-  if (thumbnail != null && !isOwnedStorageKey(thumbnail, user.profileId)) {
+  if (thumbnail != null && parseStorageKey(thumbnail)?.root !== "uploads") {
     throw new AppError({ errorKey: "AUTH_FAIL_004", message: "Invalid thumbnail storage key" });
   }
 
-  if (kind === "profile") {
-    assertDbSuccess(
-      await adminSupabase
-        .from("user_profiles")
-        .update({ profile_pic_url: filename })
-        .eq("user_id", user.profileId),
-      "DB_WRITE_001"
-    );
-
-    return {
-      success: true,
-      filename,
-    };
-  }
-
-  const partnershipId = await getPartnershipId(user.profileId);
+  const partnershipId = await getPartnershipId(userId);
   if (partnershipId == null) {
     throw new AppError({ errorKey: "API_VALIDATION_001", message: "No partner found" });
   }
+
+  assertCompletionKeys({
+    filename,
+    thumbnail,
+    expectedRoot: "uploads",
+    expectedScopeId: Number(partnershipId),
+  });
+
   const item = assertDbSuccess(
     await adminSupabase
       .from("drive_items")
@@ -133,22 +165,11 @@ async function registerCompletedUpload({ user, payload }) {
   };
 }
 
-const STORAGE_KEY_ROOTS = new Set(["uploads", "profile"]);
-
-function parseStorageKeyOwner(key) {
-  if (typeof key !== "string") return null;
-  const segments = key.split("/");
-  const ownerId = Number(segments[1]);
-  if (
-    segments.length < 3 ||
-    !segments[2] ||
-    !STORAGE_KEY_ROOTS.has(segments[0]) ||
-    !Number.isInteger(ownerId) ||
-    ownerId <= 0
-  ) {
-    return null;
+async function registerCompletedUpload({ user, payload }) {
+  if (payload.kind === "profile") {
+    return completeProfileUpload(user.profileId, payload);
   }
-  return ownerId;
+  return completeDriveUpload(user.profileId, payload);
 }
 
 async function findDriveItem(filename) {
@@ -180,13 +201,13 @@ async function findProfileOwner(filename) {
   return row?.user_id ?? null;
 }
 
-async function canAccessDriveItem(partnershipId, ownerId, userId) {
-  if (!(await isPartnershipMember(partnershipId, userId))) return false;
-  return ownerId === userId || isPartnershipMember(partnershipId, ownerId);
+async function canAccessDriveItem(partnershipId, keyPartnershipId, userId) {
+  if (partnershipId !== keyPartnershipId) return false;
+  return isPartnershipMember(partnershipId, userId);
 }
 
-async function canAccessProfilePicture(profileOwnerId, ownerId, userId) {
-  if (profileOwnerId !== ownerId) return false;
+async function canAccessProfilePicture(profileOwnerId, keyUserId, userId) {
+  if (profileOwnerId !== keyUserId) return false;
   if (profileOwnerId === userId) return true;
 
   const partnerId = await getPartnerId(userId);
@@ -196,26 +217,28 @@ async function canAccessProfilePicture(profileOwnerId, ownerId, userId) {
 async function getSignedDownloadUrl({ userId, filename }) {
   ensureStorageConfigured();
 
-  const keyOwner = parseStorageKeyOwner(filename);
-  if (keyOwner == null) {
+  const parsed = parseStorageKey(filename);
+  if (!parsed) {
     throw new AppError({ errorKey: "AUTH_FAIL_004", message: "Invalid media key" });
   }
 
-  const driveItem = await findDriveItem(filename);
-  if (driveItem && (await canAccessDriveItem(driveItem.partnership_id, keyOwner, userId))) {
-    return createDownloadUrl(filename);
+  if (parsed.root === "uploads") {
+    const driveItem = await findDriveItem(filename);
+    if (!driveItem) {
+      throw new AppError({ errorKey: "DB_NOT_FOUND_001", message: "Media not found in database" });
+    }
+    if (await canAccessDriveItem(Number(driveItem.partnership_id), parsed.scopeId, userId)) {
+      return createDownloadUrl(filename);
+    }
+    throw new AppError({ errorKey: "AUTH_FAIL_004", message: "Forbidden: No access to this media" });
   }
 
   const profileOwner = await findProfileOwner(filename);
-  if (
-    profileOwner != null &&
-    (await canAccessProfilePicture(Number(profileOwner), keyOwner, userId))
-  ) {
-    return createDownloadUrl(filename);
-  }
-
-  if (!driveItem && profileOwner == null) {
+  if (profileOwner == null) {
     throw new AppError({ errorKey: "DB_NOT_FOUND_001", message: "Media not found in database" });
+  }
+  if (await canAccessProfilePicture(Number(profileOwner), parsed.scopeId, userId)) {
+    return createDownloadUrl(filename);
   }
 
   throw new AppError({ errorKey: "AUTH_FAIL_004", message: "Forbidden: No access to this media" });
