@@ -10,13 +10,28 @@ import 'package:justus/all_imports.dart';
 import 'test_helpers/mock_path_provider.dart';
 import 'test_helpers/mock_secure_storage.dart';
 
-// Regression tests for 25.1: `MainShell` must only redirect to
-// `PartnerScreen` while the user is authenticated, and must revalidate that
-// state inside the post-frame callback so a scheduled redirect can never
-// override logout navigation.
-class _NoopAuthRepository extends AuthRepository {
+// Logout must be driven through the real
+// ProfileScreen controls and the production AuthState teardown, and the shell
+// must revalidate the session so logout always ends on Login.
+class _GatedAuthRepository extends AuthRepository {
+  final Completer<void> signOutStarted = Completer<void>();
+  final Completer<void> signOutGate = Completer<void>();
+  final List<String> revokedInstallationIds = [];
+  bool signedOut = false;
+
   @override
-  Future<void> signOut() async {}
+  Future<ResultWrapper<Map<String, dynamic>>> revokeInstallationId(
+      String installationId) async {
+    revokedInstallationIds.add(installationId);
+    return const Success<Map<String, dynamic>>({'success': true});
+  }
+
+  @override
+  Future<void> signOut() async {
+    signedOut = true;
+    signOutStarted.complete();
+    await signOutGate.future;
+  }
 }
 
 class _NoopProfileState extends ProfileState {
@@ -45,23 +60,21 @@ class _NoopBucketState extends BucketState {
   Future<void> init() async {}
 }
 
-/// Exposes mutable auth flags so a test can clear the session between the
-/// build that schedules the redirect and the callback that would run it.
-class _TogglableAuthState extends AuthState {
-  bool loggedIn = true;
-  bool partnerLinked = false;
-
-  @override
-  bool get isLoggedIn => loggedIn;
-
-  @override
-  bool get hasPartner => partnerLinked;
-}
-
 Future<void> _login(AuthState auth) => auth.setLoginData(
       accessToken: 'access-token',
       user: User(id: 1, email: 'user@example.com', displayName: 'Me'),
     );
+
+class _LoginRouteObserver extends NavigatorObserver {
+  final Completer<void> loginPushed = Completer<void>();
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route.settings.name == AppRoutes.login && !loginPushed.isCompleted) {
+      loginPushed.complete();
+    }
+  }
+}
 
 void _useLargeSurface(WidgetTester tester) {
   tester.view.physicalSize = const Size(1200, 2000);
@@ -78,13 +91,42 @@ Future<void> _pumpFrames(WidgetTester tester, [int frames = 6]) async {
   }
 }
 
-Widget _app(AuthState auth, {Widget? home}) {
+/// The real teardown runs file and storage I/O in the test's async zone. Yield
+/// to the real event loop and pump in alternation so every awaited operation
+/// can complete.
+Future<void> _yieldToRealAsync(WidgetTester tester) async {
+  await tester
+      .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
+  await tester.pump();
+}
+
+/// Pump until the production teardown reaches its sign-out call.
+Future<void> _waitForSignOutStart(
+    WidgetTester tester, _GatedAuthRepository repo) async {
+  for (var i = 0; i < 200 && !repo.signOutStarted.isCompleted; i++) {
+    await _yieldToRealAsync(tester);
+  }
+  expect(repo.signOutStarted.isCompleted, isTrue);
+}
+
+/// Pump until the Login route has been pushed, then let it settle visually.
+Future<void> _waitForLogin(
+    WidgetTester tester, _LoginRouteObserver observer) async {
+  for (var i = 0; i < 200 && !observer.loginPushed.isCompleted; i++) {
+    await _yieldToRealAsync(tester);
+  }
+  expect(observer.loginPushed.isCompleted, isTrue);
+  await _pumpFrames(tester);
+}
+
+Widget _app(AuthState auth, {Widget? home, NavigatorObserver? observer}) {
   return MultiProvider(
     providers: [
       ChangeNotifierProvider<AuthState>.value(value: auth),
       ChangeNotifierProvider<PartnerState>(create: (_) => PartnerState()),
       ChangeNotifierProvider<ProfileState>(create: (_) => _NoopProfileState()),
-      ChangeNotifierProvider<HomepageState>(create: (_) => _NoopHomepageState()),
+      ChangeNotifierProvider<HomepageState>(
+          create: (_) => _NoopHomepageState()),
       ChangeNotifierProvider<MoodState>(create: (_) => _NoopMoodState()),
       ChangeNotifierProvider<BucketState>(create: (_) => _NoopBucketState()),
       ChangeNotifierProvider<ThemeProvider>(create: (_) => ThemeProvider()),
@@ -94,6 +136,7 @@ Widget _app(AuthState auth, {Widget? home}) {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       locale: const Locale('it'),
+      navigatorObservers: [if (observer != null) observer],
       home: home,
       initialRoute: home == null ? AppRoutes.mainShell : null,
       routes: {
@@ -114,7 +157,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
     PartnershipRepository.clearPartnershipCache();
-    InstallationIdService.installationIdOverride = () async => '';
+    InstallationIdService.installationIdOverride = () async => 'install-id';
     PackageInfo.setMockInitialValues(
       appName: 'JustUS',
       packageName: 'com.fezze.justus',
@@ -131,33 +174,48 @@ void main() {
   testWidgets('logging out from ProfileScreen ends on Login, never Partner',
       (tester) async {
     _useLargeSurface(tester);
-    final auth = AuthState(authRepo: _NoopAuthRepository());
+    final repo = _GatedAuthRepository();
+    final auth = AuthState(authRepo: repo);
+    final observer = _LoginRouteObserver();
     await _login(auth);
     await auth.setPartner(partnerId: 7, displayName: 'Alex', partnershipId: 5);
 
-    await tester.pumpWidget(_app(auth));
+    await tester.pumpWidget(_app(auth, observer: observer));
     await _pumpFrames(tester);
 
-    tester.state<MainShellState>(find.byType(MainShell)).switchToTab(6);
+    // Reach Profile through the real bottom navigation.
+    await tester.tap(find.byTooltip('Profilo'));
     await _pumpFrames(tester);
+    expect(find.byType(ProfileScreen), findsOneWidget);
 
-    // The tile's action is `LogoutUtils.performLogout` with this screen's
-    // context; invoke it directly so the real-async teardown can run.
-    expect(find.text('DISCONNETTI SESSIONE'), findsOneWidget);
-    final profileContext = tester.element(find.byType(ProfileScreen));
-    await tester.runAsync(
-        () => LogoutUtils.performLogout(profileContext));
+    // Open the real logout dialog and confirm it.
+    await tester.tap(find.text('DISCONNETTI SESSIONE'));
     await _pumpFrames(tester);
+    expect(find.text('Disconnetti'), findsOneWidget);
+    // Confirm inside the real async zone so the production teardown (and the
+    // shared media cache it touches) runs on the root zone instead of the
+    // widget-test fake-async zone, which cannot complete file I/O.
+    await tester.runAsync(() => tester.tap(find.text('Disconnetti')));
+    await tester.pump();
+    await _waitForSignOutStart(tester, repo);
 
-    expect(find.text('login-route'), findsOneWidget);
+    expect(repo.revokedInstallationIds, ['install-id']);
+    expect(auth.isLoggedIn, isTrue);
+
+    repo.signOutGate.complete();
+    await _waitForLogin(tester, observer);
+
     expect(find.text('partner-route'), findsNothing);
+    expect(find.byType(ProfileScreen), findsNothing);
+    expect(repo.signedOut, isTrue);
     expect(auth.isLoggedIn, isFalse);
+    expect(auth.hasPartner, isFalse);
   });
 
   testWidgets('the homepage link node shows the shared couple emoji',
       (tester) async {
     _useLargeSurface(tester);
-    final auth = AuthState(authRepo: _NoopAuthRepository());
+    final auth = AuthState(authRepo: _GatedAuthRepository());
     await _login(auth);
     await auth.setPartner(partnerId: 7, displayName: 'Alex', partnershipId: 5);
 
@@ -170,7 +228,7 @@ void main() {
   testWidgets('the homepage partner name rebuilds on an AuthState change',
       (tester) async {
     _useLargeSurface(tester);
-    final auth = AuthState(authRepo: _NoopAuthRepository());
+    final auth = AuthState(authRepo: _GatedAuthRepository());
     await _login(auth);
     await auth.setPartner(partnerId: 7, displayName: 'Alex', partnershipId: 5);
 
@@ -191,7 +249,7 @@ void main() {
   testWidgets('an authenticated user who loses the partner lands on Partner',
       (tester) async {
     _useLargeSurface(tester);
-    final auth = AuthState(authRepo: _NoopAuthRepository());
+    final auth = AuthState(authRepo: _GatedAuthRepository());
     await _login(auth);
     await auth.setPartner(partnerId: 7, displayName: 'Alex', partnershipId: 5);
 
@@ -206,27 +264,43 @@ void main() {
     expect(find.text('partner-route'), findsOneWidget);
   });
 
-  testWidgets('a redirect scheduled before logout cannot run after it',
+  testWidgets('logout wins over a partnership redirect during the teardown',
       (tester) async {
     _useLargeSurface(tester);
-    final auth = _TogglableAuthState();
+    final repo = _GatedAuthRepository();
+    final auth = AuthState(authRepo: repo);
+    final observer = _LoginRouteObserver();
     await _login(auth);
 
     await tester.pumpWidget(
-      _app(auth, home: const Scaffold(body: Text('boot'))),
+      _app(auth, home: const Scaffold(body: Text('boot')), observer: observer),
     );
 
-    // Flip the session off in a callback registered before the frame that
-    // builds MainShell: its redirect callback is registered during that build,
-    // so it must observe the logged-out state when it finally runs.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      auth.loggedIn = false;
+    // Start the production teardown in the real async zone and hold it at the
+    // sign-out boundary while the session is still valid. Starting it inside
+    // the widget-test fake-async zone would leave its file and storage I/O
+    // unable to complete.
+    final bootContext = tester.element(find.text('boot'));
+    late Future<void> logout;
+    await tester.runAsync(() async {
+      logout = LogoutUtils.performLogout(bootContext);
     });
-    unawaited(ErrorHandler.navigatorKey.currentState!
-        .pushNamed(AppRoutes.mainShell));
-    await _pumpFrames(tester, 8);
+    await _waitForSignOutStart(tester, repo);
 
-    expect(find.byType(MainShell), findsOneWidget);
+    // MainShell sees the still-authenticated user without a partner and
+    // redirects to Partner while the teardown is in flight.
+    unawaited(
+        ErrorHandler.navigatorKey.currentState!.pushNamed(AppRoutes.mainShell));
+    await _pumpFrames(tester, 8);
+    expect(find.text('partner-route'), findsOneWidget);
+
+    repo.signOutGate.complete();
+    await tester.runAsync(() => logout.timeout(const Duration(seconds: 5)));
+    await _waitForLogin(tester, observer);
+
+    expect(find.text('login-route'), findsOneWidget);
     expect(find.text('partner-route'), findsNothing);
+    expect(find.byType(MainShell), findsNothing);
+    expect(auth.isLoggedIn, isFalse);
   });
 }
