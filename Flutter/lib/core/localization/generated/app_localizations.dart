@@ -1262,6 +1262,24 @@ abstract class AppLocalizations {
   /// **'Apri'**
   String get drive_openTooltip;
 
+  /// No description provided for @drive_exportTooltip.
+  ///
+  /// In it, this message translates to:
+  /// **'Salva sul dispositivo'**
+  String get drive_exportTooltip;
+
+  /// No description provided for @drive_exportComplete.
+  ///
+  /// In it, this message translates to:
+  /// **'Salvato sul dispositivo.'**
+  String get drive_exportComplete;
+
+  /// No description provided for @drive_exportFailed.
+  ///
+  /// In it, this message translates to:
+  /// **'Impossibile salvare il file.'**
+  String get drive_exportFailed;
+
   /// No description provided for @bucket_categoryAll.
   ///
   /// In it, this message translates to:

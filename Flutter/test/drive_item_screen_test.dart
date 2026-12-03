@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audioplayers_platform_interface/audioplayers_platform_interface.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,7 @@ import 'package:video_player/video_player.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'package:justus/all_imports.dart';
+import 'test_helpers/fake_file_picker.dart';
 import 'test_helpers/mock_path_provider.dart';
 import 'test_helpers/mock_secure_storage.dart';
 import 'test_helpers/settle_helpers.dart';
@@ -370,6 +372,66 @@ void main() {
     final args = call.arguments as Map;
     expect(args['isLocal'], isTrue);
     expect(args['url'], cached.path);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('exporting an item saves the cached file under its original name',
+      (tester) async {
+    final originalPicker = FilePickerPlatform.instance;
+    final picker = FakeFilePickerPlatform(savedUri: Uri.file('/saved/doc.pdf'));
+    FilePickerPlatform.instance = picker;
+    addTearDown(() => FilePickerPlatform.instance = originalPicker);
+
+    final bytes = Uint8List.fromList([7, 8, 9]);
+    final item = DriveItem(
+      id: 5,
+      type: 'file',
+      content: 'uploads/5/doc.pdf',
+      originalName: 'My Document.pdf',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      isFavorite: 0,
+    );
+    final state = DriveState(repository: _FakeDriveRepository([item]));
+
+    await tester.runAsync(() async {
+      await MediaCacheService().manager.putFile('uploads/5/doc.pdf', bytes);
+      await StorageService.saveDriveItems([item]);
+      await CacheService.saveCheckpoint(
+          CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+      await state.initialLoad();
+      await settleMicrotasks();
+    });
+    state.loadSingleItem(5);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<DriveState>.value(
+        value: state,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('it'),
+          home: DriveItemScreen(itemId: 5),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The export reads the cached file with real file I/O, so run it outside
+    // the FakeAsync zone and wait for the save call.
+    await tester.runAsync(() async {
+      await tester.tap(find.byIcon(Icons.save_alt));
+      for (var i = 0; i < 100 && picker.bytes == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    await tester.pumpAndSettle();
+
+    expect(picker.fileName, 'My Document.pdf');
+    expect(picker.mimeType, 'application/pdf');
+    expect(picker.bytes, bytes);
+    expect(find.text(LanguageHelper.appLoc.drive_exportComplete), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
   });

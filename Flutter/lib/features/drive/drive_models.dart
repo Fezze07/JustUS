@@ -22,6 +22,9 @@ class DriveItem {
 
   /// filename / storage key
   final String content;
+
+  /// The name the user uploaded the file under, when the backend recorded it.
+  final String? originalName;
   final Map<String, String>? metadata;
 
   /// Aggregated emoji reactions from v_drive_dashboard (list of emoji chars)
@@ -35,6 +38,7 @@ class DriveItem {
     required this.id,
     required this.type,
     required this.content,
+    this.originalName,
     this.metadata,
     this.reactions = const [],
     required this.createdAt,
@@ -58,12 +62,16 @@ class DriveItem {
       }
     }
 
+    final originalName = (json['original_name'] as String?)?.trim();
+
     return DriveItem(
       id: (json['id'] as num?)?.toInt() ?? 0,
       type: (json['type'] as String?) ?? '',
       content:
           ((json['name'] ?? json['filename'] ?? json['content']) as String?) ??
               '',
+      originalName:
+          originalName == null || originalName.isEmpty ? null : originalName,
       metadata: json['metadata'] != null
           ? Map<String, dynamic>.from(json['metadata'] as Map)
               .map((key, value) => MapEntry(key, value.toString()))
@@ -83,6 +91,7 @@ class DriveItem {
       'id': id,
       'type': type,
       'content': content,
+      'original_name': originalName,
       'metadata': metadata,
       'reactions': reactions,
       'created_at': createdAt,
@@ -99,10 +108,18 @@ class DriveItem {
     return (thumb != null && thumb.isNotEmpty) ? thumb : null;
   }
 
+  /// Filename to export or display, falling back to the storage key's basename.
+  String get fileName {
+    final original = originalName?.trim();
+    if (original != null && original.isNotEmpty) return original;
+    return content.split('/').last;
+  }
+
   DriveItem copyWith({
     int? id,
     String? type,
     String? content,
+    String? originalName,
     Map<String, String>? metadata,
     List<String>? reactions,
     String? createdAt,
@@ -114,6 +131,7 @@ class DriveItem {
       id: id ?? this.id,
       type: type ?? this.type,
       content: content ?? this.content,
+      originalName: originalName ?? this.originalName,
       metadata: metadata ?? this.metadata,
       reactions: reactions ?? this.reactions,
       createdAt: createdAt ?? this.createdAt,

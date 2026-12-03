@@ -154,6 +154,22 @@ class _DriveItemScreenState extends State<DriveItemScreen>
     }
   }
 
+  Future<void> _export(DriveItem item) async {
+    final driveState = context.read<DriveState>();
+    try {
+      final saved = await MediaExportService()
+          .export(item.content, fileName: item.fileName);
+      if (!mounted || !saved) return;
+      driveState.setMessage(LanguageHelper.appLoc.drive_exportComplete);
+      showPendingMessage();
+    } catch (e) {
+      AnsiLogger.error('Export Error: $e', tag: 'DriveItemScreen');
+      if (!mounted) return;
+      driveState.setMessage(LanguageHelper.appLoc.drive_exportFailed);
+      showPendingMessage();
+    }
+  }
+
   @override
   void dispose() {
     unawaited(_videoController?.dispose());
@@ -228,6 +244,11 @@ class _DriveItemScreenState extends State<DriveItemScreen>
               final driveState = context.read<DriveState>();
               return Row(
                 children: [
+                  IconButton(
+                    tooltip: context.loc.drive_exportTooltip,
+                    icon: const Icon(Icons.save_alt),
+                    onPressed: () => unawaited(_export(item)),
+                  ),
                   IconButton(
                     tooltip: isFav
                         ? context.loc.drive_removeFavoriteTooltip

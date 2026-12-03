@@ -395,7 +395,7 @@
 - **Acceptance**: Audio files are cached on first access and subsequent playback uses local files without additional network requests when the cache entry is valid.
 
 ### 37.7 Export cached media without downloading it again (🟡 MEDIUM)
-- [ ] **Status**: 🔴 OPEN — Depends on 37.1 and the media-specific cache integrations. The current Drive detail screen has no user-facing media export action.
+- [x] **Status**: ✅ FIXED (2026-12-03) — Added `MediaExportService`, which reads the item through `MediaCacheService().getFile` (cache hit ⇒ no network; miss ⇒ existing signed-URL download) and saves the bytes with `FilePicker.saveFile`, preserving the upload's `original_name` (fallback: storage-key basename) and inferred MIME type. `DriveItemScreen` exposes a "Save to device" app-bar action for every type (photo, video, audio, PDF) with localized success/failure feedback; a cancelled dialog saves nothing. Verified with `flutter analyze` (clean) and `flutter test` (563 passed).
 - **Sources**: Current-code review; agreed caching architecture.
 - **Files**: `Flutter/lib/core/media/media_cache_service.dart`, new `Flutter/lib/core/media/media_export_service.dart`, `Flutter/lib/features/drive/screens/drive_item_screen.dart`, relevant localization files and Flutter tests.
 - **Defect**: Users cannot save Drive items to an accessible device location, even when the original file is already available in the app's local cache.

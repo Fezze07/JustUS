@@ -72,6 +72,7 @@ export 'package:justus/shared/utils/auth/logout_utils.dart';
 export 'package:justus/features/home/screens/main_shell.dart';
 export 'package:justus/core/media/media_cache_manager.dart';
 export 'package:justus/core/media/media_cache_service.dart';
+export 'package:justus/core/media/media_export_service.dart';
 export 'package:justus/shared/utils/ui/media_picker_service.dart';
 export 'package:justus/core/media/media_service.dart';
 export 'package:justus/core/realtime/handlers/miss_you_realtime_handler.dart';

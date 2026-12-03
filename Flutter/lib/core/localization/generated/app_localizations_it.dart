@@ -631,6 +631,15 @@ class AppLocalizationsIt extends AppLocalizations {
   String get drive_openTooltip => 'Apri';
 
   @override
+  String get drive_exportTooltip => 'Salva sul dispositivo';
+
+  @override
+  String get drive_exportComplete => 'Salvato sul dispositivo.';
+
+  @override
+  String get drive_exportFailed => 'Impossibile salvare il file.';
+
+  @override
   String get bucket_categoryAll => 'Tutti';
 
   @override
