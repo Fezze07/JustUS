@@ -37,7 +37,8 @@ Ponytail skills (use when task matches):
 | `archive-fix-item` | `.agents/skills/archive-fix-item/SKILL.md` | Move closed items from `todo.md` to `docs/fixing-phase-log.md` - log first, then the worklist. |
 | `codebase-audit` | `.agents/skills/codebase-audit/SKILL.md` | Scan for bugs, dead code, doc drift; write a tracked report. |
 | `security-hardening` | `.agents/skills/security-hardening/SKILL.md` | Security architecture: signing, JWT, RBAC, abuse controls. |
-| `testing-implementation` | `.agents/skills/testing-implementation/SKILL.md` | Test infra: backend integration, Flutter unit, mock AI. |
+| `testing-implementation` | `.agents/skills/testing-implementation/SKILL.md` | Test infra: backend integration, Flutter unit |
+| `test-writing` | `.agents/skills/test-writing/SKILL.md` | Writing/debugging tests: fidelity, `Completer` gates, fake-async vs real I/O hang fix, navigation asserts. |
 | `supabase` | `.agents/skills/supabase/SKILL.md` | Any Supabase task. Verify against current docs; do not trust training data. |
 
 Key files: `todo.md` (live worklist), `docs/**` (documentation), `Flutter/` (app), `Backend/` (Node), `supabase/` (migrations).

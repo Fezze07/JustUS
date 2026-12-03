@@ -122,5 +122,6 @@ Two things to expect:
 - `.agents/skills/archive-fix-item` — the last step of the loop: move a closed item from `todo.md` into `docs/fixing-phase-log.md` and keep the log's format.
 - `.agents/skills/codebase-audit` — how findings are discovered and how the report (`todo.md` + `docs/audits/<name>.md`) is structured. Read before adding or restructuring items.
 - `.agents/skills/testing-implementation` — the test runner, mock services and infrastructure.
+- `.agents/skills/test-writing` — how to write, rewrite or debug a test; read §3 before touching anything that starts real I/O from a widget test (fake-async hang).
 - `.agents/skills/supabase` — schema, RLS and Auth work; pair with §1.9 for applying changes to the remote project.
 - `.agents/skills/security-hardening` — request signing, JWT validation, RBAC and abuse controls.
