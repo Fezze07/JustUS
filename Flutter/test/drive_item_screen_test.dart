@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audioplayers_platform_interface/audioplayers_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,29 @@ import 'test_helpers/settle_helpers.dart';
 
 void _noopAudioListen(Object? arguments, MockStreamHandlerEventSink events) {}
 
+/// Resets the audioplayers global platform for each test: the package caches
+/// the first `init()` future, which can stay pending when a player is created
+/// inside a FakeAsync test, hanging later `setSource*` calls.
+class _FakeGlobalAudioPlatform implements GlobalAudioplayersPlatformInterface {
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<void> setGlobalAudioContext(AudioContext ctx) async {}
+
+  @override
+  Future<void> emitGlobalLog(String message) async {}
+
+  @override
+  Future<void> emitGlobalError(String code, String message) async {}
+
+  @override
+  Stream<GlobalAudioEvent> getGlobalEventStream() => const Stream.empty();
+}
+
+/// Audio platform calls recorded so tests can assert which source is played.
+final List<MethodCall> _audioCalls = [];
+
 /// `DriveItemScreen` eagerly constructs an `AudioPlayer`, which opens the
 /// audioplayers platform channels even for non-audio items.
 void _mockAudioChannels() {
@@ -26,6 +50,7 @@ void _mockAudioChannels() {
       const MethodChannel('xyz.luan/audioplayers.global'), (_) async => null);
   messenger.setMockMethodCallHandler(
       const MethodChannel('xyz.luan/audioplayers'), (call) async {
+    _audioCalls.add(call);
     if (call.method == 'create') {
       final playerId = (call.arguments as Map)['playerId'] as String;
       messenger.setMockStreamHandler(
@@ -146,6 +171,8 @@ void main() {
     installMockPathProvider();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
+    _audioCalls.clear();
+    GlobalAudioplayersPlatformInterface.instance = _FakeGlobalAudioPlatform();
     _mockAudioChannels();
   });
 
@@ -184,46 +211,6 @@ void main() {
 
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text(LanguageHelper.appLoc.drive_deleted), findsOneWidget);
-  });
-
-  testWidgets('an audio item renders the audio player, not the PDF card',
-      (tester) async {
-    final item = DriveItem(
-      id: 2,
-      type: 'audio',
-      content: 'uploads/5/song.aac',
-      metadata: {'filename': 'song.aac'},
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-      isFavorite: 0,
-    );
-    final state = DriveState(repository: _FakeDriveRepository([item]));
-
-    await tester.runAsync(() async {
-      await StorageService.saveDriveItems([item]);
-      await CacheService.saveCheckpoint(
-          CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
-      await state.initialLoad();
-      await settleMicrotasks();
-    });
-    state.loadSingleItem(2);
-
-    await tester.pumpWidget(
-      ChangeNotifierProvider<DriveState>.value(
-        value: state,
-        child: const MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: Locale('it'),
-          home: DriveItemScreen(itemId: 2),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('song.aac'), findsOneWidget);
-    expect(find.byIcon(Icons.audiotrack), findsOneWidget);
-    expect(find.byIcon(Icons.picture_as_pdf), findsNothing);
   });
 
   testWidgets('the reaction action uses the shared picker and saves the pick',
@@ -322,6 +309,67 @@ void main() {
     expect(player.controller.dataSourceType, DataSourceType.file);
     expect(player.controller.dataSource,
         Uri.file(cached.absolute.path).toString());
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an audio item plays from the cached local file, not the network',
+      (tester) async {
+    final item = DriveItem(
+      id: 4,
+      type: 'audio',
+      content: 'uploads/5/song.aac',
+      metadata: {'filename': 'song.aac'},
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      isFavorite: 0,
+    );
+    final state = DriveState(repository: _FakeDriveRepository([item]));
+
+    late File cached;
+    await tester.runAsync(() async {
+      cached = await MediaCacheService()
+          .manager
+          .putFile('uploads/5/song.aac', Uint8List.fromList([1, 2, 3]));
+      await StorageService.saveDriveItems([item]);
+      await CacheService.saveCheckpoint(
+          CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+      await state.initialLoad();
+      await settleMicrotasks();
+    });
+    state.loadSingleItem(4);
+
+    // initState reads the cached file with real file I/O, so mount inside
+    // runAsync and wait for the player source to be set.
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        ChangeNotifierProvider<DriveState>.value(
+          value: state,
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: Locale('it'),
+            home: DriveItemScreen(itemId: 4),
+          ),
+        ),
+      );
+      for (var i = 0;
+          i < 100 && !_audioCalls.any((call) => call.method == 'setSourceUrl');
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.text('song.aac'), findsOneWidget);
+    expect(find.byIcon(Icons.audiotrack), findsOneWidget);
+    expect(find.byIcon(Icons.picture_as_pdf), findsNothing);
+
+    final call = _audioCalls.lastWhere((call) => call.method == 'setSourceUrl');
+    final args = call.arguments as Map;
+    expect(args['isLocal'], isTrue);
+    expect(args['url'], cached.path);
 
     await tester.pumpWidget(const SizedBox());
   });

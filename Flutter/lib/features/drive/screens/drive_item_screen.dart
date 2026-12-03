@@ -30,6 +30,7 @@ class _DriveItemScreenState extends State<DriveItemScreen>
 
   // Audio handles
   final AudioPlayer _audioPlayer = AudioPlayer();
+  String? _audioPath;
   bool _isAudioPlaying = false;
   Duration _audioMsgDuration = Duration.zero;
   Duration _audioMsgPosition = Duration.zero;
@@ -57,18 +58,8 @@ class _DriveItemScreenState extends State<DriveItemScreen>
       return;
     }
 
-    final resolvedUrl = ApiService.resolveProtectedMediaUrl(item.content);
-    if (resolvedUrl == null) {
-      setState(() {
-        _hasError = true;
-        _errorMessage = context.loc.drive_invalidMediaUrl;
-      });
-
-      return;
-    }
-
     if (item.type == 'audio') {
-      _setupAudio(resolvedUrl);
+      unawaited(_setupAudio(item.content));
     }
   }
 
@@ -99,7 +90,7 @@ class _DriveItemScreenState extends State<DriveItemScreen>
     }
   }
 
-  void _setupAudio(String url) {
+  Future<void> _setupAudio(String key) async {
     _audioPlayer.onPlayerStateChanged.listen((state) {
       if (mounted) {
         setState(() => _isAudioPlaying = state == PlayerState.playing);
@@ -128,22 +119,25 @@ class _DriveItemScreenState extends State<DriveItemScreen>
     });
 
     // Attempt to set source immediately
-    unawaited(() async {
-      try {
-        await _audioPlayer.setSourceUrl(url);
-      } catch (e) {
-        AnsiLogger.error('Audio Source Error: $e', tag: 'DriveItemScreen');
-        if (mounted) {
-          setState(() {
-            _hasError = true;
-            _errorMessage = context.loc.drive_audioError;
-          });
-        }
+    try {
+      final file = await MediaCacheService().getFile(key);
+      if (!mounted) return;
+      _audioPath = file.path;
+      await _audioPlayer.setSourceDeviceFile(file.path);
+    } catch (e) {
+      AnsiLogger.error('Audio Source Error: $e', tag: 'DriveItemScreen');
+      if (mounted) {
+        setState(() {
+          _hasError = true;
+          _errorMessage = context.loc.drive_audioError;
+        });
       }
-    }());
+    }
   }
 
-  Future<void> _toggleAudio(String url) async {
+  Future<void> _toggleAudio() async {
+    final path = _audioPath;
+    if (path == null) return; // Source still downloading.
     try {
       if (_isAudioPlaying) {
         await _audioPlayer.pause();
@@ -152,7 +146,7 @@ class _DriveItemScreenState extends State<DriveItemScreen>
             _audioPlayer.state == PlayerState.completed) {
           await _audioPlayer.resume();
         } else {
-          await _audioPlayer.play(UrlSource(url));
+          await _audioPlayer.play(DeviceFileSource(path));
         }
       }
     } catch (e) {
@@ -209,7 +203,7 @@ class _DriveItemScreenState extends State<DriveItemScreen>
               // The barrier/back can dismiss the dialog while the delete is in
               // flight; only pop the routes that are actually still up.
               if (dialogContext.mounted) navigator.pop(); // Close dialog
-              if (deleted && mounted) navigator.pop(); // Leave the detail screen
+              if (deleted && mounted) navigator.pop(); // Leave detail
             },
             child: Text(dialogContext.loc.common_delete),
           ),
@@ -240,8 +234,9 @@ class _DriveItemScreenState extends State<DriveItemScreen>
                         : context.loc.drive_addFavoriteTooltip,
                     icon: Icon(
                       isFav ? Icons.favorite : Icons.favorite_border,
-                      color:
-                          isFav ? context.palette.danger : context.palette.contentPrimary,
+                      color: isFav
+                          ? context.palette.danger
+                          : context.palette.contentPrimary,
                     ),
                     onPressed: () =>
                         unawaited(driveState.toggleFavorite(widget.itemId)),
@@ -386,10 +381,7 @@ class _DriveItemScreenState extends State<DriveItemScreen>
                       : Icons.play_circle_filled,
                   color: context.palette.contentPrimary,
                 ),
-                onPressed: () => _toggleAudio(
-                  ApiService.resolveProtectedMediaUrl(item.content) ??
-                      item.content,
-                ),
+                onPressed: () => _toggleAudio(),
               ),
             ),
             if (_audioMsgDuration.inSeconds > 0)
