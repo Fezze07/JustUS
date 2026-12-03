@@ -24,7 +24,7 @@
       "args": [
         "-NoExit",
         "-Command",
-        "& 'F:\\JustUS\\scripts\\init_flutter.ps1'; Set-Location 'F:\\JustUS\\Flutter'; flutter pub get;flutter run -d emulator-5554"
+        "& 'F:\\JustUS\\scripts\\init_flutter.ps1'; if ($LASTEXITCODE -eq 0) { Set-Location 'F:\\JustUS\\Flutter'; flutter pub get; if ($LASTEXITCODE -eq 0) { flutter run -d emulator-5554 } }"
       ],
       "problemMatcher": [],
       "presentation": {

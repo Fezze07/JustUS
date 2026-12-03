@@ -139,7 +139,13 @@ function WaitForBoot {
 }
 
 function StartEmulator {
-    param([string]$avd, [int]$port, [string]$id, [string]$ExtraArgs = '')
+    param(
+        [string]$avd,
+        [int]$port,
+        [string]$id,
+        [string]$ExtraArgs = '',
+        [int]$TimeoutSeconds = 120
+    )
 
     $emulator = Resolve-EmulatorPath
     if (-not $emulator) {
@@ -168,7 +174,7 @@ function StartEmulator {
     if (-not (IsDevicePresent $id)) { return $false }
 
     Write-Host "Device $id found. Waiting for system boot..."
-    return (WaitForBoot -id $id -TimeoutSeconds $bootTimeout)
+    return (WaitForBoot -id $id -TimeoutSeconds $TimeoutSeconds)
 }
 
 foreach ($device in $devices) {
@@ -177,18 +183,18 @@ foreach ($device in $devices) {
     $id = $device.Id
 
     if (-not (IsDevicePresent $id)) {
-        if (-not (StartEmulator $avd $port $id -ExtraArgs $EmulatorExtraArgs)) {
+        if (-not (StartEmulator $avd $port $id -ExtraArgs $EmulatorExtraArgs -TimeoutSeconds $BootTimeoutSeconds)) {
             Write-Host "ERROR: Emulator $avd failed to boot."
             exit 1
         }
     }
     elseif (-not (IsDeviceOnline $id)) {
         Write-Host "Device $id offline, waiting for boot..."
-        if (-not (WaitForBoot -id $id -TimeoutSeconds $bootTimeout)) {
+        if (-not (WaitForBoot -id $id -TimeoutSeconds $BootTimeoutSeconds)) {
             Write-Host "ERROR: Device $id stuck offline. Retrying with cold boot..."
             Invoke-Adb -s $id emu kill | Out-Null
             Start-Sleep -Seconds 2
-            if (-not (StartEmulator $avd $port $id -ExtraArgs $EmulatorExtraArgs)) {
+            if (-not (StartEmulator $avd $port $id -ExtraArgs $EmulatorExtraArgs -TimeoutSeconds $BootTimeoutSeconds)) {
                 Write-Host "ERROR: Emulator $avd failed to boot after cold boot."
                 exit 1
             }
