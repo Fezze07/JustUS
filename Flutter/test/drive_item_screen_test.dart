@@ -1,8 +1,13 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:video_player/video_player.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'package:justus/all_imports.dart';
 import 'test_helpers/mock_path_provider.dart';
@@ -69,6 +74,56 @@ class _FakeDriveRepository extends DriveRepository {
     reactionCalls.add(emoji);
     return const Success<void>(null);
   }
+}
+
+/// Minimal video platform: records the data source and reports the player as
+/// initialized so `VideoPlayerController.file` completes in tests.
+class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
+  final List<DataSource> sources = [];
+  int _nextId = 0;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) async {
+    sources.add(options.dataSource);
+    return _nextId++;
+  }
+
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) {
+    return Stream<VideoEvent>.value(VideoEvent(
+      eventType: VideoEventType.initialized,
+      duration: const Duration(seconds: 1),
+      size: const Size(320, 240),
+    ));
+  }
+
+  @override
+  Future<void> dispose(int playerId) async {}
+
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {}
+
+  @override
+  Future<void> setVolume(int playerId, double volume) async {}
+
+  @override
+  Future<void> play(int playerId) async {}
+
+  @override
+  Future<void> pause(int playerId) async {}
+
+  @override
+  Future<void> seekTo(int playerId, Duration position) async {}
+
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+
+  @override
+  Widget buildViewWithOptions(VideoViewOptions options) =>
+      const SizedBox.shrink();
 }
 
 DriveItem _fileItem(int id, String filename) {
@@ -209,5 +264,65 @@ void main() {
 
     expect(repo.reactionCalls, ['🔥']);
     expect(state.singleItem?.reactions, contains('🔥'));
+  });
+
+  testWidgets('a video plays from the cached local file, not the network',
+      (tester) async {
+    final originalPlatform = VideoPlayerPlatform.instance;
+    final platform = _FakeVideoPlayerPlatform();
+    VideoPlayerPlatform.instance = platform;
+    addTearDown(() => VideoPlayerPlatform.instance = originalPlatform);
+
+    final item = DriveItem(
+      id: 3,
+      type: 'video',
+      content: 'uploads/5/clip.mp4',
+      metadata: {'filename': 'clip.mp4'},
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      isFavorite: 0,
+    );
+    final state = DriveState(repository: _FakeDriveRepository([item]));
+
+    late File cached;
+    await tester.runAsync(() async {
+      cached = await MediaCacheService()
+          .manager
+          .putFile('uploads/5/clip.mp4', Uint8List.fromList([1, 2, 3]));
+      await StorageService.saveDriveItems([item]);
+      await CacheService.saveCheckpoint(
+          CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+      await state.initialLoad();
+      await settleMicrotasks();
+    });
+    state.loadSingleItem(3);
+
+    // initState reads the cached file with real file I/O, so mount inside
+    // runAsync and wait for the player to be created.
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        ChangeNotifierProvider<DriveState>.value(
+          value: state,
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: Locale('it'),
+            home: DriveItemScreen(itemId: 3),
+          ),
+        ),
+      );
+      for (var i = 0; i < 100 && platform.sources.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    });
+    await tester.pumpAndSettle();
+
+    final player = tester.widget<VideoPlayer>(find.byType(VideoPlayer));
+    expect(player.controller.dataSourceType, DataSourceType.file);
+    expect(player.controller.dataSource,
+        Uri.file(cached.absolute.path).toString());
+
+    await tester.pumpWidget(const SizedBox());
   });
 }

@@ -50,7 +50,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
 
 1. **Flutter Frontend**:
    - [drive_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart): UI rendering for the memories grid, category filters over the loaded items (All, Photos, Videos, Likes), a visible Show more control for additional 30-item pages, FAB upload trigger, pull-to-refresh, and upload progress banner. There is no selection mode and no header action.
-   - [drive_item_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_item_screen.dart): Full-screen viewer supporting interactive zoom for images (`InteractiveViewer`), video playback (`VideoPlayerController`), audio streaming (`AudioPlayer`), the shared emoji picker for reactions, and favorite toggling.
+   - [drive_item_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_item_screen.dart): Full-screen viewer supporting interactive zoom for images (`InteractiveViewer`), video playback from the cached local file (`VideoPlayerController.file`), audio streaming (`AudioPlayer`), the shared emoji picker for reactions, and favorite toggling.
    - [favorites_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/favorites_screen.dart): Independently paged view of media items marked as favorite by the current user.
    - [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart): State manager handling 30-item drive and favorites pages, incremental sync, cache loading, optimistic deletions/favorites, reactions, and R2 upload triggers.
    - [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart): Interacts with `v_drive_dashboard` through explicit, deterministically ordered pages, plus `MediaService`.
@@ -210,7 +210,7 @@ DriveScreen context menu → DriveState.deleteItem(id) (optimistic removal + cac
 | Media Type | Supported MIME Types | Client Compression | Gallery Rendering | Full-Screen Viewer Widget |
 |---|---|---|---|---|
 | **Image** | `image/jpeg`, `image/png`, `image/webp`, `image/gif` | `FlutterImageCompress` (~80% quality JPEG) | `CachedNetworkImage` via `MediaCacheService().manager` | `InteractiveViewer` + `ProtectedNetworkImage` |
-| **Video** | `video/mp4`, `video/quicktime`, `video/x-msvideo` | `LightCompressor` (`MediumQuality`) | First-frame thumbnail (`metadata.thumbnail`) via `CachedNetworkImage` with Play Icon overlay; type placeholder if missing | `VideoPlayerController.networkUrl` |
+| **Video** | `video/mp4`, `video/quicktime`, `video/x-msvideo` | `LightCompressor` (`MediumQuality`) | First-frame thumbnail (`metadata.thumbnail`) via `CachedNetworkImage` with Play Icon overlay; type placeholder if missing | `VideoPlayerController.file` on the local file from `MediaCacheService().getFile` |
 | **Audio** | `audio/mpeg`, `audio/mp4`, `audio/aac`, `audio/flac`, `audio/ogg`, `audio/wav` | None (Original file) | Static `Icons.audiotrack` (payload only in the viewer) | `AudioPlayer` (`audioplayers` package) |
 | **PDF / File**| `application/pdf`, `application/octet-stream` | None (Original file) | Static `Icons.picture_as_pdf` (payload only in the viewer) | Generic File Icon + Filename text |
 
@@ -260,6 +260,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 - Files: [media_cache_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_cache_service.dart), [media_cache_manager.dart:1-22](file:///f:/JustUS/Flutter/lib/core/media/media_cache_manager.dart#L1-L22)
 - `MediaCacheService` is the application-wide entry point: `getFile` returns a local `File` (downloading on a miss), `getCachedFile` checks the cache without downloading, `invalidate` drops one entry and `clear` empties the stores. Cache keys are stable R2 keys with an optional `#v=<version>` suffix for updated content; `cacheKeyFor()` normalizes bare keys and resolved media URLs to that key, so widgets and `getFile()` share one entry and one in-flight download (deduplicated by `flutter_cache_manager`).
 - `DriveState` keeps the cache aligned with the item list: a successful delete drops that item's original and thumbnail, and a realtime or full refresh evicts the media of every item that disappeared (a partner-side delete). Still-present media is untouched.
+- Full-screen playback also goes through the cache: video uses `MediaCacheService().getFile(item.content)` and plays the returned local file with `VideoPlayerController.file`, so the first open downloads the complete original once and later opens reuse it without a network request. Audio still streams (37.6).
 - Under it, Flutter uses a custom `CacheManager` (`MediaCacheManager`) for gallery grid images:
   - **Stale Period**: **30 days**, the named `MediaCacheManager.stalePeriod` constant — the one policy for all protected media.
   - **Max Cache Objects**: 300 items (`MediaCacheManager.maxObjects`); `flutter_cache_manager` evicts the least-recently-used files above the limit and never deletes a file currently in use.
@@ -363,6 +364,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Cloudflare R2 Presigned PUT URLs | **IMPLEMENTED** | S3 `PutObjectCommand` (300s lifetime) |
 | Cloudflare R2 Presigned GET Redirect | **IMPLEMENTED** | `GET /api/v1/media/file` (300s lifetime) |
 | Local Media Disk Cache | **IMPLEMENTED** | `MediaCacheService` over `MediaCacheManager` (centralized 30-day stale period / 300-object LRU); deleted items are invalidated |
+| Video Playback from Cache | **IMPLEMENTED** | `DriveItemScreen` downloads via `MediaCacheService().getFile` and plays the local file with `VideoPlayerController.file`; later opens reuse the entry |
 | Paginated Drive Sync & Checkpoints | **IMPLEMENTED** | 30-item deterministic pages; a ten-page incremental cap resets page one without advancing the cursor |
 | Paginated Favorites Subsystem | **IMPLEMENTED** | Dedicated 30-item `v_drive_dashboard` pages filtered by `is_favorite` |
 | Emoji Reactions Subsystem | **IMPLEMENTED** | `public.drive_item_reactions` + `emoji_get_or_create` |

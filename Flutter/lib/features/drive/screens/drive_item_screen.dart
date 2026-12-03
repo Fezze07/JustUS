@@ -52,6 +52,11 @@ class _DriveItemScreenState extends State<DriveItemScreen>
       return;
     }
 
+    if (item.type == 'video') {
+      unawaited(_setupVideo(item.content));
+      return;
+    }
+
     final resolvedUrl = ApiService.resolveProtectedMediaUrl(item.content);
     if (resolvedUrl == null) {
       setState(() {
@@ -62,34 +67,35 @@ class _DriveItemScreenState extends State<DriveItemScreen>
       return;
     }
 
-    if (item.type == 'video') {
-      _videoController = VideoPlayerController.networkUrl(
-        Uri.parse(resolvedUrl),
-        httpHeaders: ApiService.authHeaders,
-      );
-      unawaited(() async {
-        try {
-          await _videoController!.initialize();
-          if (mounted) {
-            setState(() => _hasError = false);
-          }
-        } catch (error) {
-          AnsiLogger.error('Video Init Error: $error', tag: 'DriveItemScreen');
-          if (mounted) {
-            setState(() {
-              _hasError = true;
-              _errorMessage = context.loc.drive_videoError;
-            });
-          }
-        }
-      }());
-      _videoController!.addListener(() {
+    if (item.type == 'audio') {
+      _setupAudio(resolvedUrl);
+    }
+  }
+
+  Future<void> _setupVideo(String key) async {
+    try {
+      final file = await MediaCacheService().getFile(key);
+      if (!mounted) return;
+
+      final controller = VideoPlayerController.file(file);
+      _videoController = controller;
+      controller.addListener(() {
         if (mounted) {
           setState(() {});
         }
       });
-    } else if (item.type == 'audio') {
-      _setupAudio(resolvedUrl);
+      await controller.initialize();
+      if (mounted) {
+        setState(() => _hasError = false);
+      }
+    } catch (error) {
+      AnsiLogger.error('Video Init Error: $error', tag: 'DriveItemScreen');
+      if (mounted) {
+        setState(() {
+          _hasError = true;
+          _errorMessage = context.loc.drive_videoError;
+        });
+      }
     }
   }
 
