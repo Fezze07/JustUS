@@ -11,20 +11,24 @@ import 'test_helpers/mock_secure_storage.dart';
 
 // Regression test for 25.2: logout navigation must not depend on the
 // lifecycle of the BuildContext that started the teardown.
-class _ControllableLogoutAuthState extends AuthState {
-  final Completer<void> teardownStarted = Completer<void>();
-  final Completer<void> teardownGate = Completer<void>();
-  bool loggedIn = true;
+class _GatedAuthRepository extends AuthRepository {
+  final Completer<void> signOutStarted = Completer<void>();
+  final Completer<void> signOutGate = Completer<void>();
+  final List<String> revokedInstallationIds = [];
+  bool signedOut = false;
 
   @override
-  bool get isLoggedIn => loggedIn;
+  Future<ResultWrapper<Map<String, dynamic>>> revokeInstallationId(
+      String installationId) async {
+    revokedInstallationIds.add(installationId);
+    return const Success<Map<String, dynamic>>({'success': true});
+  }
 
   @override
-  Future<void> logout() async {
-    teardownStarted.complete();
-    await teardownGate.future;
-    loggedIn = false;
-    notifyListeners();
+  Future<void> signOut() async {
+    signedOut = true;
+    signOutStarted.complete();
+    await signOutGate.future;
   }
 }
 
@@ -52,7 +56,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
     PartnershipRepository.clearPartnershipCache();
-    InstallationIdService.installationIdOverride = () async => '';
+    InstallationIdService.installationIdOverride = () async => 'install-id';
   });
 
   tearDown(() {
@@ -62,15 +66,36 @@ void main() {
   testWidgets(
       'logout reaches Login when the calling screen is disposed mid-teardown',
       (tester) async {
-    final auth = _ControllableLogoutAuthState();
+    final repo = _GatedAuthRepository();
+    final auth = AuthState(authRepo: repo);
+    await auth.setLoginData(
+      accessToken: 'access-token',
+      user: User(id: 42, displayName: 'Fede'),
+    );
+    await auth.setPartner(
+      partnerId: 77,
+      displayName: 'Claretta',
+      partnershipId: 9001,
+    );
+
     await tester.pumpWidget(_app(auth));
 
     final navigator = ErrorHandler.navigatorKey.currentState!;
     final callerContext = tester.element(find.text('caller-route'));
 
-    final logout = LogoutUtils.performLogout(callerContext);
+    // Start the production teardown inside the real async zone so its file and
+    // platform I/O can progress while the sign-out gate is closed.
+    late Future<void> logout;
+    await tester.runAsync(() async {
+      logout = LogoutUtils.performLogout(callerContext);
+    });
     await tester.pump();
-    expect(auth.teardownStarted.isCompleted, isTrue);
+    expect(repo.revokedInstallationIds, ['install-id']);
+    expect(repo.signOutStarted.isCompleted, isTrue);
+    // The real teardown is blocked at the sign-out boundary: the session and
+    // identity must not be cleared before it completes.
+    expect(auth.isLoggedIn, isTrue);
+    expect(auth.hasPartner, isTrue);
 
     // Replace the calling route while the teardown is still pending, so the
     // original BuildContext is unmounted before navigation happens.
@@ -79,12 +104,15 @@ void main() {
     expect(find.text('caller-route'), findsNothing);
     expect(callerContext.mounted, isFalse);
 
-    auth.teardownGate.complete();
-    await logout;
+    repo.signOutGate.complete();
+    await tester.runAsync(() => logout);
     await tester.pumpAndSettle();
 
     expect(find.text('login-route'), findsOneWidget);
     expect(find.text('other-route'), findsNothing);
-    expect(auth.loggedIn, isFalse);
+    expect(repo.signedOut, isTrue);
+    expect(auth.isLoggedIn, isFalse);
+    expect(auth.hasPartner, isFalse);
+    expect(await tester.runAsync(StorageService.getUserId), isNull);
   });
 }
