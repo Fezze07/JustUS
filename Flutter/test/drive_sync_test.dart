@@ -1,7 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:justus/all_imports.dart';
+import 'test_helpers/mock_path_provider.dart';
 import 'test_helpers/mock_secure_storage.dart';
 import 'test_helpers/settle_helpers.dart';
 
@@ -70,7 +73,7 @@ class _FakeDriveRepository extends DriveRepository {
 }
 
 DriveItem _item(int id, String name, String updatedAt,
-    {List<String> reactions = const []}) {
+    {List<String> reactions = const [], String? thumb}) {
   return DriveItem.fromJson({
     'id': id,
     'name': name,
@@ -79,16 +82,21 @@ DriveItem _item(int id, String name, String updatedAt,
     'updated_at': updatedAt,
     'is_favorite': 0,
     'reactions': reactions,
+    if (thumb != null) 'metadata': {'thumbnail': thumb},
   });
 }
+
+final Uint8List _bytes = Uint8List.fromList(List<int>.generate(64, (i) => i));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(() {
+  setUp(() async {
     installMockSecureStorage();
+    installMockPathProvider();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
+    await MediaCacheService().clear();
   });
 
   test(
@@ -231,6 +239,75 @@ void main() {
     expect(deleted, isFalse);
     expect(state.driveItems.map((i) => i.id), [1],
         reason: 'the optimistic removal must be rolled back on failure');
+
+    state.clear();
+  });
+
+  test('a successful delete evicts the cached original and thumbnail',
+      () async {
+    final repo = _FakeDriveRepository()
+      ..serverCount = 1
+      ..maxUpdatedAt = '2026-01-31T00:00:00.000Z'
+      ..fullSnapshot = [
+        _item(1, 'uploads/1/a.png', '2026-01-01T00:00:00.000Z',
+            thumb: 'uploads/1/a-thumb.png')
+      ]
+      ..incrementalResult = [];
+    await StorageService.saveDriveItems([
+      _item(1, 'uploads/1/a.png', '2026-01-01T00:00:00.000Z',
+          thumb: 'uploads/1/a-thumb.png'),
+    ]);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final cache = MediaCacheService();
+    await cache.manager.putFile('uploads/1/a.png', _bytes);
+    await cache.manager.putFile('uploads/1/a-thumb.png', _bytes);
+
+    final state = DriveState(repository: repo);
+    await state.initialLoad();
+    await settleMicrotasks();
+
+    expect(await cache.getCachedFile('uploads/1/a.png'), isNotNull);
+
+    expect(await state.deleteItem(1), isTrue);
+
+    expect(await cache.getCachedFile('uploads/1/a.png'), isNull);
+    expect(await cache.getCachedFile('uploads/1/a-thumb.png'), isNull);
+
+    state.clear();
+  });
+
+  test('a partner delete evicts the removed item media from the cache',
+      () async {
+    final kept = _item(1, 'uploads/1/kept.png', '2026-01-01T00:00:00.000Z');
+    final gone = _item(2, 'uploads/1/gone.png', '2026-01-01T00:00:00.000Z');
+    final repo = _FakeDriveRepository()
+      ..serverCount = 2
+      ..maxUpdatedAt = '2026-01-31T00:00:00.000Z'
+      ..fullSnapshot = [kept, gone]
+      ..incrementalResult = [];
+    await StorageService.saveDriveItems([kept, gone]);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final cache = MediaCacheService();
+    await cache.manager.putFile('uploads/1/kept.png', _bytes);
+    await cache.manager.putFile('uploads/1/gone.png', _bytes);
+
+    final state = DriveState(repository: repo);
+    await state.initialLoad();
+    await settleMicrotasks();
+
+    repo
+      ..serverCount = 1
+      ..fullSnapshot = [kept];
+    await state.refreshFromRealtime();
+
+    expect(await cache.getCachedFile('uploads/1/gone.png'), isNull,
+        reason: 'the partner deleted this item, so its media must be dropped');
+    expect(await cache.getCachedFile('uploads/1/kept.png'), isNotNull,
+        reason: 'still-present media must stay cached');
 
     state.clear();
   });

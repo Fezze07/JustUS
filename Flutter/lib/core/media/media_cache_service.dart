@@ -15,7 +15,10 @@ class MediaCacheService {
   factory MediaCacheService() => _instance;
 
   final BaseCacheManager _cache = MediaCacheManager();
-  final BaseCacheManager _defaultCache = DefaultCacheManager();
+
+  /// Legacy `DefaultCacheManager` store: protected media no longer writes here
+  /// (todo 37.2), but older app versions did, so logout/wipe still empties it.
+  final BaseCacheManager _legacyDefaultCache = DefaultCacheManager();
 
   MediaCacheService._();
 
@@ -81,7 +84,7 @@ class MediaCacheService {
       AnsiLogger.error('R2 media cache empty failed: $e', tag: 'MediaCache');
     }
     try {
-      await _defaultCache.emptyCache();
+      await _legacyDefaultCache.emptyCache();
     } catch (e) {
       AnsiLogger.error('default media cache empty failed: $e',
           tag: 'MediaCache');

@@ -259,9 +259,10 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 - Files: [media_cache_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_cache_service.dart), [media_cache_manager.dart:1-22](file:///f:/JustUS/Flutter/lib/core/media/media_cache_manager.dart#L1-L22)
 - `MediaCacheService` is the application-wide entry point: `getFile` returns a local `File` (downloading on a miss), `getCachedFile` checks the cache without downloading, `invalidate` drops one entry and `clear` empties the stores. Cache keys are stable R2 keys with an optional `#v=<version>` suffix for updated content; `cacheKeyFor()` normalizes bare keys and resolved media URLs to that key, so widgets and `getFile()` share one entry and one in-flight download (deduplicated by `flutter_cache_manager`).
+- `DriveState` keeps the cache aligned with the item list: a successful delete drops that item's original and thumbnail, and a realtime or full refresh evicts the media of every item that disappeared (a partner-side delete). Still-present media is untouched.
 - Under it, Flutter uses a custom `CacheManager` (`MediaCacheManager`) for gallery grid images:
-  - **Stale Period**: **30 days** (`Duration(days: 30)`).
-  - **Max Cache Objects**: 300 items.
+  - **Stale Period**: **30 days**, the named `MediaCacheManager.stalePeriod` constant — the one policy for all protected media.
+  - **Max Cache Objects**: 300 items (`MediaCacheManager.maxObjects`); `flutter_cache_manager` evicts the least-recently-used files above the limit and never deletes a file currently in use.
   - **Custom File Service (`_R2FileService`)**:
     - Intercepts image URLs in `CachedNetworkImage` (passed `MediaCacheService().manager`).
     - If URL starts with an R2 storage key pattern (`uploads/`, `profile/`), it exchanges the key for a fresh protected URL by calling `MediaService.getDownloadUrl(url)`.
@@ -361,7 +362,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Idempotent Upload Completion | **IMPLEMENTED** | `media_complete_drive_upload` atomically upserts `drive_items` on UNIQUE `name` and enqueues one idempotent `driveItemAdded` outbox job (`drive_item_added:<item_id>`), so timeout retries never duplicate the item or notification |
 | Cloudflare R2 Presigned PUT URLs | **IMPLEMENTED** | S3 `PutObjectCommand` (300s lifetime) |
 | Cloudflare R2 Presigned GET Redirect | **IMPLEMENTED** | `GET /api/v1/media/file` (300s lifetime) |
-| Local Media Disk Cache | **IMPLEMENTED** | `MediaCacheService` over `MediaCacheManager` (30-day stale period) |
+| Local Media Disk Cache | **IMPLEMENTED** | `MediaCacheService` over `MediaCacheManager` (centralized 30-day stale period / 300-object LRU); deleted items are invalidated |
 | Paginated Drive Sync & Checkpoints | **IMPLEMENTED** | 30-item deterministic pages; a ten-page incremental cap resets page one without advancing the cursor |
 | Paginated Favorites Subsystem | **IMPLEMENTED** | Dedicated 30-item `v_drive_dashboard` pages filtered by `is_favorite` |
 | Emoji Reactions Subsystem | **IMPLEMENTED** | `public.drive_item_reactions` + `emoji_get_or_create` |

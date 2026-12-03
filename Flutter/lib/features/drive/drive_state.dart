@@ -106,6 +106,33 @@ class DriveState extends BaseState with CheckpointMixin {
     }
   }
 
+  DriveItem? _findItem(int id) {
+    for (final item in _driveItems) {
+      if (item.id == id) return item;
+    }
+    for (final item in _favoriteItems) {
+      if (item.id == id) return item;
+    }
+    return null;
+  }
+
+  /// Drops one deleted item's original and thumbnail from the media cache.
+  Future<void> _evictMedia(DriveItem? item) async {
+    if (item == null) return;
+    final cache = MediaCacheService();
+    await cache.invalidate(item.content);
+    await cache.invalidate(item.contentThumb);
+  }
+
+  /// Evicts media for items present in [before] but absent from [after].
+  Future<void> _evictRemovedMedia(
+      Iterable<DriveItem> before, Iterable<DriveItem> after) async {
+    final remaining = after.map((item) => item.id).toSet();
+    for (final item in before) {
+      if (!remaining.contains(item.id)) await _evictMedia(item);
+    }
+  }
+
   void _updateHasMore({required int pageLength, int? serverCount}) {
     if (pageLength == 0) {
       _hasMore = false;
@@ -345,10 +372,12 @@ class DriveState extends BaseState with CheckpointMixin {
 
       final result = await _repo.fetchDriveItems();
       await handleResult(result, onSuccess: (value) async {
+        final previousItems = List<DriveItem>.from(_driveItems);
         _driveItems = List<DriveItem>.from(value)..sort(_compareDriveItems);
         _driveOffset = value.length;
         _updateHasMore(pageLength: value.length, serverCount: serverCount);
         _applyToFavorites(value);
+        await _evictRemovedMedia(previousItems, _driveItems);
         await _persistDriveCache();
         await _persistFavoritesCache();
         _invalidateFavoriteProbe();
@@ -512,10 +541,12 @@ class DriveState extends BaseState with CheckpointMixin {
       final result = await _repo.fetchDriveItems();
 
       await handleResult(result, onSuccess: (value) async {
+        final previousItems = List<DriveItem>.from(_driveItems);
         _driveItems = List<DriveItem>.from(value)..sort(_compareDriveItems);
         _driveOffset = value.length;
         _updateHasMore(pageLength: value.length, serverCount: serverCount);
         _applyToFavorites(value);
+        await _evictRemovedMedia(previousItems, _driveItems);
         await _persistDriveCache();
         await _persistFavoritesCache();
         _invalidateFavoriteProbe();
@@ -612,6 +643,7 @@ class DriveState extends BaseState with CheckpointMixin {
     final currentOffset = _driveOffset;
     final currentFavorites = List<DriveItem>.from(_favoriteItems);
     final currentFavoriteOffset = _favoriteOffset;
+    final removedItem = _findItem(id);
     final index = _driveItems.indexWhere((item) => item.id == id);
     final wasInLoadedWindow = index != -1 && index < _driveOffset;
 
@@ -640,6 +672,7 @@ class DriveState extends BaseState with CheckpointMixin {
       }
 
       setMessage(LanguageHelper.appLoc.drive_deleted);
+      await _evictMedia(removedItem);
     }, showLoading: false);
   }
 

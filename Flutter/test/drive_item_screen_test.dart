@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:justus/all_imports.dart';
+import 'test_helpers/mock_path_provider.dart';
 import 'test_helpers/mock_secure_storage.dart';
 import 'test_helpers/settle_helpers.dart';
 
@@ -87,6 +88,7 @@ void main() {
 
   setUp(() {
     installMockSecureStorage();
+    installMockPathProvider();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
     _mockAudioChannels();

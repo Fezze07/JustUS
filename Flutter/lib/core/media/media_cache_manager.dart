@@ -4,9 +4,20 @@ import 'package:justus/all_imports.dart';
 /// Custom CacheManager for R2 media files.
 /// Intercepts the R2 filename path (e.g. "uploads/42/image/uuid.jpg"),
 /// fetches a fresh signed URL via the backend, then downloads
-/// and caches the file locally for up to 30 days.
+/// and caches the file locally.
+///
+/// Every protected media type (images, thumbnails, and the future video/audio
+/// consumers) shares this one policy. `flutter_cache_manager` enforces it:
+/// entries unused for [stalePeriod] are deleted and, above [maxObjects], the
+/// least-recently-used files are evicted first.
 class MediaCacheManager extends CacheManager with ImageCacheManager {
   static const key = 'justus_media_cache';
+
+  /// Retention window for the shared protected-media cache.
+  static const Duration stalePeriod = Duration(days: 30);
+
+  /// Upper bound on cached media objects (LRU eviction above this).
+  static const int maxObjects = 300;
 
   static final MediaCacheManager _instance = MediaCacheManager._();
   factory MediaCacheManager() => _instance;
@@ -14,8 +25,8 @@ class MediaCacheManager extends CacheManager with ImageCacheManager {
   MediaCacheManager._()
       : super(Config(
           key,
-          stalePeriod: const Duration(days: 30),
-          maxNrOfCacheObjects: 300,
+          stalePeriod: stalePeriod,
+          maxNrOfCacheObjects: maxObjects,
           repo: JsonCacheInfoRepository(databaseName: key),
           fileService: _R2FileService(),
         ));
@@ -38,8 +49,8 @@ class _R2FileService extends HttpFileService {
     if (isBareKey) {
       final signedUrl = await _media.getDownloadUrl(url);
       if (signedUrl != null) {
-        return super.get(signedUrl,
-            headers: {...?headers, ...ApiService.authHeaders});
+        return super
+            .get(signedUrl, headers: {...?headers, ...ApiService.authHeaders});
       }
     }
 

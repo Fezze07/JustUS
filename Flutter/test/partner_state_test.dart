@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:justus/all_imports.dart';
+import 'test_helpers/mock_path_provider.dart';
 import 'test_helpers/mock_secure_storage.dart';
 
 class FakePartnerRepository extends PartnershipRepository {
@@ -46,9 +48,11 @@ void main() {
 
   setUp(() async {
     installMockSecureStorage();
+    installMockPathProvider();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
     await StorageService.saveUserId(1);
+    await MediaCacheService().clear();
   });
 
   test('fetchPartnership stores the active partner in local cache', () async {
@@ -157,6 +161,31 @@ void main() {
     expect(await StorageService.getPartnershipId(), isNull);
   });
 
+  test('a dissolved partnership clears the protected media cache', () async {
+    final repository = FakePartnerRepository(
+      partnershipResponse: PartnershipResponse(
+        success: true,
+        status: 'accepted',
+        partnershipId: 5,
+        partner: User(id: 7, displayName: 'Alex'),
+      ),
+    );
+    final state = PartnerState(repository: repository);
+    await state.fetchPartnership();
+    expect(state.partner?.id, 7);
+
+    final cache = MediaCacheService();
+    await cache.manager.putFile('uploads/5/a.png',
+        Uint8List.fromList(List<int>.generate(64, (i) => i)));
+
+    repository.partnershipResponse = PartnershipResponse(success: true);
+    await state.refreshFromRealtime();
+
+    expect(state.partner, isNull);
+    expect(await cache.getCachedFile('uploads/5/a.png'), isNull,
+        reason: 'the dissolved partnership media must not survive');
+  });
+
   test('a declined cancellation restores the accepted pair', () async {
     final repository = FakePartnerRepository(
       partnershipResponse: PartnershipResponse(success: true),
@@ -240,7 +269,9 @@ void main() {
 
     await state.fetchPartnership();
     repository.partnershipResponse = PartnershipResponse(success: true);
-    await state.fetchPartnership();
+    // Dissolution clears the media cache (real file I/O), so run it outside
+    // the FakeAsync zone that pumpAndSettle would otherwise stall on.
+    await tester.runAsync(state.fetchPartnership);
     repository.cancellation = PartnershipCancellation(
       partnershipId: 5,
       partnerId: 7,
@@ -288,7 +319,9 @@ void main() {
       partnerId: 7,
       requestedByMe: false,
     );
-    await state.refreshFromRealtime();
+    // Dissolution clears the media cache (real file I/O), so run it outside
+    // the FakeAsync zone that pumpAndSettle would otherwise stall on.
+    await tester.runAsync(state.refreshFromRealtime);
 
     await tester.pumpWidget(MaterialApp(
       navigatorKey: ErrorHandler.navigatorKey,

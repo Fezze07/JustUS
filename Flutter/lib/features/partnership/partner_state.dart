@@ -99,13 +99,24 @@ class PartnerState extends BaseState {
     await fetchCancellation(showLoading: false);
     await fetchPartnership();
     if (_cancellation == null && _partnershipInfo?.partner == null) {
-      return const Success<Map<String, dynamic>>(<String, dynamic>{'ended': true});
+      return const Success<Map<String, dynamic>>(
+          <String, dynamic>{'ended': true});
     }
     return result;
   }
 
   Future<void> _applyPartnership(PartnershipResponse value) async {
+    final previousPartner = _partnershipInfo?.partner;
+    final previousPartnershipId = _partnershipInfo?.partnershipId;
     _partnershipInfo = value;
+    final dissolved = previousPartner != null &&
+        (value.partner == null ||
+            (value.partnershipId != null &&
+                previousPartnershipId != null &&
+                value.partnershipId != previousPartnershipId));
+    if (dissolved) {
+      await MediaCacheService().clear();
+    }
     if (value.status == 'accepted' && value.partner != null) {
       await StorageService.savePartner(
         value.partner!.id,

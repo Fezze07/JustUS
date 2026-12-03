@@ -46,6 +46,13 @@ void main() {
     expect(await service.getCachedFile('uploads/1/a.jpg', version: 2), isNull);
   });
 
+  test('the protected media policy is centralized and bounded', () {
+    final config = MediaCacheManager().config;
+
+    expect(config.stalePeriod, MediaCacheManager.stalePeriod);
+    expect(config.maxNrOfCacheObjects, MediaCacheManager.maxObjects);
+  });
+
   test('cacheKeyFor normalizes bare keys, resolved URLs and versions', () {
     final service = MediaCacheService();
     final resolved = ApiService.resolveProtectedMediaUrl('uploads/1/a.jpg')!;

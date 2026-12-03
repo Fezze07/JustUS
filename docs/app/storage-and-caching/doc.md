@@ -7,7 +7,7 @@ JustUS persists all local state through two Android/iOS/Web storage backends:
 - **SharedPreferences** — non-sensitive feature caches, checkpoints, user preferences.
 - **flutter\_secure\_storage** — user/partner IDs, device fingerprint, session binding secret. Tokens live in the Supabase SDK's own session storage.
 
-A third layer, **flutter\_cache\_manager**, handles on-disk file caching of downloaded media images/videos through the `MediaCacheService` entry point (backed by `MediaCacheManager` + a parallel default cache).
+A third layer, **flutter\_cache\_manager**, handles on-disk file caching of downloaded media images/videos through the `MediaCacheService` entry point (backed by the single `MediaCacheManager`; the default cache is retained only to purge entries written by older app versions).
 
 All JSON encode/decode for the major feature caches is offloaded to isolates via `compute()`.
 
@@ -107,6 +107,8 @@ There are **three coordinated logout/invalidation mechanisms** — `StorageServi
 
 Concurrent requests for the same stable key reuse one download: `flutter_cache_manager`'s `WebHelper` keeps one in-flight `BehaviorSubject` per cache key, so `CachedNetworkImage`, `getFile()` and `getCachedFile()` all join the same request. Failed downloads leave no cache entry (`putFile` runs only after the byte stream completes); version-aware `invalidate(key, version:)` removes the versioned, unversioned and legacy resolved-URL keys.
 
+Retention is one policy on the single `MediaCacheManager`: the named `stalePeriod` (30 days) and `maxObjects` (300) constants in `media_cache_manager.dart`. `flutter_cache_manager` performs the cleanup itself — unused entries past the stale period are removed and, above the object limit, the least-recently-used files are evicted first; a file currently being read is not deleted out from under the consumer. On top of that, the app invalidates media eagerly: `DriveState` drops a deleted item's original and thumbnail (local delete, and items removed by a realtime or full refresh), and `PartnerState` empties the whole protected-media cache when a partnership dissolves or changes id.
+
 ---
 
 ## JSON Serialization Offloading
@@ -193,7 +195,7 @@ On a genuine partnership transition the old scope is purged — feature caches a
 
 | Cache | Expiration | Eviction | Max size | Notes |
 |---|---|---|---|---|
-| `MediaCacheManager` (file cache, via `MediaCacheService`) | `stalePeriod = 30 days` | LRU after 300 objects (`maxNrOfCacheObjects`) | 300 objects | `flutter_cache_manager` internal SQLite DB. Cleared on logout and wipe (`MediaCacheService().clear()`). |
+| `MediaCacheManager` (file cache, via `MediaCacheService`) | `MediaCacheManager.stalePeriod` = 30 days | LRU after `MediaCacheManager.maxObjects` = 300 objects (`maxNrOfCacheObjects`); entries in use are not evicted | 300 objects | `flutter_cache_manager` internal SQLite DB. Single policy for every protected media type. Eager invalidation: deleted Drive item media and dissolved-partnership media; cleared on logout and wipe (`MediaCacheService().clear()`). |
 | `DefaultCacheManager` (file cache) | default (`stalePeriod = 7 days`) | default LRU | default | Legacy only: protected media no longer writes here; cleared on logout and wipe (`MediaCacheService().clear()`) to remove old entries. |
 | SharedPreferences feature caches | **No TTL** | Never evicted | N/A | Overwritten on each fetch. Multiple concurrent writes can race (see §Edge Cases). |
 | Checkpoints | **No TTL** | Never evicted until overwritten | N/A | Reset on logout (`CacheService.clearAll`), **wipe** (`CacheService.clearAll` from `wipeAppData`), or explicit force-refresh (`clearCheckpoints`). |
@@ -284,7 +286,9 @@ On a genuine partnership transition the old scope is purged — feature caches a
 | `Flutter/test/profile_state_test.dart` | F-SC10/F-SC11: `wipeAppData` clears checkpoints, feature caches and profile keys (runs with `test_helpers/mock_path_provider.dart` so `MediaCacheService().clear()` executes for real). F-SC2: `uploadProfilePhoto` persists a `profile_pic_version` that appears as `?v=` on `versionedProfilePicUrl`, a fresh `ProfileState` restores it, an unversioned profile renders the plain URL, and `clear()` drops it. 19.5 (see `docs/fixing-phase-log.md` § Item index): `clear()` during an in-flight load discards the late result (state and storage stay empty) and the next load queries the server again. Shared couple emoji: `loadProfile` restores the cache only for the active partnership, `updateCoupleEmojis` saves/rolls back, `refreshFromRealtime` applies the server anniversary + emoji, keeps them during a reversible cancellation and clears them once the pair is gone, and `clear()` resets the emoji to `❤️`. |
 | `Flutter/test/couple_emoji_test.dart` | `PartnershipResponse` parses `couple_emojis` and defaults to `❤️`; `PartnershipRepository.updateCoupleEmojis` writes `couple_emojis` on the active partnership and fails without writing when there is none; the cache reads only the matching partnership id, survives `clearPartner()` (reversible cancellation) and is removed by `clearAll()` (logout). |
 | `Flutter/test/logout_media_cache_clear_test.dart` | F-SC9: `logout()` — not just `wipeAppData` — empties both on-disk media stores: files seeded into `MediaCacheManager` via `putFile` are verified present before logout and gone after (falsifiable — reverting the `MediaCacheService().clear()` call in logout breaks the test). Runs with `test_helpers/mock_path_provider.dart`. |
-| `Flutter/test/media_cache_service_test.dart` | `MediaCacheService` cache-key contract: `getFile` returns a seeded file without a network request, `#v=<version>` entries stay separate from the base key, `cacheKeyFor` normalizes bare keys / resolved URLs / `v=` versions to one stable key, `invalidate` drops the versioned, unversioned and resolved-URL entries, and `clear` empties the store. Runs with `test_helpers/mock_path_provider.dart`. |
+| `Flutter/test/media_cache_service_test.dart` | `MediaCacheService` cache-key contract: `getFile` returns a seeded file without a network request, `#v=<version>` entries stay separate from the base key, `cacheKeyFor` normalizes bare keys / resolved URLs / `v=` versions to one stable key, `invalidate` drops the versioned, unversioned and resolved-URL entries, `clear` empties the store, and `MediaCacheManager().config` exposes the centralized `stalePeriod` / `maxNrOfCacheObjects` policy. Runs with `test_helpers/mock_path_provider.dart`. |
+| `Flutter/test/drive_sync_test.dart` | F-SC7 deletion detection plus 37.4 media eviction: a successful local delete drops the item's cached original and thumbnail; a partner delete seen by a realtime/full refresh evicts the removed item's media while keeping still-present media. |
+| `Flutter/test/partner_state_test.dart` | Partnership lifecycle, including 37.4: a dissolved partnership clears the protected media cache. |
 | `Flutter/test/test_helpers/mock_path_provider.dart` | Mocks `plugins.flutter.io/path_provider` so `flutter_cache_manager` works in widget tests. |
 | `Flutter/test/api_service_test.dart` | Covers HTTP error handling and the binding-secret lifecycle (cached / missing / rejected-as-stale) — no storage-specific assertions. |
 | `Flutter/test/base_state_test.dart` | Frame coalescing (`BaseState.notifyListeners`) — same-frame mutations collapse to one notification, a later frame notifies again, the pending flag resets even with no listener attached, and a mutation made with no other frame source scheduled still reaches the listener (the state requests the delivering frame). `runSafe` loading/message contract, `handleResult` per-branch notification + `ErrorHandler` forwarding, `loadWithChangeDetection` ordering and fire-and-forget error absorption. Checkpoints: the real `BaseRepository.hasChanges` comparison against a mocked `SharedPreferences` and a stubbed server timestamp — absent checkpoint, unchanged timestamp, newer, older, the `EMPTY` sentinel, emptied table, and unparseable date on either side. Change gate: an unchanged server timestamp performs zero fetches **and** zero checkpoint writes and leaves the stored value byte-identical (with a positive control proving the gated writer is reachable), and `MoodState.initHome` keeps both the network and the `kMoods` checkpoint untouched while `hasNewMoods` is false, fetches both moods and advances the checkpoint when it is true, and stays closed when no user id is stored. |
@@ -307,7 +311,7 @@ None.
 | `CacheService` (checkpoints + freshness gate) | IMPLEMENTED |
 | `CheckpointMixin` (max-timestamp checkpoint) | IMPLEMENTED |
 | `loadWithChangeDetection` (cache → checkpoint → fire-and-forget network) | IMPLEMENTED |
-| `MediaCacheManager` (R2 file cache, 30-day TTL, 300 items) | IMPLEMENTED |
+| `MediaCacheManager` (R2 file cache; centralized 30-day stale period and 300-object LRU limit) | IMPLEMENTED |
 | `MediaCacheService` (single entry point: `getFile`, `getCachedFile`, `invalidate`, `clear`, `manager`) | IMPLEMENTED |
 | `MediaCacheManager.emptyCache()` wired to UI | IMPLEMENTED (`MediaCacheService().clear()` from `logout()` + `wipeAppData`) |
 | JSON encode/decode offloaded via `compute()` | IMPLEMENTED |
