@@ -19,7 +19,7 @@ How tests are written in this repo. Read this before writing, rewriting or debug
 | Flutter analyzer | `cd Flutter && flutter analyze test/<file>.dart` | Must be clean |
 | Full Flutter suite | `cd Flutter && flutter test` | Run when a test touches a shared singleton or the app root |
 | Backend (Jest + Supertest) | `cd Backend && npm test` | `npm run lint` if style-sensitive |
-| Unified | `bash scripts/test-all.sh` | Needs Docker; see `.agents/skills/testing-implementation` |
+| Unified | `bash scripts/test-all.sh` | Runs Backend, Flutter, `jscpd`, and optional SQL tests (`npm run validate`); see `.agents/skills/testing-implementation` |
 
 Flutter tests live in `Flutter/test/` and import `package:justus/all_imports.dart` plus `test_helpers/*`. Backend tests live in `Backend/test/` and are colocated with the backend.
 
@@ -33,15 +33,19 @@ A test that re-implements the production logic can pass while production is brok
 
 ### 3.1 What actually happens
 
-`testWidgets` runs the test body inside a **fake-async zone**. Timers are fake; they only advance when you call `tester.pump(...)`. Real work - `dart:io`, the disk-backed media cache, native platform channels - completes on the root event loop, outside that zone. Two failure modes follow.
+`testWidgets` runs the test body inside a **fake-async zone**. Timers are fake; they only advance when you call `tester.pump(...)`. Real asynchronous I/O — `dart:io` file/socket/process operations, disk-backed caches, and isolates — completes on the real async event loop outside the fake-async zone.
+
+Flutter **platform-channel operations** are a distinct boundary: `flutter test` has no native host runner, so `tester.runAsync` is **not** a universal solution for platform channels. Mock platform channels at the messenger or plugin boundary using `TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger` (`setMockMethodCallHandler` / `setMockStreamHandler`, as in `installMockSecureStorage` and `installMockPathProvider`) or plugin platform fakes (`PlatformInterface.instance` such as `FakeFilePickerPlatform`, `SharedPreferences.setMockInitialValues`, `PackageInfo.setMockInitialValues`). Note that a mocked platform channel can still trigger real `dart:io` work downstream (for example, `installMockPathProvider` supplies a real temp directory path that `MediaCacheManager` then reads and writes on disk), which still requires a real async zone.
+
+Two failure modes follow when real asynchronous I/O meets the fake-async zone.
 
 **A. Awaiting real I/O from the fake zone deadlocks.**
-The test `await`s a production future that is waiting on real I/O. Nothing pumps the fake zone while the test is suspended, so the continuation never runs and the test hangs until the suite timeout.
+The test `await`s a production future that is waiting on real asynchronous I/O (`dart:io`, disk operations, or isolates). Nothing pumps the fake zone while the test is suspended, so the continuation never runs and the test hangs until the suite timeout.
 
 **B. A long-lived singleton is first touched inside the fake zone (the "second test hangs" bug).**
-Libraries that cache futures in a process-wide object (e.g. `flutter_cache_manager`'s `CacheStore`, which does `_cacheInfoRepository = repo.open().then(...)` and chains writes with `_writeQueue = _writeQueue.then(...)`) bind that future's callbacks to the zone where the singleton was first used. When that test's fake zone is torn down, the future never delivers again: every later test that awaits it hangs forever. This is why the hang often appears only when the **whole file** runs, or only from the **second** logout/teardown test, while the isolated test passes.
+Libraries that cache futures in a process-wide object — such as `flutter_cache_manager`, where `CacheStore` owns `_cacheInfoRepository` (`_cacheInfoRepository = config.repo.open().then(...)`) and `JsonCacheInfoRepository` owns `_writeQueue` (`_writeQueue = _writeQueue.then((_) => _flushIfDirty())`) — bind callbacks chained inside the fake-async zone to that zone. If a test ends and tears down its fake-async zone while an underlying `dart:io` operation or chained future on `_cacheInfoRepository` or `_writeQueue` is still pending (or unable to complete across zone teardown), that future remains unresolved and poisons any `.then(...)` chain attached to it. Subsequent tests in the same process that await `_cacheInfoRepository` or enqueue onto `_writeQueue` on that singleton can then hang indefinitely (while tests that do not touch the poisoned future, or runs where the prior operation completed cleanly in a real async zone, do not necessarily hang). This is why the hang often appears only when the **whole file** runs, or only from a **later** logout/cache test, while an isolated `--plain-name` test passes.
 
-In this repo the concrete offender is `AuthState.logout()` → `MediaCacheService().clear()` → `emptyCache()`. If the first logout is triggered by a tap inside the fake zone, the next test that logs out hangs permanently.
+In this repo the concrete offender is `AuthState.logout()` → `MediaCacheService().clear()` → `emptyCache()`. If an earlier logout is triggered inside the fake zone and leaves `CacheStore._cacheInfoRepository` (or `JsonCacheInfoRepository._writeQueue`) unresolved across zone teardown, a later test that logs out can hang permanently.
 
 ### 3.2 Symptoms
 
@@ -53,7 +57,7 @@ In this repo the concrete offender is `AuthState.logout()` → `MediaCacheServic
 
 ### 3.3 The fix
 
-1. **Start the production operation that performs real I/O on the root zone**: call the triggering production entry point (or dispatch the user gesture that calls it) inside `tester.runAsync`.
+1. **Start the production operation that performs real I/O in a real async zone outside the fake-async zone**: call the triggering production entry point (or dispatch the user gesture that calls it) inside `tester.runAsync`. (For platform channels, install the appropriate `BinaryMessenger` handler or plugin mock first — `runAsync` alone will not supply missing native implementations.)
 2. **Never `await` that whole future from the fake zone.** Drive it to the observable boundary with a pump loop that alternates `runAsync` (to let real I/O complete) and `pump` (to drain the fake zone and advance frames).
 3. **Guard the await with a timeout** so a regression fails fast with a stack trace instead of hanging the suite.
 4. **Wait for an observable fact, not a fixed delay**: a `Completer` completed by your gated fake, a `NavigatorObserver` callback, a recorded request. Fixed `pump` counts are only for settling animations after the fact.
@@ -87,23 +91,33 @@ class _GatedAuthRepository extends AuthRepository {
 Wait for real progress without hanging:
 
 ```dart
-/// Yield to the real event loop, then drain the fake zone / advance a frame.
+/// Yield to the real async event loop, then drain the fake zone / advance a frame.
 Future<void> _yieldToRealAsync(WidgetTester tester) async {
   await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 2)));
   await tester.pump();
 }
 
+/// Pump until [done] returns true or [timeout] elapses.
+///
+/// Uses an explicit wall-clock bound (rather than a small fixed iteration
+/// count such as 200 × 2 ms ≈ 400 ms, which can falsely fail on slow CI)
+/// while still exiting as soon as the deterministic signal is observed.
 Future<void> _pumpUntil(
-    WidgetTester tester, bool Function() done, {int max = 200}) async {
-  for (var i = 0; i < max && !done(); i++) {
+  WidgetTester tester,
+  bool Function() done, {
+  Duration timeout = const Duration(seconds: 5),
+  String? reason,
+}) async {
+  final stopwatch = Stopwatch()..start();
+  while (!done() && stopwatch.elapsed < timeout) {
     await _yieldToRealAsync(tester);
   }
-  expect(done(), isTrue);
+  expect(done(), isTrue, reason: reason ?? 'Condition not met within $timeout');
 }
 ```
 
-Drive the real UI, start the teardown on the root zone, gate it, then finish:
+Drive the real UI, start the teardown in the real async zone, gate it, then finish:
 
 ```dart
 // 1. Real tree, real tab, real logout tile (no direct state mutation).
@@ -115,7 +129,7 @@ await tester.tap(find.text('DISCONNETTI SESSIONE'));
 await _pumpFrames(tester);
 
 // 2. The confirm tap starts AuthState.logout(); dispatch it inside runAsync
-//    so the shared media cache is created on the root zone.
+//    so the shared media cache runs in a real async zone outside the fake-async zone.
 await tester.runAsync(() => tester.tap(find.text('Disconnetti')));
 await tester.pump();
 
@@ -170,9 +184,10 @@ class _LoginRouteObserver extends NavigatorObserver {
 ### 3.5 `runAsync` rules of thumb
 
 - Never call `tester.pump`/`pumpAndSettle` inside `runAsync`; never nest `runAsync`.
-- Keep the callback short. Use it to start an operation or await one already on the root zone.
-- Only gestures that **start real I/O** need `runAsync`. Ordinary taps/typing stay in the fake zone followed by pumps.
-- Prefer a root-zone start over adding a test-only reset API to production. If a `resetForTest()` hook already exists (`StorageService.resetForTest()`), use it; do not invent one just to dodge the zone problem.
+- Keep the callback short. Use it to start a real-I/O operation or await one already running in the real async zone outside the fake-async zone.
+- Only gestures that **start real asynchronous I/O** (`dart:io`, disk operations, isolates) need `runAsync`. Ordinary taps/typing stay in the fake zone followed by pumps.
+- Do **not** use `tester.runAsync` as a substitute for mocking platform channels; use `TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger` handlers or plugin platform mocks.
+- Prefer starting real I/O in a real async zone (via `tester.runAsync`) over adding a test-only reset API to production. If a `resetForTest()` hook already exists (`StorageService.resetForTest()`), use it; do not invent one just to dodge the zone problem.
 - A `Future.delayed` used as an event-loop yield inside `runAsync` is fine. A `Future.delayed` used to "wait long enough" for a result is not - wait on the `Completer`/observer.
 
 ### 3.6 `pumpAndSettle` traps
@@ -193,10 +208,10 @@ Also never `pumpAndSettle` across a gated operation - it can never complete whil
 
 ### Flow fidelity
 
-1. **Follow the production flow.** Invoke the same public entry points production does: real widgets, real gestures (`tap`, `enterText`), real state classes, real router/route table, real navigation. Do not manually call `fetch`, `load`, `init`, lifecycle callbacks or state transitions that production is responsible for.
+1. **Follow the production flow.** Invoke the same public entry points production does: real widgets, real gestures (`tap`, `enterText`), real state classes, real router/route table, real navigation. Do not manually call `fetch`, `load`, `init`, lifecycle callbacks (such as `didChangeAppLifecycleState()`), or state transitions that production is responsible for.
 2. **Direct calls are allowed only for production entry points as a last resort** when a UI path is impractical (e.g. `LogoutUtils.performLogout(context)` from a boot route), and the test must still go through the real implementation. Never re-implement the logic in the test.
 3. **Keep implementation real.** Use the actual production classes and business logic. Fake only external boundaries: Supabase, Firebase, HTTP, disk/platform channels, third-party SDKs.
-4. **No artificial preparation.** Do not pre-populate state, fire lifecycle events by hand, or add test-only callbacks to compensate for missing production behavior. Every setup action must be genuinely necessary; if production should trigger it, make production trigger it and let the test fail otherwise.
+4. **No artificial preparation.** Do not pre-populate state, invoke lifecycle callbacks by hand, or add test-only callbacks to compensate for missing production behavior. Every setup action must be genuinely necessary; if production should trigger it, make production trigger it and let the test fail otherwise. When testing lifecycle registration, dispatch lifecycle events through Flutter's binding (`tester.binding.handleAppLifecycleStateChanged(...)`) followed by `await tester.pump()` instead of calling `didChangeAppLifecycleState()` directly.
 
 ### Isolation and fakes
 
@@ -207,8 +222,8 @@ Also never `pumpAndSettle` across a gated operation - it can never complete whil
 ### Async determinism
 
 8. **Use `Completer` for control, not delays.** Gate the request/teardown boundary with a `Completer`; assert the intermediate state while it is held; release it explicitly. Never use `Future.delayed` as a synchronization mechanism.
-9. **Start real I/O on the root zone** (§3) whenever production touches disk, platform channels or process-wide singletons.
-10. **Wait on facts.** Loop on a `Completer`/observer/recorded call with an iteration cap and assert completion. Fixed frame counts are for animation settling only.
+9. **Start real I/O in a real async zone outside the fake-async zone** (§3) whenever production performs `dart:io`, disk operations, or isolate work (including via singletons like `MediaCacheManager`). Mock platform channels with `BinaryMessenger` handlers or plugin mocks rather than relying on `runAsync`.
+10. **Wait on facts.** Loop on a `Completer`/observer/recorded call with an explicit timeout bound (`_pumpUntil`) and assert completion. Fixed frame counts are for animation settling only.
 11. **Guard long awaits with a timeout** so a bug becomes a fast, diagnosable failure instead of a suite hang.
 
 ### Lifecycle and navigation
@@ -237,7 +252,7 @@ Also never `pumpAndSettle` across a gated operation - it can never complete whil
 
 ## 6. Backend checklist (Jest + Supertest)
 
-- Mount the real Express handler/route; mock only external modules (`Supabase`, `r2Service`, AI) with `jest.mock`.
+- Mount the real Express handler/route; mock only external modules (`Supabase`, `r2Service`, Firebase) with `jest.mock`.
 - Return deterministic fixtures; assert status, body and the mocked module's call arguments/order.
 - `await` the real request promise; no `setTimeout`/sleep. Reset modules and in-memory state in `beforeEach`.
 - Run `cd Backend && npm test` (it lints first).
@@ -254,6 +269,8 @@ Also never `pumpAndSettle` across a gated operation - it can never complete whil
 | Awaiting real-I/O teardown from the fake zone | Deadlocks (§3) | `runAsync` start + pump loop + timeout |
 | Reading `find.text('login-route')` after arbitrary frames | Passes/fails on timing, not navigation | `NavigatorObserver` + `Completer` |
 | Fake silently returning `null` for unexpected calls | Production misuse goes unnoticed | Throw `UnimplementedError` |
+| Calling `didChangeAppLifecycleState()` directly | Bypasses `WidgetsBinding` observer registration; passes even if `addObserver` is missing | `tester.binding.handleAppLifecycleStateChanged(...)` + `pump()` |
+| Wrapping platform-channel calls in `runAsync` without mocks | `flutter test` has no native host; channels still fail or return null | `BinaryMessenger` handler or plugin platform mock |
 | Running only `--plain-name` | Misses cross-test singleton poisoning | Run the whole file and the suite |
 
 ## 8. Final requirement

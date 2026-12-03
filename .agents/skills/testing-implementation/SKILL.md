@@ -1,86 +1,94 @@
 ---
 name: testing-implementation
-description: Testing infrastructure and environment for JustUS. Includes centralized tests for backend integration, Flutter unit tests, and a mock AI service. Details on running unified tests and infrastructure setup.
+description: Testing infrastructure and environment for JustUS. Covers colocated Backend (Jest + Supertest), Flutter unit/widget, and Supabase SQL tests, plus the unified validation runner (`scripts/test-all.sh`).
 risk: unknown
 source: local
 version: "1.0"
-tags: [testing, infrastructure, backend, flutter, docker, mock-ai, jest, supertest]
+tags: [testing, infrastructure, backend, flutter, supabase, sql, jest, supertest]
 ---
 
 # JustUS Testing Environment
 
 This document describes the structure, configuration, and usage of the JustUS testing environment. The environment is designed to be reproducible, isolated from production services, and easy to run locally or in CI.
 
-## 📁 Testing Structure
+## Testing Structure
 
-The testing artifacts are centralized at the project root to provide a unified view of the system's integrity.
+Tests are colocated inside each stack (`Backend/test/`, `Flutter/test/`, and `supabase/test/`), with shared orchestration scripts in `scripts/`:
 
 ```text
 /
-├── test/                       # Centralized Test Directory
-│   ├── backend/                # Backend Integration & E2E Tests
-│   │   ├── ai.routes.test.js
-│   │   ├── auth.routes.test.js
-│   │   ├── media.routes.test.js
-│   │   ├── env-integrity.test.js # Verifies mock services are UP
-│   │   ├── setupEnv.js         # Test environment initialization
-│   │   └── support/            # Shared test utilities & mocks
-│   ├── flutter/                # Flutter Unit & Widget Tests
-│   │   ├── app_test.dart
-│   │   ├── mood_state_test.dart
-│   │   └── ...
-│   └── mock-ai/                # Mock Ollama/AI Service
-│       └── server.js           # Lightweight Node.js mock server
-├── scripts/                    # Automation Scripts
-│   ├── test-all.sh             # Unified test runner
-│   └── docker-compose.test.yml # Infrastructure for tests
-└── .env.test                   # Test-specific environment variables
+├── Backend/test/                   # Backend Jest & Supertest Suites
+│   ├── auth.routes.test.js
+│   ├── media.routes.test.js
+│   ├── partnership.routes.test.js
+│   ├── user.routes.test.js
+│   ├── env-integrity.test.js       # Verifies .env.test, Backend/all_imports & test host isolation
+│   ├── setupEnv.js                 # Sets ENV=test, NODE_ENV=test, JUSTUS_ENV_FILE=.env.test
+│   └── support/                    # Shared test utilities & mocks (e.g. mockSupabase.js)
+├── Flutter/test/                   # Flutter Unit & Widget Tests
+│   ├── test_helpers/               # Channel/platform mocks & settle helpers
+│   └── *_test.dart
+├── supabase/test/                  # Transactional SQL/RLS/RPC tests (*.test.sql)
+├── scripts/                        # Automation Scripts
+│   ├── test-all.sh                 # Unified validation runner (`npm run validate`)
+│   ├── run-sql-tests.sh            # Supabase SQL test runner (uses psql + DB URL)
+│   ├── generate_pgdelta_manifest.js
+│   └── analyze_report.js
+└── .env.test                       # Committed test-specific environment variables
 ```
 
-## 🚀 Running Tests
+## Running Tests
 
 ### 1. Unified Run (Recommended)
-The simplest way to run all tests (Backend + Flutter) is using the unified script. This script automatically starts the required Docker containers, runs the tests, and cleans up afterward.
+Run all checks (Backend, Flutter, duplication scan, and optional SQL tests) with the unified script from the repository root:
 
 ```bash
 bash scripts/test-all.sh
+# or via root package.json:
+npm run validate
 ```
 
-### 2. Running Backend Tests Individually
-If you want to run only backend tests, ensure the mock infrastructure is running first:
+`scripts/test-all.sh` regenerates `Flutter/lib/all_imports.dart`, `Backend/all_imports.js`, and `supabase/schemas/.pgdelta-export.json`, then runs four parallel phases:
+- **Backend**: `npm run lint`, `npm run madge:circular`, `npm run check`, and each `Backend/test/*.test.js` via `npx jest --runInBand`.
+- **Flutter**: `flutter analyze`, a hardcoded UI string scan on `Flutter/lib/features/`, and each `Flutter/test/*_test.dart` via `flutter test`.
+- **Duplication scan**: `npm run scan:duplicates` (`jscpd`) + `node scripts/analyze_report.js`.
+- **Supabase SQL**: `bash scripts/run-sql-tests.sh` (skips cleanly if no DB URL or `psql` is available; set `SQL_REQUIRED=1` to fail when unconfigured).
+
+Logs are written to `Backend/test/logs/` and removed on success unless `KEEP_LOGS=1`.
+
+### 2. Running Suites Individually
 
 ```bash
-# Start mock services
-docker compose -f scripts/docker-compose.test.yml up -d mock-ai
-
-# Run tests from the Backend directory
+# Backend (lint + Jest)
 cd Backend
 npm test
+
+# Flutter (analyzer + widget/unit tests)
+cd Flutter
+flutter analyze
+flutter test
+
+# Supabase SQL tests
+bash scripts/run-sql-tests.sh
 ```
 
-## 🛠 Infrastructure & Mocking
+## Isolation & Mocking Strategy
 
-### Docker Compose
-We use a lightweight Docker stack (`scripts/docker-compose.test.yml`) to provide dependencies that the backend expects:
-- **mock-ai**: Emulates an Ollama server on port `11434`. It returns deterministic JSON responses to verify AI flows without consuming real tokens or requiring a GPU.
+- **Backend (Jest + Supertest)**: External modules are mocked at the module boundary via `jest.mock(...)` (for example `../config/db` / Supabase, `r2Service` / `@aws-sdk/*`, and `firebase-admin`).
+- **Flutter**: Platform channels and plugins are mocked via `TestDefaultBinaryMessengerBinding` handlers (`installMockSecureStorage`, `installMockPathProvider`) and plugin platform fakes (`FakeFilePickerPlatform`, `SharedPreferences.setMockInitialValues`, `PackageInfo.setMockInitialValues`). See `.agents/skills/test-writing` for async-zone and test-fidelity rules.
+- **Supabase SQL**: Each `supabase/test/*.test.sql` runs inside a transaction and rolls back at the end using `psql -v ON_ERROR_STOP=1`.
 
-### Backend Mocking Strategy
-The backend tests use **Jest** and **Supertest**. We mock external dependencies at the module boundary to avoid side effects:
-- **Supabase**: Mocked via `jest.mock` in each test suite.
-- **Cloudflare R2**: `r2Service` is mocked to return deterministic "signed" URLs.
-- **AI**: Routed to the local `mock-ai` container.
+## Environment Integrity
 
-## ✅ Environment Integrity
-The `Backend/test/env-integrity.test.js` is a special test case that runs first. It verifies that:
-1. The `ENV` and `NODE_ENV` are correctly set to `test`.
-2. The Mock AI service is reachable and responding with the expected Ollama-style NDJSON protocol.
+`Backend/test/env-integrity.test.js` verifies that:
+1. `ENV` and `NODE_ENV` are set to `test`.
+2. `Backend/all_imports` loads cleanly.
+3. `.env.test` exists, satisfies `Backend/config/env.js` required variables, and declares every key present in `.env.example`.
+4. Numeric config values parse as positive integers and no test credential points at a real host (`SUPABASE_LOG_TO_DB=false`, `.test.local` / `localhost`).
 
-## 📝 Configuration Files
+## Configuration Files
 
-- **Backend/jest.config.js**: Configured to look for tests in `Backend/test` (colocated with the backend) and resolve modules from `Backend/node_modules`.
-- **Backend/package.json**: Includes a `test` script that runs `npm run lint` (which covers both production code and `Backend/test`) before Jest.
-- **scripts/test-all.sh**: Handles path resolution and Docker orchestration.
-
----
-> [!TIP]
-> Always ensure Docker is running before executing `test-all.sh`. If you encounter line-ending issues on Windows (e.g., `bash\r` errors), run the script using a bash-compatible terminal like Git Bash or WSL.
+- **`Backend/jest.config.js`**: Uses `roots: ["<rootDir>/test"]`, `setupFiles: ["<rootDir>/test/setupEnv.js"]`, `clearMocks: true`, and `restoreMocks: true`.
+- **`Backend/package.json`**: Defines `"test": "npm run lint && jest --runInBand"`.
+- **`package.json`**: Defines `"validate": "bash ./scripts/test-all.sh"` and `"test": "npm run validate"`.
+- **`scripts/test-all.sh`**: Cross-platform orchestration across WSL, Git Bash, Linux, and macOS.
