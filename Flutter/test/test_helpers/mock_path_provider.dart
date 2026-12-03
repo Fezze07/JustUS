@@ -7,8 +7,8 @@ const MethodChannel _pathProviderChannel =
     MethodChannel('plugins.flutter.io/path_provider');
 
 /// Installs an in-memory method-channel implementation of path_provider so
-/// flutter_cache_manager (MediaCacheManager / DefaultCacheManager) works in
-/// widget tests — used by the wipe-path media-cache clearing (F-SC11).
+/// flutter_cache_manager (MediaCacheManager) works in widget tests — used by
+/// the wipe-path media-cache clearing (F-SC11).
 void installMockPathProvider() {
   TestWidgetsFlutterBinding.ensureInitialized();
 

@@ -255,7 +255,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 | **Local Storage** | `SharedPreferences` (App Cache) | **DELETED** | `StorageService.clearAppCache()` removes feature-cache keys (`bucket_list`, `drive_cache`, `mood_*`, etc.). |
 | **Local Storage** | `SharedPreferences` (`chk_*` checkpoints) | **DELETED** | `wipeAppData` also calls `CacheService.clearAll()` (F-SC10 resolved). |
 | **Local Storage** | `SharedPreferences` (`username`, `partner_display_name`) | **SURVIVES** | Deliberate — display names are a cosmetic convenience; tokens stay for an active session. |
-| **Media Cache** | `MediaCacheManager` / `DefaultCacheManager` (on-disk files) | **DELETED** | `wipeAppData` calls `MediaCacheService().clear()` (F-SC11 resolved). |
+| **Media Cache** | `MediaCacheManager` (on-disk files) | **DELETED** | `wipeAppData` calls `MediaCacheService().clear()` (F-SC11 resolved). |
 | **Secure Storage** | `FlutterSecureStorage` | **SURVIVES** | Deliberate — session identity (`user_id`, `binding_secret`, `device_fingerprint`) is kept, and the Supabase SDK's own token storage is untouched, so the session remains valid after the wipe. |
 | **Cached State** | In-Memory Providers (`GameState`, `BucketState`, `DriveState`, `MoodState`, `HomepageState`) | **CLEARED** | Explicitly cleared in UI callback (`context.read<State>().clear()`). |
 

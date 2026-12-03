@@ -103,7 +103,8 @@ There are **three coordinated logout/invalidation mechanisms** — `StorageServi
 | Manager | Cache key / DB name | Max objects | Stale period | URL keys used | Consumer | Clear on logout/wipe? |
 |---|---|---|---|---|---|---|
 | `MediaCacheManager` (singleton, reached through `MediaCacheService`) | `justus_media_cache` | 300 | 30 days | Stable R2 key as cache key (bare `uploads/...` / `profile/...`); an optional `#v=<version>` suffix gives updated content its own entry. `MediaCacheService.cacheKeyFor()` normalizes bare keys and resolved `/api/v1/media/file?filename=...&v=...` URLs to that same key, so every consumer of one object shares a single entry. `getFile()`/`getCachedFile()` return local files; `manager` is the default for `ProtectedNetworkImage` and is passed to `CachedNetworkImage` | `DriveScreen` grid, `DriveGridItem`, `ProtectedNetworkImage` (Drive detail images and `VPAvatar`); future video/audio/export consumers | **YES** — `MediaCacheService().clear()` from both `logout()` and `wipeAppData()` (F-SC9 resolved); single-file `MediaCacheService().invalidate()` on profile-photo upload |
-| Default (`DefaultCacheManager`) | `libCachedImageData` (default) | default | 1 week default | No protected media is written here anymore; `MediaCacheService().clear()` still empties it on logout/wipe to remove entries cached by older app versions | Legacy only | **YES** — cleared by the same `MediaCacheService().clear()` on logout + wipe |
+
+No protected media is written to `DefaultCacheManager`; the app no longer keeps or purges that store at all.
 
 Concurrent requests for the same stable key reuse one download: `flutter_cache_manager`'s `WebHelper` keeps one in-flight `BehaviorSubject` per cache key, so `CachedNetworkImage`, `getFile()` and `getCachedFile()` all join the same request. Failed downloads leave no cache entry (`putFile` runs only after the byte stream completes); version-aware `invalidate(key, version:)` removes the versioned, unversioned and legacy resolved-URL keys.
 
@@ -196,7 +197,6 @@ On a genuine partnership transition the old scope is purged — feature caches a
 | Cache | Expiration | Eviction | Max size | Notes |
 |---|---|---|---|---|
 | `MediaCacheManager` (file cache, via `MediaCacheService`) | `MediaCacheManager.stalePeriod` = 30 days | LRU after `MediaCacheManager.maxObjects` = 300 objects (`maxNrOfCacheObjects`); entries in use are not evicted | 300 objects | `flutter_cache_manager` internal SQLite DB. Single policy for every protected media type. Eager invalidation: deleted Drive item media and dissolved-partnership media; cleared on logout and wipe (`MediaCacheService().clear()`). |
-| `DefaultCacheManager` (file cache) | default (`stalePeriod = 7 days`) | default LRU | default | Legacy only: protected media no longer writes here; cleared on logout and wipe (`MediaCacheService().clear()`) to remove old entries. |
 | SharedPreferences feature caches | **No TTL** | Never evicted | N/A | Overwritten on each fetch. Multiple concurrent writes can race (see §Edge Cases). |
 | Checkpoints | **No TTL** | Never evicted until overwritten | N/A | Reset on logout (`CacheService.clearAll`), **wipe** (`CacheService.clearAll` from `wipeAppData`), or explicit force-refresh (`clearCheckpoints`). |
 | `PartnershipRepository._activePartnershipFuture` | In-memory only | Invalidated by `clearPartnershipCache()`, a user-id mismatch, or logout | 1 future | Static map in `PartnershipRepository` (`:9–10`). Clears on every realtime partnership event and at the start of `AuthState.logout()`; a call for a different user-id also discards it before the cached future is returned. |
@@ -212,9 +212,9 @@ On a genuine partnership transition the old scope is purged — feature caches a
 3. `CacheService.clearAll()` — removes all 6 checkpoint keys from SharedPreferences.
 4. `StorageService.clearAll()` — `p.clear()` removes **all** SharedPreferences keys (feature caches and every constant in StorageService) **except `app_language_code`, `app_theme_mode`, and `notifications_enabled`, which are read before and re-persisted after the clear**; `_secureStorage.deleteAll()` removes the session ids and secrets, but `_keyDeviceFingerprint` is read before the `deleteAll()` and re-persisted after it, so it survives logout.
 5. `ApiService.clearHeadersCache()` — sets `_cachedDeviceFingerprint = null`, `_cachedRequestBindingSecret = null`; the next `_buildHeaders` re-reads the preserved fingerprint from secure storage, so no new UUID is ever minted by a logout.
-6. `MediaCacheService().clear()` — empties both on-disk media stores, `MediaCacheManager` and `DefaultCacheManager`, so the previous account's profile pictures and drive media never survive into the next session. Best-effort: platform failures are logged and never block logout (same service method `wipeAppData` uses).
+6. `MediaCacheService().clear()` — empties the on-disk `MediaCacheManager` store, so the previous account's profile pictures and drive media never survive into the next session. Best-effort: platform failures are logged and never block logout (same service method `wipeAppData` uses).
 
-**Net effect**: All cached feature data, identity, and tokens are wiped. The language (`app_language_code`), theme (`app_theme_mode`), notifications-enabled and **the device fingerprint** are preserved as device-level state. The media file cache (both `MediaCacheManager` and `DefaultCacheManager`) **is** cleared by `MediaCacheService().clear()` (F-SC9 resolved).
+**Net effect**: All cached feature data, identity, and tokens are wiped. The language (`app_language_code`), theme (`app_theme_mode`), notifications-enabled and **the device fingerprint** are preserved as device-level state. The media file cache (`MediaCacheManager`) **is** cleared by `MediaCacheService().clear()` (F-SC9 resolved).
 
 ---
 
@@ -224,7 +224,7 @@ On a genuine partnership transition the old scope is purged — feature caches a
 1. Backend `POST /api/v1/user/wipe` — server deletes the user's data.
 2. `StorageService.clearAppCache()` — removes the feature-cache SharedPreferences keys.
 3. `CacheService.clearAll()` — removes all 6 checkpoint keys (base + scoped variants).
-4. `MediaCacheService().clear()` — empties the `MediaCacheManager` **and** `DefaultCacheManager` file stores (best-effort; platform failures are logged, never fail the wipe).
+4. `MediaCacheService().clear()` — empties the `MediaCacheManager` file store (best-effort; platform failures are logged, never fail the wipe).
 5. Feature states `clear()` — resets in-memory state.
 6. `RealtimeSyncService.refreshChannel()` — resubscribes after suppress/resume.
 
@@ -330,6 +330,6 @@ None.
 
 - **No per-user key namespacing.** All cache keys are global strings (e.g. `bucket_list`, `drive_cache`). Cross-account safety depends entirely on `clearAll()` being called on logout. No defense-in-depth exists.
 - **SharedPreferences is not the ideal store for large JSON blobs.** `drive_cache` can grow to contain hundreds of `DriveItem` objects with metadata and reactions, all serialized into a single `p.setString` call on every mutation. On Android, SharedPreferences serializes all pending writes synchronously to disk on app backgrounding — large values cause jank.
-- **`flutter_cache_manager` file store is separate from SharedPreferences.** Clearing SharedPreferences (via `p.clear()`) does NOT remove cached media files. Media cleanup runs `MediaCacheService().clear()` from both `logout()` and `wipeAppData()`, and it empties `MediaCacheManager` and `DefaultCacheManager` together.
+- **`flutter_cache_manager` file store is separate from SharedPreferences.** Clearing SharedPreferences (via `p.clear()`) does NOT remove cached media files. Media cleanup runs `MediaCacheService().clear()` from both `logout()` and `wipeAppData()`, emptying `MediaCacheManager`.
 - **Supabase owns token persistence.** The SDK stores the access/refresh pair in its own local session storage (`persistSession: true`); the app keeps only the in-memory `AuthState._accessToken` used by `isLoggedIn`. `StorageService` no longer persists tokens, and logout wipes any legacy values via `deleteAll`.
 - **`PartnershipRepository._activePartnershipFuture` is a static future-keyed cache.** It persists across tab switches and even across cold starts (the static variable lives for the process lifetime). This is the only in-memory-only cache in the system. All others are persisted to disk.

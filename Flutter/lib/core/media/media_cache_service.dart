@@ -16,10 +16,6 @@ class MediaCacheService {
 
   final BaseCacheManager _cache = MediaCacheManager();
 
-  /// Legacy `DefaultCacheManager` store: protected media no longer writes here
-  /// (todo 37.2), but older app versions did, so logout/wipe still empties it.
-  final BaseCacheManager _legacyDefaultCache = DefaultCacheManager();
-
   MediaCacheService._();
 
   /// Manager used by `CachedNetworkImage` for protected media.
@@ -55,18 +51,14 @@ class MediaCacheService {
     return info?.file;
   }
 
-  /// Drops [key] from the cache, including the unversioned entry and the
-  /// resolved/versioned URL keys used by older widget code paths.
+  /// Drops [key] from the cache, including the unversioned entry.
   Future<void> invalidate(String? key, {int? version}) async {
     if (key == null || key.isEmpty) return;
     final keys = {
       cacheKeyFor(key, version: version),
       cacheKeyFor(key),
-      ApiService.resolveProtectedMediaUrl(key),
-      ApiService.versionedMediaUrl(key, version),
     };
     for (final cacheKey in keys) {
-      if (cacheKey == null) continue;
       try {
         await _cache.removeFile(cacheKey);
       } catch (e) {
@@ -76,18 +68,12 @@ class MediaCacheService {
     }
   }
 
-  /// Empties every on-disk media cache used by the app. Best-effort.
+  /// Empties the protected-media file cache. Best-effort.
   Future<void> clear() async {
     try {
       await _cache.emptyCache();
     } catch (e) {
       AnsiLogger.error('R2 media cache empty failed: $e', tag: 'MediaCache');
-    }
-    try {
-      await _legacyDefaultCache.emptyCache();
-    } catch (e) {
-      AnsiLogger.error('default media cache empty failed: $e',
-          tag: 'MediaCache');
     }
   }
 

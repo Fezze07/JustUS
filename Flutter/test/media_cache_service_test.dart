@@ -65,17 +65,6 @@ void main() {
         'uploads/1/a.jpg#v=7');
   });
 
-  test('invalidate also drops an entry cached under the resolved URL',
-      () async {
-    final service = MediaCacheService();
-    final resolved = ApiService.resolveProtectedMediaUrl('uploads/1/a.jpg')!;
-    await service.manager.putFile(resolved, _bytes);
-
-    await service.invalidate('uploads/1/a.jpg');
-
-    expect(await service.getCachedFile('uploads/1/a.jpg'), isNull);
-  });
-
   test('clear empties the protected media cache', () async {
     final service = MediaCacheService();
     await service.manager.putFile('uploads/1/a.jpg', _bytes);
