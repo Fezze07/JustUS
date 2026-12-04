@@ -3,7 +3,6 @@ const {
   assertDbSuccess,
   logError,
   logInfo,
-  sendNotificationToUser,
 } = require("../../all_imports");
 
 const DEFAULT_MAX_ATTEMPTS = 5;
@@ -244,7 +243,7 @@ async function handleJobRetryOrExhausted(job, workerId, opts) {
 async function processOutboxJob(job, options) {
   const {
     workerId,
-    deliver = sendNotificationToUser,
+    deliver = require("../../all_imports").sendNotificationToUser,
     baseBackoffMs = DEFAULT_BASE_BACKOFF_MS,
     maxBackoffMs = DEFAULT_MAX_BACKOFF_MS,
   } = options;
