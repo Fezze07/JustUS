@@ -31,7 +31,7 @@ Feature actions (HTTP client or backend triggers):
         └─ sendNotificationController (returns 202 queued immediately)                        notify.controller.js
               └─ dispatchNotification(type='partner', senderId)                               notification.service.js
                     ├─ resolveNotificationTarget → partnership_get_accepted_partner(senderId) notification.service.js
-                    ├─ enqueueNotification → INSERT public.notification_outbox                notificationOutbox.service.js
+                    ├─ enqueueNotification → notification_outbox_enqueue RPC          notificationOutbox.service.js
                     └─ triggerNotificationWorker() (non-blocking microtask wakeup)            notificationWorker.js
 
 Background outbox worker (started/stopped by Backend/index.js lifecycle, 5s poll + immediate wakeup):
@@ -262,8 +262,8 @@ notifySchema = z.object({
    - If `getPartnerId` returns null and `notificationKey === 'cancellationRequested'`, falls back to `getCancellationPartnerId(senderId)` via `partnership_get_cancellation_partner`.
    - `type === 'partner'` → receiver is the active or cancellation partner; otherwise the sender must have an accepted partner and `receiverId` must equal it. The receiver is taken from the partnership, never from the body, so a partnerless sender is rejected synchronously with `403 AUTH-FAIL-004` before any outbox row is written.
 
-2. **Durable Outbox (`public.notification_outbox`, `notification_outbox_claim`, `notificationOutbox.service.js`, `notificationWorker.js`)**
-   - `dispatchNotification(...)` inserts a durable `pending` job into `public.notification_outbox` (optional `idempotency_key` enforced with a partial/unique constraint so `missyou` taps with `NULL` key remain distinct while idempotent callers deduplicate via `ON CONFLICT DO NOTHING`) and invokes `triggerNotificationWorker()` without blocking the HTTP response.
+2. **Durable Outbox (`public.notification_outbox`, `notification_outbox_enqueue`, `notification_outbox_claim`, `notificationOutbox.service.js`, `notificationWorker.js`)**
+   - `dispatchNotification(...)` inserts a durable `pending` job through the backend-only SQL RPC `notification_outbox_enqueue(p_receiver_id, p_sender_id, p_type, p_notification_key, p_payload, p_idempotency_key, p_max_attempts, p_next_attempt_at)` and invokes `triggerNotificationWorker()` without blocking the HTTP response. The RPC is the single enqueue implementation shared with `media_complete_drive_upload()`. A NULL `idempotency_key` always creates a new job (so `missyou` taps remain distinct); a duplicate key returns the existing job with `deduplicated = true` instead of inserting.
    - `notificationWorker.js` is started with the server in `Backend/index.js` (`startNotificationWorker()`) and drained/stopped cleanly on `SIGTERM`/`SIGINT` (`stopNotificationWorker()`). On startup and every 5 s poll tick (plus non-blocking microtask wakeups while running), `claimOutboxBatch` invokes the backend-only SQL RPC `notification_outbox_claim(p_worker_id, p_limit, p_lease_seconds)`.
    - The RPC first recovers expired `processing` rows (`locked_until <= now()`) whose worker crashed—re-queueing rows below `max_attempts` (default 5) and marking rows at/above `max_attempts` as `exhausted`—and then atomically claims up to `p_limit` due rows using `FOR UPDATE SKIP LOCKED`, incrementing `attempts` and setting a 60 s lease (`locked_by`, `locked_until`). Completion/failure updates filter by `(id, status='processing', locked_by)` so a stale stalled worker cannot overwrite another worker's lease.
    - Failed attempts schedule exponential backoff (`5_000 * 2^(attempts - 1)` ms capped at `300_000` ms) until `attempts >= max_attempts`, when the row transitions to `exhausted` (with `exhausted_at`, `last_error`, and `last_result` preserved in Postgres for diagnosis) and logs `notification.outbox_exhausted`. Both HTTP exceptions and all-device transient FCM failures (`delivered === 0` with `failed > invalidInstallationsRemoved`) trigger backoff retries; permanent outcomes (`deviceCount === 0`, `configured === false`, or invalid-FID-only cleanups) mark the row `sent`.
@@ -497,7 +497,7 @@ Findings use the `F-PN` prefix (Push Notifications); navigation findings use `F-
 | Other-device installation id revocation on password write (`POST /auth/installation-id-revoke-all`) | IMPLEMENTED (best-effort, keeps caller's row, every other row deleted) |
 | Stale registration cleanup (dead-session prune + age fallback) | IMPLEMENTED (`device_purge_dead_sessions()` RPC via the retention job, `USER_DEVICE_RETENTION_DAYS = 30` age purge as fallback) |
 | Backend `POST /notify/partner` route + zod validation | IMPLEMENTED |
-| Durable notification outbox + background worker (`notification_outbox`, `notification_outbox_claim`, `notificationWorker.js`) | IMPLEMENTED |
+| Durable notification outbox + background worker (`notification_outbox`, `notification_outbox_enqueue`, `notification_outbox_claim`, `notificationWorker.js`) | IMPLEMENTED |
 | JWT auth + rate limiting (30/ip, 12/user per 60 s; `answerReminder` 1/user per 30 min) | IMPLEMENTED |
 | Request signing on notify endpoint | IMPLEMENTED (`signed("notify-send")` + `requireSignature: true`) |
 | Partner resolution via `partnership_get_accepted_partner` RPC | IMPLEMENTED |

@@ -79,7 +79,7 @@ Background retention tasks are managed by [`retentionJob.js`](file:///f:/JustUS/
 - **Logic**: `DELETE FROM partnerships WHERE status = 'pending' AND created_at < cutoff`; logs `retention.invitations` with the deleted count. `partnership_get_pending_invitations()` and `partnership_accept()` independently ignore rows older than 30 days, and `partnership_request()` purges the caller's expired rows before its duplicate check, so expiry applies even between sweeps. Expiry is silent — no push.
 
 ### 7. Durable Notification Outbox Worker (`notificationWorker.js`)
-- **Target Table & RPC**: `public.notification_outbox` + `public.notification_outbox_claim(worker_id, limit, lease_seconds)`.
+- **Target Table & RPCs**: `public.notification_outbox` + `public.notification_outbox_enqueue(...)` (single enqueue/dedup implementation shared by `dispatchNotification` and `media_complete_drive_upload`) + `public.notification_outbox_claim(worker_id, limit, lease_seconds)`.
 - **Interval**: Started by `startNotificationWorker()` in [`index.js`](file:///f:/JustUS/Backend/index.js) (initial drain on startup + 5 s poll interval + non-blocking microtask wakeup on enqueue) and stopped gracefully on `SIGTERM`/`SIGINT` (`stopNotificationWorker()`).
 - **Logic**: Claims due `pending` jobs atomically with `FOR UPDATE SKIP LOCKED` after recovering expired `processing` leases (`locked_until <= now()`). Dispatches via `sendNotificationToUser(...)`, retries transient failures with exponential backoff (`5_000 * 2^(attempts - 1)` ms capped at `300_000` ms) up to `max_attempts` (default 5), and transitions exhausted jobs to `status = 'exhausted'` (preserved for diagnosis alongside `last_error` and `last_result`).
 

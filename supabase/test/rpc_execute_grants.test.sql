@@ -43,6 +43,14 @@ END $$;
 --    `authenticated` is simulated with a real JWT sub so that functions which
 --    check auth.uid() behave as they do in production.
 -- ---------------------------------------------------------------------------
+INSERT INTO auth.users (id, email) VALUES
+  ('00000000-0000-0000-0000-000000000201', 'a@rpc-test.local'),
+  ('00000000-0000-0000-0000-000000000202', 'b@rpc-test.local');
+DELETE FROM public.users
+WHERE auth_id IN (
+  '00000000-0000-0000-0000-000000000201',
+  '00000000-0000-0000-0000-000000000202'
+);
 INSERT INTO public.users (id, auth_id, email) VALUES
   (9201, '00000000-0000-0000-0000-000000000201', 'a@rpc-test.local'),
   (9202, '00000000-0000-0000-0000-000000000202', 'b@rpc-test.local');
@@ -124,6 +132,7 @@ DECLARE
     'public.session_is_live(uuid)',
     'public.game_update_question_status()',
     'public.notification_outbox_claim(text, integer, integer)',
+    'public.notification_outbox_enqueue(integer, integer, text, text, jsonb, text, integer, timestamp with time zone)',
     'public.media_complete_drive_upload(integer, integer, text, text, text, text, bigint, jsonb)'
   ];
   v_sig    text;

@@ -67,7 +67,28 @@ const mockGetCancellationPartnerId = jest.fn();
 const mockLogNotification = jest.fn();
 
 jest.mock("../all_imports", () => ({
-  adminSupabase: { from: (table) => mockQueryBuilder(table) },
+  adminSupabase: {
+    from: (table) => mockQueryBuilder(table),
+    rpc: (fnName, params) => {
+      if (fnName !== "notification_outbox_enqueue") {
+        return Promise.resolve({ data: null, error: null });
+      }
+      const job = {
+        id: mockDb.outbox.length + 1,
+        receiver_id: params.p_receiver_id,
+        sender_id: params.p_sender_id,
+        type: params.p_type,
+        notification_key: params.p_notification_key,
+        payload: params.p_payload,
+        idempotency_key: params.p_idempotency_key,
+        status: "pending",
+        attempts: 0,
+        max_attempts: params.p_max_attempts,
+      };
+      mockDb.outbox.push(job);
+      return Promise.resolve({ data: { job, deduplicated: false }, error: null });
+    },
+  },
   sendMulticastNotification: (...args) => mockSendMulticast(...args),
   assertDbSuccess: (result) => {
     if (result?.error) throw new Error(result.error.message ?? "db error");

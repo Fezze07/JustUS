@@ -51,8 +51,6 @@ function buildOutboxRecord(options) {
     notification_key: notificationKey,
     payload: payload && typeof payload === "object" ? payload : {},
     idempotency_key: idempotencyKey,
-    status: "pending",
-    attempts: 0,
     max_attempts: maxAttempts,
     ...(nextAttemptAt ? { next_attempt_at: nextAttemptAt } : {}),
   };
@@ -61,36 +59,21 @@ function buildOutboxRecord(options) {
 async function enqueueNotification(options) {
   const record = buildOutboxRecord(options);
 
-  if (!record.idempotency_key) {
-    const job = assertDbSuccess(
-      await adminSupabase.from("notification_outbox").insert(record).select().single(),
-      "DB_WRITE_001"
-    );
-    return { job, deduplicated: false };
-  }
-
-  const inserted = assertDbSuccess(
-    await adminSupabase
-      .from("notification_outbox")
-      .upsert(record, { onConflict: "idempotency_key", ignoreDuplicates: true })
-      .select()
-      .maybeSingle(),
+  const result = assertDbSuccess(
+    await adminSupabase.rpc("notification_outbox_enqueue", {
+      p_receiver_id: record.receiver_id,
+      p_sender_id: record.sender_id,
+      p_type: record.type,
+      p_notification_key: record.notification_key,
+      p_payload: record.payload,
+      p_idempotency_key: record.idempotency_key,
+      p_max_attempts: record.max_attempts,
+      p_next_attempt_at: record.next_attempt_at ?? null,
+    }),
     "DB_WRITE_001"
   );
 
-  if (inserted) {
-    return { job: inserted, deduplicated: false };
-  }
-
-  const existing = assertDbSuccess(
-    await adminSupabase
-      .from("notification_outbox")
-      .select()
-      .eq("idempotency_key", record.idempotency_key)
-      .single(),
-    "DB_READ_001"
-  );
-  return { job: existing, deduplicated: true };
+  return { job: result.job, deduplicated: result.deduplicated };
 }
 
 async function claimOutboxBatch({

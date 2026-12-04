@@ -113,6 +113,44 @@ function mockOutboxBuilder() {
   return builder;
 }
 
+function enqueueFromMockOutbox({
+  p_receiver_id,
+  p_sender_id = null,
+  p_type = "partner",
+  p_notification_key,
+  p_payload = {},
+  p_idempotency_key = null,
+  p_max_attempts = 5,
+  p_next_attempt_at = null,
+}) {
+  if (p_idempotency_key) {
+    const existing = mockOutbox.rows.find(
+      (row) => row.idempotency_key === p_idempotency_key
+    );
+    if (existing) {
+      return { data: { job: cloneRow(existing), deduplicated: true }, error: null };
+    }
+  }
+
+  const created = {
+    id: mockOutbox.nextId++,
+    receiver_id: p_receiver_id,
+    sender_id: p_sender_id,
+    type: p_type,
+    notification_key: p_notification_key,
+    payload: p_payload ? { ...p_payload } : {},
+    idempotency_key: p_idempotency_key,
+    status: "pending",
+    attempts: 0,
+    max_attempts: p_max_attempts,
+    next_attempt_at: p_next_attempt_at || new Date().toISOString(),
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  mockOutbox.rows.push(created);
+  return { data: { job: cloneRow(created), deduplicated: false }, error: null };
+}
+
 function claimFromMockOutbox({ p_worker_id, p_limit = 10, p_lease_seconds = 60 }) {
   const nowMs = Date.now();
 
@@ -164,6 +202,9 @@ const mockSendNotificationToUser = jest.fn();
 const mockRpc = jest.fn((fnName, params) => {
   if (fnName === "notification_outbox_claim") {
     return Promise.resolve({ data: claimFromMockOutbox(params), error: null });
+  }
+  if (fnName === "notification_outbox_enqueue") {
+    return Promise.resolve(enqueueFromMockOutbox(params));
   }
   return Promise.resolve({ data: null, error: null });
 });

@@ -21,7 +21,7 @@ DECLARE
   v_item public.drive_items%ROWTYPE;
   v_params jsonb;
   v_payload jsonb;
-  v_idempotency_key text;
+  v_enqueue jsonb;
   v_job_id bigint;
   v_notification_enqueued boolean := false;
 BEGIN
@@ -107,28 +107,19 @@ BEGIN
       'params', v_params
     );
 
-    v_idempotency_key := 'drive_item_added:' || v_item.id::text;
+    SELECT public.notification_outbox_enqueue(
+      p_receiver_id => v_partner_id,
+      p_sender_id => p_actor_id,
+      p_type => 'partner',
+      p_notification_key => 'driveItemAdded',
+      p_payload => v_payload,
+      p_idempotency_key => 'drive_item_added:' || v_item.id::text
+    ) INTO v_enqueue;
 
-    INSERT INTO public.notification_outbox (
-      receiver_id,
-      sender_id,
-      type,
-      notification_key,
-      payload,
-      idempotency_key
-    )
-    VALUES (
-      v_partner_id,
-      p_actor_id,
-      'partner',
-      'driveItemAdded',
-      v_payload,
-      v_idempotency_key
-    )
-    ON CONFLICT (idempotency_key) DO NOTHING
-    RETURNING id INTO v_job_id;
-
-    v_notification_enqueued := (v_job_id IS NOT NULL);
+    v_notification_enqueued := NOT (v_enqueue ->> 'deduplicated')::boolean;
+    IF v_notification_enqueued THEN
+      v_job_id := (v_enqueue -> 'job' ->> 'id')::bigint;
+    END IF;
   END IF;
 
   RETURN jsonb_build_object(

@@ -82,6 +82,7 @@
     "public/functions/favorites_change_probe.sql",
     "public/functions/notification_outbox_claim.sql",
     "public/functions/media_complete_drive_upload.sql",
+    "public/functions/notification_outbox_enqueue.sql",
     "_cluster/publications.sql"
   ],
   "profile": "supabase",
@@ -109,6 +110,7 @@
     "public/functions/missyou_send.sql",
     "public/functions/mood_set.sql",
     "public/functions/notification_outbox_claim.sql",
+    "public/functions/notification_outbox_enqueue.sql",
     "public/functions/partnership_accept.sql",
     "public/functions/partnership_cancel_accept.sql",
     "public/functions/partnership_cancel_revert.sql",
