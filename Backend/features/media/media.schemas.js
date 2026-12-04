@@ -83,6 +83,7 @@ const completeSchema = z.object({
   originalName: z.string().min(1).max(255),
   mimeType: z.string().min(3).max(128),
   size: z.number().int().positive(),
+  uploadId: z.string().min(1).max(64).optional(),
   metadata: z.record(z.any()).optional(),
 });
 

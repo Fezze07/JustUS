@@ -80,7 +80,7 @@ BEGIN
     'memory.jpg',
     'image/jpeg',
     4096,
-    '{"source":"backend-signed-url","partner_id":9403,"partnerName":"Spoofed"}'::jsonb
+    '{"source":"backend-signed-url","partner_id":9403,"partnerName":"Spoofed","uploadId":"upload-abc"}'::jsonb
   ) INTO v_res1;
 
   v_item_id := (v_res1 -> 'item' ->> 'id')::integer;
@@ -103,8 +103,18 @@ BEGIN
   IF v_outbox_row.receiver_id <> 9402
      OR v_outbox_row.sender_id <> 9401
      OR v_outbox_row.notification_key <> 'driveItemAdded'
-     OR (v_outbox_row.payload -> 'params' ->> 'partnerName') <> 'Alice' THEN
+     OR (v_outbox_row.payload -> 'params' ->> 'partnerName') <> 'Alice'
+     OR (v_outbox_row.payload ->> 'uploadId') <> 'upload-abc' THEN
     RAISE EXCEPTION '2 failed: untrusted or incorrect outbox fields: %', row_to_json(v_outbox_row);
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.drive_items
+    WHERE name = 'uploads/9401/memory-1.jpg'
+      AND metadata ? 'uploadId'
+  ) THEN
+    RAISE EXCEPTION '2 failed: uploadId leaked into stored drive_items.metadata';
   END IF;
 
   -- Simulate the first job already completed before the retry arrives.

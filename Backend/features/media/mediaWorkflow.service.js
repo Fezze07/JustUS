@@ -10,6 +10,7 @@ const {
   triggerNotificationWorker,
   AppError,
   assertDbSuccess,
+  logInfo,
 } = require("../../all_imports");
 const { imageMimeTypes } = require("./media.schemas");
 
@@ -183,7 +184,8 @@ async function resolveDrivePartnershipId(userId) {
 }
 
 async function completeDriveUpload(userId, payload) {
-  const { filename, originalName, mimeType, size, type, metadata } = payload;
+  const startedAt = Date.now();
+  const { filename, originalName, mimeType, size, type, metadata, uploadId } = payload;
   const thumbnail = metadata?.thumbnail;
 
   assertDriveKeyRoots(filename, thumbnail);
@@ -206,6 +208,9 @@ async function completeDriveUpload(userId, payload) {
     p_size: size,
     p_metadata: {
       ...metadata,
+      // JSON serialization drops `undefined`, so uploadId-free uploads keep the
+      // previous RPC payload unchanged.
+      uploadId,
       source: "backend-signed-url",
     },
   });
@@ -218,11 +223,29 @@ async function completeDriveUpload(userId, payload) {
     triggerNotificationWorker();
   }
 
+  await logDriveCompletion({ payload, completion, partnershipId, startedAt });
+
   return {
     success: true,
     item: completion?.item ?? null,
     notification_enqueued: Boolean(completion?.notification_enqueued),
   };
+}
+
+async function logDriveCompletion({ payload, completion, partnershipId, startedAt }) {
+  const itemId = completion?.item?.id ?? null;
+  const enqueued = Boolean(completion?.notification_enqueued);
+
+  await logInfo("media.drive_complete", {
+    upload_id: payload.uploadId ?? null,
+    item_id: itemId,
+    partnership_id: partnershipId,
+    type: payload.type,
+    size: payload.size,
+    notification_enqueued: enqueued,
+    notification_job_id: completion?.notification_job_id ?? null,
+    duration_ms: Date.now() - startedAt,
+  });
 }
 
 async function registerCompletedUpload({ user, payload }) {

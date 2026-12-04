@@ -93,6 +93,7 @@ async function sendNotificationToUser({ userId, type, title, data = {} }) {
   await safeLogInfo("notification.delivery_summary", {
     user_id: userId,
     type,
+    upload_id: data?.uploadId ?? null,
     delivered,
     failed,
     invalid_installations_removed: invalidInstallationsRemoved,

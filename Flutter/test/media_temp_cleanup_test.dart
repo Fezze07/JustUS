@@ -427,6 +427,7 @@ void main() {
         .whereType<String>()
         .toSet();
     expect(ids, hasLength(1));
+    expect(api.lastCompleteBody!['uploadId'], ids.single);
 
     for (final stage in [
       'compression',

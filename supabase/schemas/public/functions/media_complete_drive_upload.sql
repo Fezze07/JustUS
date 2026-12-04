@@ -21,6 +21,8 @@ DECLARE
   v_item public.drive_items%ROWTYPE;
   v_params jsonb;
   v_payload jsonb;
+  v_metadata jsonb;
+  v_upload_id text;
   v_enqueue jsonb;
   v_job_id bigint;
   v_notification_enqueued boolean := false;
@@ -28,6 +30,12 @@ BEGIN
   IF p_actor_id IS NULL OR p_partnership_id IS NULL THEN
     RAISE EXCEPTION 'API-VALIDATION-001: Missing actor or partnership ID';
   END IF;
+
+  -- uploadId is an operational correlation id, not item metadata: forward it to
+  -- the notification payload (and therefore the worker) but never store it.
+  v_metadata := coalesce(p_metadata, '{}'::jsonb);
+  v_upload_id := nullif(btrim(coalesce(v_metadata ->> 'uploadId', '')), '');
+  v_metadata := v_metadata - 'uploadId';
 
   v_prefix := 'uploads/' || p_partnership_id::text || '/';
   IF p_name IS NULL
@@ -72,7 +80,7 @@ BEGIN
     p_original_name,
     p_mime_type,
     p_size,
-    coalesce(p_metadata, '{}'::jsonb)
+    v_metadata
   )
   ON CONFLICT (name) DO UPDATE SET
     type = EXCLUDED.type,
@@ -106,6 +114,9 @@ BEGIN
       'partnershipId', p_partnership_id,
       'params', v_params
     );
+    IF v_upload_id IS NOT NULL THEN
+      v_payload := v_payload || jsonb_build_object('uploadId', v_upload_id);
+    END IF;
 
     SELECT public.notification_outbox_enqueue(
       p_receiver_id => v_partner_id,

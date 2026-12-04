@@ -237,6 +237,7 @@ class MediaService {
         'originalName': originalName,
         'mimeType': upload.mimeType,
         'size': finalSize,
+        'uploadId': uploadId,
         'metadata': {
           'compressed': type == MediaType.image || type == MediaType.video,
           if (thumbnailKey != null) 'thumbnail': thumbnailKey,

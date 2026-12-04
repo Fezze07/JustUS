@@ -73,6 +73,14 @@ async function enqueueNotification(options) {
     "DB_WRITE_001"
   );
 
+  await safeOutboxLogInfo("notification.outbox_enqueued", {
+    job_id: result.job?.id ?? null,
+    receiver_id: record.receiver_id,
+    notification_key: record.notification_key,
+    upload_id: record.payload?.uploadId ?? null,
+    deduplicated: Boolean(result.deduplicated),
+  });
+
   return { job: result.job, deduplicated: result.deduplicated };
 }
 
@@ -126,6 +134,10 @@ function buildUnlockedPatch(fields) {
   };
 }
 
+function jobUploadId(job) {
+  return job.payload?.uploadId ?? null;
+}
+
 async function updateClaimedJob(jobId, workerId, patch) {
   return assertDbSuccess(
     await adminSupabase
@@ -156,6 +168,7 @@ async function markJobSent(job, workerId, result = null) {
     job_id: job.id,
     receiver_id: job.receiver_id,
     notification_key: job.notification_key,
+    upload_id: jobUploadId(job),
     attempts: job.attempts,
   });
 
@@ -202,6 +215,7 @@ async function markJobFailed(
       job_id: job.id,
       user_id: job.receiver_id,
       notification_key: job.notification_key,
+      upload_id: jobUploadId(job),
       attempts,
       error: { message: cleanError },
     });
@@ -210,6 +224,7 @@ async function markJobFailed(
       job_id: job.id,
       receiver_id: job.receiver_id,
       notification_key: job.notification_key,
+      upload_id: jobUploadId(job),
       attempts,
       next_attempt_at: patch.next_attempt_at,
     });

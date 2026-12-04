@@ -297,6 +297,37 @@ describe("notification outbox persistence, claiming, backoff and exhaustion", ()
     expect(mockOutbox.rows).toHaveLength(3);
   });
 
+  test("propagates the uploadId from the outbox payload into enqueue and delivery logs", async () => {
+    const { job } = await enqueueNotification({
+      receiverId: 77,
+      senderId: 42,
+      notificationKey: "driveItemAdded",
+      payload: { notificationKey: "driveItemAdded", uploadId: "upload-abc" },
+      idempotencyKey: "drive-item:upload-abc",
+    });
+
+    expect(mockLogInfo).toHaveBeenCalledWith(
+      "notification.outbox_enqueued",
+      expect.objectContaining({ job_id: job.id, upload_id: "upload-abc" })
+    );
+
+    mockSendNotificationToUser.mockResolvedValueOnce({
+      success: true,
+      delivered: 1,
+      failed: 0,
+      invalidInstallationsRemoved: 0,
+      deviceCount: 1,
+      configured: true,
+    });
+
+    await runNotificationWorkerOnce({ workerId: "worker-upload" });
+
+    expect(mockLogInfo).toHaveBeenCalledWith(
+      "notification.outbox_sent",
+      expect.objectContaining({ job_id: job.id, upload_id: "upload-abc" })
+    );
+  });
+
   test("concurrent workers do not claim the same active job", async () => {
     await enqueueNotification({ receiverId: 77, notificationKey: "missyou" });
     await enqueueNotification({ receiverId: 77, notificationKey: "moodUpdated" });

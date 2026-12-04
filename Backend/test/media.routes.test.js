@@ -5,6 +5,7 @@ jest.mock("../core/logger", () => ({
   logAppError: jest.fn().mockResolvedValue(undefined),
   logAccess: jest.fn().mockResolvedValue(undefined),
   logError: jest.fn().mockResolvedValue(undefined),
+  logInfo: jest.fn().mockResolvedValue(undefined),
   logSecurity: jest.fn().mockResolvedValue(undefined),
   logAuthFailure: jest.fn().mockResolvedValue(undefined),
   sanitizePayload: jest.fn((payload) => payload),
@@ -69,6 +70,7 @@ const {
   AppError,
   authenticateToken,
   deleteObject,
+  logInfo,
   resetRateLimitState,
 } = require("../all_imports");
 const { createUploadUrl } = require("../features/media/r2.service");
@@ -680,6 +682,7 @@ describe("media routes", () => {
         originalName: "memory.jpg",
         mimeType: "image/jpeg",
         size: 4096,
+        uploadId: "upload-abc",
         metadata: { thumbnail: "uploads/5/test-thumb.jpg" },
       });
 
@@ -698,9 +701,19 @@ describe("media routes", () => {
       p_size: 4096,
       p_metadata: {
         thumbnail: "uploads/5/test-thumb.jpg",
+        uploadId: "upload-abc",
         source: "backend-signed-url",
       },
     });
+    expect(logInfo).toHaveBeenCalledWith(
+      "media.drive_complete",
+      expect.objectContaining({
+        upload_id: "upload-abc",
+        item_id: 10,
+        notification_enqueued: true,
+        notification_job_id: 101,
+      })
+    );
     expect(triggerNotificationWorker).toHaveBeenCalledTimes(1);
   });
 

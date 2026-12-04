@@ -286,7 +286,7 @@ notifySchema = z.object({
    - **No `aps.badge`**: iOS badge counts are unused — the app has no clear-badge path, so a fixed value would stick at that number. The client's `badge: true` presentation option is inert without a badge value.
    - `notificationId` = `` `${Date.now()}-${Math.random().toString(36).slice(2, 10)}` `` — unique per dispatch.
 
-4. **Logging**: `logNotification` → `logs_notifications` (statuses: `no_devices`, `sent`, `partial`, `skipped_firebase_not_configured`); `logInfo` → `notification.delivery_summary` with delivered/failed/invalid-removed counts.
+4. **Logging**: `logNotification` → `logs_notifications` (statuses: `no_devices`, `sent`, `partial`, `skipped_firebase_not_configured`); `logInfo` → `notification.delivery_summary` with delivered/failed/invalid-removed counts. Drive uploads carry their client `uploadId` in the outbox `payload`: `notification.outbox_enqueued`, `outbox_sent`, `outbox_retry_scheduled` and `outbox_exhausted` log it as `upload_id`, and `notification.delivery_summary` repeats it, so one upload's enqueue → delivery can be filtered end to end. Other notification sources log `upload_id: null`.
 
 ### Invalid installation id cleanup
 
