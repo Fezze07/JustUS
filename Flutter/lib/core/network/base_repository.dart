@@ -175,19 +175,50 @@ abstract class BaseRepository {
     });
   }
 
+  /// Creates the transient [ApiService] used for fire-and-forget notifications.
+  /// Overridable so tests can inject a mocked HTTP layer.
+  ApiService createApiService() => ApiService();
+
   /// Fire-and-forget notification to partner via backend FCM.
   /// Sends [notificationKey] and [params] so the receiver's device localizes
   /// the notification into its own language.
-  /// Creates a transient [ApiService] — safe for infrequent calls.
   Future<void> notifyPartnerOnce({
     required String notificationKey,
     Map<String, String> params = const {},
   }) async {
-    final api = ApiService();
     try {
-      await api.notifyPartner(notificationKey: notificationKey, params: params);
-      AnsiLogger.notification('notifyPartnerOnce sent ($notificationKey)',
-          tag: 'Notification');
+      final result = await createApiService()
+          .notifyPartner(notificationKey: notificationKey, params: params);
+      switch (result) {
+        case Success(:final value):
+          // 202 only means the backend queued the job; delivery is the worker's
+          // job, so never log this as "sent"/"delivered".
+          final deduplicated = value['deduplicated'] == true;
+          AnsiLogger.notification(
+            deduplicated
+                ? 'notifyPartnerOnce deduplicated ($notificationKey)'
+                : 'notifyPartnerOnce accepted/queued ($notificationKey)',
+            tag: 'Notification',
+          );
+        case GenericError(:final code, :final message, :final details):
+          final appError = details is AppError ? details : null;
+          final diagnostics = [
+            if (code != null) 'http=$code',
+            if (appError != null) 'code=${appError.code}',
+            if (appError?.requestId != null) 'requestId=${appError!.requestId}',
+            'message=${appError?.message ?? message ?? 'unknown'}',
+          ].join(', ');
+          AnsiLogger.error(
+            'notifyPartnerOnce rejected ($notificationKey): $diagnostics',
+            tag: 'Notification',
+          );
+        case NetworkError(:final message):
+          AnsiLogger.error(
+            'notifyPartnerOnce network failure ($notificationKey): '
+            '${message ?? 'unknown'}',
+            tag: 'Notification',
+          );
+      }
     } catch (e) {
       AnsiLogger.error('notifyPartnerOnce failed ($notificationKey): $e',
           tag: 'Notification');

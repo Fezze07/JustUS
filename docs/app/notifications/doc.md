@@ -312,7 +312,7 @@ notifySchema = z.object({
 | 11 | `cancellationDeclined` | PartnershipRepository | `revertCancellation` after `partnership_cancel_revert` (partner decline or requester restore) — normal partner path | `{partnerName}` | server + client localized (EN/IT) | IMPLEMENTED |
 | 12 | `cancellationAccepted` | Backend (accept endpoint) | After `partnership_cancel_accept` deletes the row | `{partnerName}` | server + client localized (EN/IT) | IMPLEMENTED |
 
-- All sends are fire-and-forget (`unawaited(notifyPartnerOnce(...))`) and swallow errors (`base_repository.dart:163-174`). No notification is retried, and the sender gets no feedback that the delivery failed.
+- All sends are fire-and-forget (`unawaited(notifyPartnerOnce(...))`) and never surface failures to the feature mutation (`base_repository.dart:185-226`). `notifyPartnerOnce` now inspects the returned `ResultWrapper` instead of assuming success: a 2xx logs `accepted/queued` (or `deduplicated` when the backend reports `deduplicated: true`) and never claims FCM delivery, a `GenericError` logs `rejected` with the HTTP status, backend error code, `request_id` and message, and a `NetworkError` logs a dedicated `network failure` line. No notification is retried client-side and the sender gets no feedback that delivery failed.
 - **No payload carries an explicit destination**: `MainShellState` maps each `notificationKey` to a tab (tap handling section below).
 - **No duplicate suppression**: each send yields a distinct notification with a unique server `notificationId`.
 
