@@ -25,6 +25,10 @@ Future<List<String>> _captureLogs(Future<void> Function() body) async {
 /// Stands in for the native compressor: writes a real file at the requested
 /// target path and records it, so the test can prove cleanup happened.
 class _FakeImageCompress extends UnsupportedFlutterImageCompress {
+  _FakeImageCompress({this.failThumbnail = false, this.emptyThumbnail = false});
+
+  final bool failThumbnail;
+  final bool emptyThumbnail;
   final List<String> generated = [];
 
   @override
@@ -42,6 +46,16 @@ class _FakeImageCompress extends UnsupportedFlutterImageCompress {
     int numberOfRetries = 5,
   }) async {
     final target = File(targetPath);
+    if (minWidth == 320) {
+      if (failThumbnail) {
+        throw Exception('thumbnail compression failed');
+      }
+      await target
+          .writeAsBytes(emptyThumbnail ? const [] : List<int>.filled(1024, 0));
+      generated.add(target.path);
+      return XFile(target.path);
+    }
+
     await target.writeAsBytes(List<int>.filled(1024, 0));
     generated.add(target.path);
     return XFile(target.path);
@@ -193,6 +207,83 @@ void main() {
     expect(api.lastCompleteBody!['metadata'].containsKey('thumbnail'), isFalse);
   });
 
+  test('a failed thumbnail generation still completes the original', () async {
+    FlutterImageCompressPlatform.instance =
+        _FakeImageCompress(failThumbnail: true);
+    final api = _FakeApi('https://r2.test/upload');
+    var puts = 0;
+
+    final tempDir = Directory.systemTemp.createTempSync('justus_thumb_gen_fail');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final original = File('${tempDir.path}/original.jpg');
+    await original.writeAsBytes(List<int>.filled(1024, 7));
+
+    final result = await MediaService(
+      api: api,
+      httpClient: MockClient((_) async {
+        puts++;
+        return http.Response('', 200);
+      }),
+    ).uploadMedia(file: original, type: MediaType.image, userId: 1);
+
+    expect(result, isNotNull);
+    expect(puts, 1);
+    final uploads =
+        (api.lastPresignBody!['uploads'] as List).cast<Map<String, dynamic>>();
+    expect(uploads.map((upload) => upload['id']), ['original']);
+    expect(api.lastCompleteBody!['metadata'].containsKey('thumbnail'), isFalse);
+  });
+
+  test('an empty thumbnail is skipped so it cannot fail the batch', () async {
+    FlutterImageCompressPlatform.instance =
+        _FakeImageCompress(emptyThumbnail: true);
+    final api = _FakeApi('https://r2.test/upload');
+    var puts = 0;
+
+    final tempDir = Directory.systemTemp.createTempSync('justus_thumb_empty');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final original = File('${tempDir.path}/original.jpg');
+    await original.writeAsBytes(List<int>.filled(1024, 7));
+
+    final result = await MediaService(
+      api: api,
+      httpClient: MockClient((_) async {
+        puts++;
+        return http.Response('', 200);
+      }),
+    ).uploadMedia(file: original, type: MediaType.image, userId: 1);
+
+    expect(result, isNotNull);
+    expect(puts, 1);
+    final uploads =
+        (api.lastPresignBody!['uploads'] as List).cast<Map<String, dynamic>>();
+    expect(uploads.map((upload) => upload['id']), ['original']);
+    expect(api.lastCompleteBody!['metadata'].containsKey('thumbnail'), isFalse);
+  });
+
+  test('a failed thumbnail PUT still completes the original', () async {
+    FlutterImageCompressPlatform.instance = _FakeImageCompress();
+    final api = _FakeApi('https://r2.test/upload');
+    var puts = 0;
+
+    final tempDir = Directory.systemTemp.createTempSync('justus_thumb_put_fail');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final original = File('${tempDir.path}/original.jpg');
+    await original.writeAsBytes(List<int>.filled(1024, 7));
+
+    final result = await MediaService(
+      api: api,
+      httpClient: MockClient((_) async {
+        puts++;
+        return http.Response('', puts == 1 ? 200 : 500);
+      }),
+    ).uploadMedia(file: original, type: MediaType.image, userId: 1);
+
+    expect(result, isNotNull);
+    expect(puts, 2);
+    expect(api.lastCompleteBody!['metadata'].containsKey('thumbnail'), isFalse);
+  });
+
   test('a failed original descriptor aborts before upload and completion',
       () async {
     FlutterImageCompressPlatform.instance = _FakeImageCompress();
@@ -257,6 +348,60 @@ void main() {
         (api.lastPresignBody!['uploads'] as List).cast<Map<String, dynamic>>();
     expect(uploads, hasLength(1));
     expect(uploads.single['id'], 'original');
+  });
+
+  test('profile uploads reject unsupported image sources before presigning',
+      () async {
+    final api = _FakeApi('https://r2.test/upload');
+
+    final tempDir =
+        Directory.systemTemp.createTempSync('justus_profile_invalid');
+    addTearDown(() => tempDir.delete(recursive: true));
+
+    for (final name in ['notes.pdf', 'avatar.heic']) {
+      final file = File('${tempDir.path}/$name');
+      await file.writeAsBytes(List<int>.filled(1024, 7));
+
+      await expectLater(
+        MediaService(
+          api: api,
+          httpClient: MockClient((_) async => http.Response('', 200)),
+        ).uploadProfilePicture(file, 1),
+        throwsA(isA<AppError>()),
+        reason: name,
+      );
+    }
+
+    expect(api.presignCalls, 0);
+    expect(api.lastCompleteBody, isNull);
+  });
+
+  test('profile uploads reject non-image media types before presigning',
+      () async {
+    final api = _FakeApi('https://r2.test/upload');
+
+    final tempDir =
+        Directory.systemTemp.createTempSync('justus_profile_type');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final video = File('${tempDir.path}/clip.mp4');
+    await video.writeAsBytes(List<int>.filled(1024, 7));
+
+    await expectLater(
+      MediaService(
+        api: api,
+        httpClient: MockClient((_) async => http.Response('', 200)),
+      ).uploadMedia(
+        file: video,
+        type: MediaType.video,
+        userId: 1,
+        customFolder: 'profile',
+        skipRegistration: true,
+      ),
+      throwsA(isA<AppError>()),
+    );
+
+    expect(api.presignCalls, 0);
+    expect(api.lastCompleteBody, isNull);
   });
 
   test('uploadMedia logs every stage under one uploadId', () async {

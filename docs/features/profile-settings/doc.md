@@ -225,7 +225,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 - **Image Picker Boundaries**: Constrained by `maxWidth: 512` and `maxHeight: 512` in `ImagePicker.pickImage()`.
 - **Display Name**: Required (non-empty), trimmed, max 60 chars; empty submissions rejected in the edit dialog.
 - **MIME & File Size Guards**:
-  - `MediaService`: Validates MIME against `['image/jpeg', 'image/png', 'image/webp', 'image/gif']`.
+  - `MediaService`: Validates MIME against `['image/jpeg', 'image/png', 'image/webp', 'image/gif']`, and rejects a profile upload whose media type is not `image` with `API-VALIDATION-001`, so an invalid profile source never reaches the presign endpoint.
   - `CompressionService.isWithinSizeLimit()`: Enforces hard limit of 15 MB prior to compression.
 - **Rate Limiting**: `POST /api/v1/users/wipe` is rate limited to max 5 requests per window (`userRateLimit`).
 

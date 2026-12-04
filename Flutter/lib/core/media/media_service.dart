@@ -43,8 +43,16 @@ class MediaService {
 
     File? compressed;
     File? thumbnail;
+    int? thumbnailSize;
     int? originalSize;
     try {
+      if (customFolder == 'profile' && type != MediaType.image) {
+        throw const AppError(
+          code: ErrorCodes.apiValidation001,
+          message: 'Profile uploads must be images',
+        );
+      }
+
       // 1. MIME validation of the source format (fast-fail before compression)
       final sourceMime = mimeType ?? _inferMime(file.path, type);
       originalSize = await file.length();
@@ -102,11 +110,13 @@ class MediaService {
       begin('thumbnail_generation');
       if (!skipRegistration &&
           (type == MediaType.image || type == MediaType.video)) {
-        thumbnail = await _createThumbnail(
+        final generated = await _createThumbnail(
           uploadId: uploadId,
           source: type == MediaType.video ? compressed : file,
           type: type,
         );
+        thumbnail = generated?.file;
+        thumbnailSize = generated?.size;
       } else {
         _logStage(
           uploadId: uploadId,
@@ -116,7 +126,6 @@ class MediaService {
           fields: {'reason': skipRegistration ? 'profile' : 'type'},
         );
       }
-      final thumbnailSize = thumbnail == null ? null : await thumbnail.length();
 
       // 6. One batch presign request for the original and its thumbnail
       begin('presign');
@@ -370,7 +379,9 @@ class MediaService {
     }
   }
 
-  Future<File?> _createThumbnail({
+  /// Best-effort thumbnail: any generation or size-validation failure returns
+  /// `null` so the original upload is never blocked by its thumbnail.
+  Future<({File file, int size})?> _createThumbnail({
     required String uploadId,
     required File source,
     required MediaType type,
@@ -380,6 +391,10 @@ class MediaService {
       final thumbnail = type == MediaType.video
           ? await CompressionService.createVideoThumbnail(source)
           : await CompressionService.createThumbnail(source);
+      final size = await thumbnail.length();
+      if (size <= 0) {
+        throw const FileSystemException('Generated thumbnail is empty');
+      }
       _logStage(
         uploadId: uploadId,
         stage: 'thumbnail_generation',
@@ -387,10 +402,10 @@ class MediaService {
         durationMs: watch.elapsedMilliseconds,
         fields: {
           'type': type.name,
-          'sizeBytes': await thumbnail.length(),
+          'sizeBytes': size,
         },
       );
-      return thumbnail;
+      return (file: thumbnail, size: size);
     } catch (e, st) {
       _logStage(
         uploadId: uploadId,
