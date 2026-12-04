@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import 'package:justus/all_imports.dart';
 
@@ -53,9 +54,10 @@ RealtimeSyncIdentity resolveRealtimeIdentity(
 }
 
 class RealtimeSyncScope extends StatefulWidget {
-  const RealtimeSyncScope({super.key, required this.child});
+  const RealtimeSyncScope({super.key, required this.child, this.client});
 
   final Widget child;
+  final sb.SupabaseClient? client;
 
   @override
   State<RealtimeSyncScope> createState() => _RealtimeSyncScopeState();
@@ -90,6 +92,7 @@ class _RealtimeSyncScopeState extends State<RealtimeSyncScope> {
       gameState: gameState,
       driveState: driveState,
       profileState: profileState,
+      client: widget.client,
     )..start();
 
     authState.onClearFeatureStates = () {

@@ -526,19 +526,28 @@ class StorageService {
 /// and errors are forwarded to the submitting caller without stalling the
 /// chain.
 class CacheWriteQueue {
-  Future<void> _tail = Future.value();
+  Future<void>? _tail;
 
   /// Schedules [write]; the returned future completes with its result.
   Future<void> enqueue(Future<void> Function() write) {
     final completer = Completer<void>();
-    _tail = _tail.then((_) async {
+    final previous = _tail;
+    _tail = () async {
+      if (previous != null) {
+        try {
+          await previous;
+        } catch (_) {
+          // A previous write already reported its error to its own caller;
+          // the chain must keep accepting writes.
+        }
+      }
       try {
         await write();
         if (!completer.isCompleted) completer.complete();
       } catch (e, st) {
         if (!completer.isCompleted) completer.completeError(e, st);
       }
-    });
+    }();
 
     return completer.future;
   }

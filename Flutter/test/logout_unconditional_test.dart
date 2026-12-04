@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:justus/all_imports.dart';
 import 'test_helpers/mock_path_provider.dart';
 import 'test_helpers/mock_secure_storage.dart';
+import 'test_helpers/mock_supabase_client.dart';
 
 /// Regression tests for 19.4: a failing `signOut()` must not abort the local
 /// teardown, and no invitation or partner state may survive into the next
@@ -65,6 +66,16 @@ class _ActivePartnerRepository extends PartnershipRepository {
       requestedByMe: true,
     ));
   }
+
+  @override
+  Future<ResultWrapper<User>> fetchPartnerProfile() async =>
+      Success(User(id: 7, displayName: 'Alex'));
+}
+
+class _FakeUserRepository extends UserRepository {
+  @override
+  Future<ResultWrapper<User>> fetchProfile() async =>
+      Success(User(id: 1, email: 'user@example.com', displayName: 'Alex'));
 }
 
 Future<void> _login(AuthState auth) => auth.setLoginData(
@@ -74,6 +85,8 @@ Future<void> _login(AuthState auth) => auth.setLoginData(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(registerRealtimeFallbacks);
 
   setUp(() {
     installMockSecureStorage();
@@ -122,7 +135,8 @@ void main() {
     expect(await CacheService.getCheckpoint(CacheService.kMissYou), isNull);
   });
 
-  test('logout empties both invitation lists and the partner state', () async {
+  testWidgets('logout empties both invitation lists and the partner state',
+      (tester) async {
     final auth = AuthState(
       authRepo: _NoopAuthRepository(),
       partnershipRepo: _InvitationPartnershipRepository(),
@@ -139,9 +153,43 @@ void main() {
     expect(partnerState.partner?.id, 7);
     expect(partnerState.cancellation, isNotNull);
 
-    auth.onClearFeatureStates = partnerState.clear;
+    // Mount the real production scope so it — not the test — registers the
+    // feature-state cleanup hook. External Supabase/realtime is the only fake.
+    final supabase = RealtimeTestClient();
+    addTearDown(supabase.dispose);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthState>.value(value: auth),
+          ChangeNotifierProvider<PartnerState>.value(value: partnerState),
+          ChangeNotifierProvider<MoodState>.value(value: MoodState()),
+          ChangeNotifierProvider<HomepageState>.value(value: HomepageState()),
+          ChangeNotifierProvider<BucketState>.value(value: BucketState()),
+          ChangeNotifierProvider<GameState>.value(value: GameState()),
+          ChangeNotifierProvider<DriveState>.value(value: DriveState()),
+          ChangeNotifierProvider<ProfileState>.value(
+            value: ProfileState(
+              userRepo: _FakeUserRepository(),
+              partnershipRepo: _ActivePartnerRepository(),
+            ),
+          ),
+        ],
+        child: RealtimeSyncScope(
+          client: supabase.client,
+          child: const MaterialApp(home: SizedBox()),
+        ),
+      ),
+    );
+    await tester.pump();
 
-    await auth.logout();
+    expect(auth.onClearFeatureStates, isNotNull,
+        reason: 'RealtimeSyncScope must register the logout cleanup hook');
+
+    // `logout()` clears the disk-backed media cache: start it on the root zone
+    // so the cache singleton is not created inside the fake-async zone.
+    await tester.runAsync(
+        () => auth.logout().timeout(const Duration(seconds: 10)));
+    await tester.pump();
 
     expect(auth.sentInvitations, isEmpty);
     expect(auth.receivedInvitations, isEmpty);

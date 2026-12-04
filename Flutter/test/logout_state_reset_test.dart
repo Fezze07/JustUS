@@ -1,9 +1,12 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:justus/all_imports.dart';
 import 'test_helpers/mock_path_provider.dart';
 import 'test_helpers/mock_secure_storage.dart';
+import 'test_helpers/mock_supabase_client.dart';
 
 /// Regression tests for 4.9 / F-SM7: logout must reset the six feature states
 /// in memory after storage + checkpoints are cleared, so the next login never
@@ -53,6 +56,15 @@ class _CacheOnlyDriveRepository extends DriveRepository {
 
   @override
   Future<ResultWrapper<DriveChangeProbe>> fetchChangeProbe() async {
+    probeCalls += 1;
+    return Success(DriveChangeProbe(
+      maxUpdatedAt: '2026-01-01T00:00:00.000Z',
+      itemCount: count,
+    ));
+  }
+
+  @override
+  Future<ResultWrapper<DriveChangeProbe>> fetchFavoriteChangeProbe() async {
     probeCalls += 1;
     return Success(DriveChangeProbe(
       maxUpdatedAt: '2026-01-01T00:00:00.000Z',
@@ -154,6 +166,8 @@ class _FakePartnershipRepository extends PartnershipRepository {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  setUpAll(registerRealtimeFallbacks);
+
   setUp(() async {
     installMockSecureStorage();
     installMockPathProvider();
@@ -162,9 +176,9 @@ void main() {
     await StorageService.saveUserId(1);
   });
 
-  test(
-      'logout clears storage + checkpoints and runs the registered '
-      'feature-state clears', () async {
+  testWidgets(
+      'logout clears storage + checkpoints and the scope-registered '
+      'feature-state clears', (tester) async {
     final auth = AuthState(authRepo: _NoopAuthRepository());
     final mood = MoodState();
     final homepage = HomepageState();
@@ -176,67 +190,91 @@ void main() {
       partnershipRepo: _FakePartnershipRepository(),
     );
 
-    var callbackCalls = 0;
-    auth.onClearFeatureStates = () {
-      callbackCalls += 1;
-      mood.clear();
-      homepage.clear();
-      bucket.clear();
-      game.clear();
-      drive.clear();
-      profile.clear();
-    };
+    final supabase = RealtimeTestClient();
+    addTearDown(supabase.dispose);
 
-    await StorageService.saveUserId(1);
-    await StorageService.savePartner(7, 'Alex');
-    await StorageService.saveMood('me', '😀');
-    await StorageService.saveMood('partner', '🥺');
-    await StorageService.saveRecentEmojis(['😀']);
-    await StorageService.saveTotalMissYou(5);
-    await CacheService.saveCheckpoint(
-        CacheService.kMissYou, DateTime.now().toUtc().toIso8601String());
-    await StorageService.saveGameHistory([
-      GameHistoryItem(
-        questionId: 101,
-        question: 'Q',
-        userOption: 1,
-        partnerOption: 2,
-        createdAt: '2026-09-22T00:00:00.000Z',
-      ),
-    ]);
-    await StorageService.saveDriveItems([
-      DriveItem(
-        id: 1,
-        type: 'image',
-        content: 'a.jpg',
-        createdAt: '2026-09-01T00:00:00.000Z',
-        updatedAt: '2026-09-01T00:00:00.000Z',
-        // A favourite, so `favoriteItems` is actually populated before the
-        // logout and the post-logout assertion is falsifiable.
-        isFavorite: 1,
-      ),
-    ]);
+    // Fixture preparation touches the disk-backed media cache through
+    // `DriveState.initialLoad` (eviction), so run it in the real async zone.
+    await tester.runAsync(() async {
+      await StorageService.saveUserId(1);
+      await StorageService.savePartner(7, 'Alex');
+      await StorageService.saveMood('me', '😀');
+      await StorageService.saveMood('partner', '🥺');
+      await StorageService.saveRecentEmojis(['😀']);
+      await StorageService.saveTotalMissYou(5);
+      await CacheService.saveCheckpoint(
+          CacheService.kMissYou, DateTime.now().toUtc().toIso8601String());
+      // Match the fake probe so `initialLoad` reads the cache without starting
+      // the unawaited network sync (which would evict the media fixture).
+      await CacheService.saveCheckpoint(
+          CacheService.kDriveItems, '2026-01-01T00:00:00.000Z|1');
+      await StorageService.saveGameHistory([
+        GameHistoryItem(
+          questionId: 101,
+          question: 'Q',
+          userOption: 1,
+          partnerOption: 2,
+          createdAt: '2026-09-22T00:00:00.000Z',
+        ),
+      ]);
+      await StorageService.saveDriveItems([
+        DriveItem(
+          id: 1,
+          type: 'image',
+          content: 'a.jpg',
+          createdAt: '2026-09-01T00:00:00.000Z',
+          updatedAt: '2026-09-01T00:00:00.000Z',
+          // A favourite, so `favoriteItems` is actually populated before the
+          // logout and the post-logout assertion is falsifiable.
+          isFavorite: 1,
+        ),
+      ]);
 
-    await mood.loadCache();
-    await homepage.init();
-    await game.init();
-    await bucket.applyRealtimeEvent(
-      eventType: 'insert',
-      newRecord: {
-        'id': 5,
-        'text': 'Skydive',
-        'done': false,
-        'created_at': '2026-09-01T00:00:00.000Z',
-        'updated_at': '2026-09-01T00:00:00.000Z',
-        'category': 'Avventura',
-      },
-      oldRecord: const {},
+      await mood.loadCache();
+      await homepage.init();
+      await game.init();
+      await bucket.applyRealtimeEvent(
+        eventType: 'insert',
+        newRecord: {
+          'id': 5,
+          'text': 'Skydive',
+          'done': false,
+          'created_at': '2026-09-01T00:00:00.000Z',
+          'updated_at': '2026-09-01T00:00:00.000Z',
+          'category': 'Avventura',
+        },
+        oldRecord: const {},
+      );
+      await drive.initialLoad();
+      await drive.loadFavorites();
+      await profile.loadProfile(force: true);
+    });
+
+    // Mount the real production scope: it is the only place that registers
+    // `onClearFeatureStates` and starts the realtime service. The test must not
+    // recreate that wiring itself.
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthState>.value(value: auth),
+          ChangeNotifierProvider<MoodState>.value(value: mood),
+          ChangeNotifierProvider<HomepageState>.value(value: homepage),
+          ChangeNotifierProvider<PartnerState>.value(value: PartnerState()),
+          ChangeNotifierProvider<BucketState>.value(value: bucket),
+          ChangeNotifierProvider<GameState>.value(value: game),
+          ChangeNotifierProvider<DriveState>.value(value: drive),
+          ChangeNotifierProvider<ProfileState>.value(value: profile),
+        ],
+        child: RealtimeSyncScope(
+          client: supabase.client,
+          child: const MaterialApp(home: SizedBox()),
+        ),
+      ),
     );
-    await drive.initialLoad();
-    await drive.loadFavorites();
-    await profile.loadProfile(force: true);
+    await tester.pump();
 
-    expect(callbackCalls, 0);
+    expect(auth.onClearFeatureStates, isNotNull,
+        reason: 'RealtimeSyncScope must register the logout cleanup hook');
     expect(mood.userMood, '😀');
     expect(homepage.totalMissYou, 5);
     expect(bucket.items, isNotEmpty);
@@ -247,9 +285,13 @@ void main() {
     expect(drive.favoriteItems, hasLength(1));
     expect(profile.userProfile?.username, 'Alex');
 
-    await auth.logout();
+    // `logout()` empties the disk-backed media cache: start it on the root
+    // zone, otherwise the cache singleton is created in the fake-async zone
+    // and later tests hang (see the test-writing skill, §3).
+    await tester
+        .runAsync(() => auth.logout().timeout(const Duration(seconds: 10)));
+    await tester.pump();
 
-    expect(callbackCalls, 1);
     expect(mood.userMood, '😐');
     expect(mood.partnerMood, '😐');
     expect(mood.recentEmojis, isEmpty);
