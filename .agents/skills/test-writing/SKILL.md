@@ -47,6 +47,8 @@ Libraries that cache futures in a process-wide object — such as `flutter_cache
 
 In this repo the concrete offender is `AuthState.logout()` → `MediaCacheService().clear()` → `emptyCache()`. If an earlier logout is triggered inside the fake zone and leaves `CacheStore._cacheInfoRepository` (or `JsonCacheInfoRepository._writeQueue`) unresolved across zone teardown, a later test that logs out can hang permanently.
 
+A second offender is `StorageService._saveJson` / `_saveJsonList` / `_getJson`, which run `compute()` on an isolate. `ProfileState.loadProfile()` assigns `_userProfile` and then awaits `StorageService.saveUserProfile()`; inside the fake zone that await never resumes, so `_partnerProfile` and the final coalesced `notifyListeners()` never arrive. `pumpAndSettle` still returns because no frame is scheduled — the test then reads a half-loaded state (e.g. profile user set, partner still null, UI not rebuilt). Treat this as failure mode A and drive it with the `runAsync` + `pump` loop, waiting on the rendered fact (the partner card / `find.text(...)`), not just the in-memory getter.
+
 ### 3.2 Symptoms
 
 - The suite stops at the same test every run, with no error and no progress.
@@ -287,6 +289,7 @@ Four gotchas:
 | `pumpAndSettle` with repeating animations | Never settles; 10-minute timeout | Fixed `_pumpFrames` |
 | Toggling `isLoggedIn` to simulate logout | Tests a fake transition, not `AuthState.logout()` | Gated fake repo + real `logout()` |
 | Awaiting real-I/O teardown from the fake zone | Deadlocks (§3) | `runAsync` start + pump loop + timeout |
+| `pumpAndSettle` after a flow that persists through `StorageService` `compute()` | State stops after the in-memory assignment; `pumpAndSettle` returns with no frame scheduled and the UI half-loaded | `_pumpUntil` on the rendered fact (`runAsync` + `pump`), then assert the state |
 | Reading `find.text('login-route')` after arbitrary frames | Passes/fails on timing, not navigation | `NavigatorObserver` + `Completer` |
 | Fake silently returning `null` for unexpected calls | Production misuse goes unnoticed | Throw `UnimplementedError` |
 | Calling `didChangeAppLifecycleState()` directly | Bypasses `WidgetsBinding` observer registration; passes even if `addObserver` is missing | `tester.binding.handleAppLifecycleStateChanged(...)` + `pump()` |

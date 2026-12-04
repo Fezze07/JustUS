@@ -171,7 +171,6 @@ void main() {
     installMockSecureStorage();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
-    await StorageService.saveUserId(1);
   });
 
   Future<void> pumpPartnerScreen(
@@ -181,13 +180,18 @@ void main() {
     _FakeAuthState? authState,
     _FakeProfileState? profileState,
   }) async {
+    final effectiveAuth = authState ?? _FakeAuthState();
+    // Only an authenticated scenario may carry a stored identity; the
+    // signed-out case must start with no session residue.
+    if (effectiveAuth.loggedIn) {
+      await StorageService.saveUserId(1);
+    }
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           ChangeNotifierProvider<ProfileState>.value(
               value: profileState ?? _FakeProfileState()),
-          ChangeNotifierProvider<AuthState>.value(
-              value: authState ?? _FakeAuthState()),
+          ChangeNotifierProvider<AuthState>.value(value: effectiveAuth),
           ChangeNotifierProvider<PartnerState>.value(value: state),
           ChangeNotifierProvider<ThemeProvider>.value(value: ThemeProvider()),
         ],

@@ -483,7 +483,8 @@ Flutter test files live in `Flutter/test/` and use `mocktail`:
 | `logging_restrictions_test.dart` | Logging restrictions |
 | `mood_screen_test.dart` | Mood screen rendering |
 | `mood_state_test.dart` | Mood state management |
-| `partner_screen_test.dart` | `PartnerScreen` cancellation UI: requester waiting/restore, partner decline, accept confirm/end, lost accept response and failed accept |
+| `partner_screen_test.dart` | `PartnerScreen` cancellation UI: requester waiting/restore, partner decline, accept confirm/end, lost accept response and failed accept; signed-out presentation case |
+| `partner_screen_production_test.dart` | `PartnerScreen` startup through real `AuthState`/`ProfileState`/`PartnerState`: authenticated load of profile, partner, invitations and partnership; signed-out session issues no private request and keeps no stored identity |
 | `partner_state_test.dart` | Partner state management, including cancellation fetch, requested-by-me/partner states, lost accept response vs expiry, and the `ErrorHandler.navigatorKey` redirect from a pushed route |
 | `partnership_cancellation_test.dart` | `PartnershipCancellation.fromJson`, the four repository cancellation calls (RPC names/params, signed backend endpoint, null read mapping), and push-once behaviour |
 | `profile_screen_test.dart` | `ProfileScreen` cancellation entry: hidden without a partner, confirm dialog, success navigation, cooldown stays |
