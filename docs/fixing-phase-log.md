@@ -38,10 +38,12 @@
 | 24 | First-use correctness & security | 24.1–24.4 | All fixed. Atomic `game_get_or_create_question` RPC + partial unique index, fail-closed Android release signing, canonical `AuthState.syncPartnership` post-auth routing, and logout-guarded FID registration |
 | 25 | Auth, logout & session lifecycle | 25.1–25.6 | All fixed. Logout and stale-navigation guards, session-guarded partner loading and generation invalidation, signed-out realtime disconnection, and signup-confirmation email prefill |
 | 26 | Change Splash Screen Behavior | 26.1–26.12 | All fixed. Shared couple emoji stored, cached, synchronized, editable, and shown across the app; reusable picker and regression coverage |
+| 27 | Drive, storage and backend reliability | 27.1–27.14 | All fixed. Partnership-scoped storage and cleanup, durable notification outbox with atomic Drive enqueue and retention, accurate notification results, and media MIME handling |
 | 28 | Realtime Synchronization | 28.1–28.7 | All fixed. Limited unpaired/paired modes and transitions, regression coverage and documentation, identity propagation, cancellation-subscription retention, and lifecycle-aware reconnection |
 | 29 | Partnership & Notifications | 29.1–29.5 | All fixed. Account invites reject existing users, installation-id registration is deduplicated, partner-specific errors are preserved, and ProfileScreen buttons wrap on narrow layouts |
 | 30 | Games | 30.1–30.3 | All fixed. Cold-start empty state, played-question exclusion, and a distinct all-questions-completed state |
 | 31 | Mood, Bucket List & Drive | 31.1–31.3 | All fixed. Shorter Italian Bucket List title, valid server-timestamped first-mood entries, and cache/probe-backed Favorites revalidation |
+| 36 | Upload pipeline optimization | 36.1–36.3 | All fixed. Validated batch presigning, resilient single-request media uploads, and upload-ID correlation through notification delivery |
 
 ---
 
@@ -285,6 +287,20 @@
 | 26.10 | Display the cached couple emoji on the splash screen | Fixed (partnership-scoped local cache read) | 2026-11-30 |
 | 26.11 | Update documentation for the shared couple emoji | Fixed (docs clarification; no code change) | 2026-11-30 |
 | 26.12 | Add regression tests for the shared couple emoji flow | Fixed (regression coverage added) | 2026-11-30 |
+| 27.1 | Add video selection to the Drive picker | Fixed (gallery video picker + MIME inference) | 2026-11-30 |
+| 27.2 | Resolve missing MIME types correctly | Fixed (extension-based MIME inference; reject unknown types) | 2026-11-30 |
+| 27.3 | Align video upload metadata with LightCompressor output | Fixed (compressed-file MIME and extension) | 2026-12-01 |
+| 27.5 | Update media ownership validation and download authorization | Fixed (exact key-scope and record-membership checks) | 2026-12-02 |
+| 27.6 | Update R2 cleanup for partnership-scoped storage | Fixed (partnership-scoped cleanup) | 2026-12-02 |
+| 27.7 | Complete storage tests and documentation | Fixed (cross-partner coverage and storage docs) | 2026-12-02 |
+| 27.10 | Remove Flutter-side Drive upload notification dispatch | Fixed (backend outbox owns Drive upload notifications) | 2026-12-02 |
+| 27.11 | Fix audio MIME detection and classification in Drive | Fixed (shared MIME map + audio classification) | 2026-12-02 |
+| 27.4 | Generate partnership-scoped R2 keys for Drive uploads | Fixed (partnership-scoped keys + image-only profile validation) | 2026-12-04 |
+| 27.8 | Introduce a durable notification outbox and background worker | Fixed (database-backed outbox + retry worker) | 2026-12-04 |
+| 27.9 | Enqueue Drive notifications during backend media completion | Fixed (atomic idempotent enqueue in completion RPC) | 2026-12-04 |
+| 27.12 | Centralize notification outbox enqueueing | Fixed (shared SQL enqueue RPC) | 2026-12-04 |
+| 27.13 | Add automatic retention for completed notification outbox records | Fixed (retention sweep for sent records) | 2026-12-04 |
+| 27.14 | Handle notification API results instead of logging false successes | Fixed (logs distinguish queued, rejected and network failures) | 2026-12-04 |
 | 28.1 | Enable limited Realtime synchronization for unpaired users | Fixed (three-mode bindings; unpaired users subscribe only to `partnerships`) | 2026-11-27 |
 | 28.2 | Handle automatic transitions between Unpaired and Paired Realtime modes | Fixed (serialized mode transitions; stale profile clear/load) | 2026-11-27 |
 | 28.3 | Add regression tests and update Realtime documentation | Fixed (mode-transition, lifecycle and event regression coverage; four docs updated) | 2026-12-01 |
@@ -303,6 +319,9 @@
 | 31.1 | Shorten the Italian Bucket List title | Fixed (`I nostri sogni` replaces the Italian long title) | 2026-12-01 |
 | 31.2 | Prevent invalid date labels when adding the first mood | Fixed (timeline entry waits for the server-confirmed timestamp) | 2026-12-01 |
 | 31.3 | Prevent unnecessary Favorites reloads | Fixed (partnership-scoped cache plus `favorites_change_probe`) | 2026-12-02 |
+| 36.1 | Introduce a generic batch presigned upload endpoint | Fixed (shared batch presigning with descriptor validation) | 2026-12-04 |
+| 36.2 | Migrate all media uploads to the generic batch endpoint | Fixed (single batch request; thumbnail failures isolated) | 2026-12-04 |
+| 36.3 | Add correlated per-stage logging to Drive uploads | Fixed (upload IDs correlated through notification delivery) | 2026-12-04 |
 
 ---
 
