@@ -40,11 +40,20 @@ describe("r2.service createUploadUrl", () => {
 
   test.each([
     ["image", "photo.jpg", "image/jpeg", ".jpg"],
+    ["image", "photo.jpeg", "image/jpeg", ".jpeg"],
+    ["image", "photo.png", "image/png", ".png"],
+    ["image", "photo.webp", "image/webp", ".webp"],
+    ["image", "photo.gif", "image/gif", ".gif"],
     ["image", "thumb.jpg", "image/jpeg", ".jpg"],
     ["video", "clip.mp4", "video/mp4", ".mp4"],
+    ["video", "clip.mov", "video/quicktime", ".mov"],
+    ["video", "clip.avi", "video/x-msvideo", ".avi"],
     ["audio", "voice.mp3", "audio/mpeg", ".mp3"],
+    ["audio", "voice.m4a", "audio/mp4", ".m4a"],
     ["audio", "voice.aac", "audio/aac", ".aac"],
     ["audio", "voice.flac", "audio/flac", ".flac"],
+    ["audio", "voice.ogg", "audio/ogg", ".ogg"],
+    ["audio", "voice.wav", "audio/wav", ".wav"],
     ["file", "notes.pdf", "application/pdf", ".pdf"],
   ])(
     "stores %s Drive uploads under uploads/{partnershipId}/",
@@ -115,4 +124,65 @@ describe("r2.service createUploadUrl", () => {
       })
     ).rejects.toMatchObject({ code: "API-VALIDATION-001" });
   });
+
+  test.each([
+    ["image", "photo.pdf", "image/jpeg", "declared image MIME on a .pdf"],
+    ["video", "clip.jpg", "video/mp4", "declared video MIME on a .jpg"],
+    ["file", "notes.jpg", "application/pdf", "declared PDF MIME on a .jpg"],
+    ["image", "photo.html", "image/jpeg", "unsupported extension"],
+    ["image", "photo", "image/jpeg", "missing extension"],
+    ["file", "notes.pdf", "application/octet-stream", "generic octet-stream"],
+  ])(
+    "rejects %s/%s/%s (%s) before signing",
+    async (type, filename, mimeType) => {
+      mockGetSignedUrl.mockClear();
+
+      await expect(
+        createUploadUrl({
+          userId: 42,
+          partnershipId: 5,
+          type,
+          filename,
+          mimeType,
+          size: 1024,
+        })
+      ).rejects.toMatchObject({ code: "API-VALIDATION-001" });
+
+      expect(mockGetSignedUrl).not.toHaveBeenCalled();
+    }
+  );
+
+  test("accepts an uppercase extension with its canonical MIME", async () => {
+    const result = await createUploadUrl({
+      userId: 42,
+      partnershipId: 5,
+      type: "image",
+      filename: "PHOTO.JPG",
+      mimeType: "image/jpeg",
+      size: 1024,
+    });
+
+    expect(result.key).toMatch(/^uploads\/5\/\d+-[0-9a-f-]+-PHOTO-JPG\.jpg$/);
+  });
+
+  test.each(["video", "audio", "file"])(
+    "rejects %s uploads in the profile folder",
+    async (type) => {
+      mockGetSignedUrl.mockClear();
+
+      await expect(
+        createUploadUrl({
+          userId: 42,
+          partnershipId: null,
+          type,
+          filename: type === "video" ? "clip.mp4" : "notes.pdf",
+          mimeType: type === "video" ? "video/mp4" : "application/pdf",
+          size: 1024,
+          folder: "profile",
+        })
+      ).rejects.toMatchObject({ code: "API-VALIDATION-001" });
+
+      expect(mockGetSignedUrl).not.toHaveBeenCalled();
+    }
+  );
 });

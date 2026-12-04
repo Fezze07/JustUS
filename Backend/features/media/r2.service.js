@@ -9,7 +9,7 @@ const {
   DeleteObjectsCommand,
 } = require("@aws-sdk/client-s3");
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
-const { imageMimeTypes } = require("./media.schemas");
+const { imageMimeTypes, canonicalMimeFor } = require("./media.schemas");
 const { env, AppError } = require("../../all_imports");
 
 const allowedMimeTypes = {
@@ -23,7 +23,12 @@ const allowedMimeTypes = {
     "audio/ogg",
     "audio/wav",
   ],
-  file: ["application/pdf", "application/octet-stream"],
+  file: ["application/pdf"],
+};
+
+const allowedTypesByFolder = {
+  uploads: ["image", "video", "audio", "file"],
+  profile: ["image"],
 };
 
 let r2Client;
@@ -70,7 +75,7 @@ function sanitizeFilename(filename) {
   };
 }
 
-function validateUpload({ type, mimeType, size }) {
+function validateUpload({ type, mimeType, size, filename, folder }) {
   if (size > env.maxUploadBytes) {
     throw new AppError({
       errorKey: "API_VALIDATION_001",
@@ -78,11 +83,27 @@ function validateUpload({ type, mimeType, size }) {
     });
   }
 
+  const folderTypes = allowedTypesByFolder[folder ?? "uploads"] ?? [];
+  if (!folderTypes.includes(type)) {
+    throw new AppError({
+      errorKey: "API_VALIDATION_001",
+      message: `Unsupported media type for ${folder ?? "uploads"} uploads: ${type}`,
+    });
+  }
+
   const allowed = allowedMimeTypes[type] ?? [];
-  if (allowed.length > 0 && !allowed.includes(mimeType)) {
+  if (!allowed.includes(mimeType)) {
     throw new AppError({
       errorKey: "API_VALIDATION_001",
       message: `Unsupported MIME type: ${mimeType}`,
+    });
+  }
+
+  const canonicalMime = canonicalMimeFor(filename ?? "");
+  if (canonicalMime !== mimeType) {
+    throw new AppError({
+      errorKey: "API_VALIDATION_001",
+      message: `MIME type ${mimeType} does not match the file extension`,
     });
   }
 }
@@ -103,7 +124,7 @@ function buildObjectKey({ userId, partnershipId, folder, filename }) {
 }
 
 async function createUploadUrl({ userId, partnershipId, type, filename, mimeType, size, folder }) {
-  validateUpload({ type, mimeType, size });
+  validateUpload({ type, mimeType, size, filename, folder });
   const key = buildObjectKey({ userId, partnershipId, folder, filename });
 
   const command = new PutObjectCommand({

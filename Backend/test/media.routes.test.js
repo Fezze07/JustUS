@@ -84,6 +84,7 @@ describe("media routes", () => {
   beforeEach(() => {
     adminSupabase.from.mockReset();
     adminSupabase.rpc.mockReset();
+    createUploadUrl.mockClear();
     deleteObject.mockClear();
     triggerNotificationWorker.mockClear();
     getPartnerId.mockReset();
@@ -450,6 +451,42 @@ describe("media routes", () => {
 
       expect(badMime.status).toBe(400);
       expect(badMime.body.error.code).toBe("API-VALIDATION-001");
+    });
+
+    test("rejects MIME declarations that disagree with the filename extension", async () => {
+      const mismatch = await request(createApp())
+        .post("/api/v1/media/upload-urls")
+        .send({
+          uploads: [
+            descriptor({ filename: "memory.pdf", mimeType: "image/jpeg" }),
+          ],
+        });
+
+      expect(mismatch.status).toBe(400);
+      expect(mismatch.body.error.code).toBe("API-VALIDATION-001");
+
+      const unsupported = await request(createApp())
+        .post("/api/v1/media/upload-urls")
+        .send({ uploads: [descriptor({ filename: "memory.html" })] });
+
+      expect(unsupported.status).toBe(400);
+      expect(unsupported.body.error.code).toBe("API-VALIDATION-001");
+
+      const pdf = await request(createApp())
+        .post("/api/v1/media/upload-urls")
+        .send({
+          uploads: [
+            descriptor({
+              type: "file",
+              filename: "notes.pdf",
+              mimeType: "application/octet-stream",
+            }),
+          ],
+        });
+
+      expect(pdf.status).toBe(400);
+      expect(pdf.body.error.code).toBe("API-VALIDATION-001");
+      expect(createUploadUrl).not.toHaveBeenCalled();
     });
 
     test("returns partial results when one descriptor fails", async () => {
