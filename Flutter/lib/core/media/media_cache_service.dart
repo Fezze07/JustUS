@@ -15,6 +15,7 @@ class MediaCacheService {
   factory MediaCacheService() => _instance;
 
   final BaseCacheManager _cache = MediaCacheManager();
+  final Map<String, int> _invalidations = <String, int>{};
 
   MediaCacheService._();
 
@@ -38,11 +39,19 @@ class MediaCacheService {
   }
 
   /// Local [File] for [key], downloading it on a cache miss.
-  Future<File> getFile(String key, {int? version}) => _cache.getSingleFile(
+  Future<File> getFile(String key, {int? version}) async {
+    final cacheKey = cacheKeyFor(key, version: version);
+    while (true) {
+      final invalidation = _invalidations[cacheKey] ?? 0;
+      final file = await _cache.getSingleFile(
         key,
-        key: cacheKeyFor(key, version: version),
+        key: cacheKey,
         headers: ApiService.authHeaders,
       );
+      if ((_invalidations[cacheKey] ?? 0) == invalidation) return file;
+      await _remove(cacheKey);
+    }
+  }
 
   /// Already-cached [File] for [key], or `null` on a miss.
   Future<File?> getCachedFile(String key, {int? version}) async {
@@ -59,12 +68,16 @@ class MediaCacheService {
       cacheKeyFor(key),
     };
     for (final cacheKey in keys) {
-      try {
-        await _cache.removeFile(cacheKey);
-      } catch (e) {
-        AnsiLogger.error('media cache invalidation failed: $e',
-            tag: 'MediaCache');
-      }
+      _invalidations[cacheKey] = (_invalidations[cacheKey] ?? 0) + 1;
+      await _remove(cacheKey);
+    }
+  }
+
+  Future<void> _remove(String cacheKey) async {
+    try {
+      await _cache.removeFile(cacheKey);
+    } catch (e) {
+      AnsiLogger.error('media cache invalidation failed: $e', tag: 'MediaCache');
     }
   }
 

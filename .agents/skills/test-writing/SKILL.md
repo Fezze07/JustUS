@@ -204,6 +204,25 @@ Future<void> _pumpFrames(WidgetTester tester, [int frames = 6]) async {
 
 Also never `pumpAndSettle` across a gated operation - it can never complete while the gate is closed.
 
+### 3.7 Real loopback HTTP and the binding's `HttpOverrides`
+
+`TestWidgetsFlutterBinding.ensureInitialized()` installs `_MockHttpOverrides`, so every `HttpClient` a test creates returns **400 without making a network request**. A plain `test()` that intentionally drives a real loopback `HttpServer` (for example to reproduce `flutter_cache_manager`'s in-flight download race) must turn that override off:
+
+```dart
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null; // before the first MediaCacheService() use
+  ...
+}
+```
+
+Four gotchas:
+
+- `HttpFileService` builds and keeps its `http.Client`/`HttpClient` in the `MediaCacheManager` constructor (`IOClient() : _inner = inner ?? HttpClient()`), so setting the override inside a test is too late once `setUp` has touched `MediaCacheService()`: the already-created client keeps returning 400. Set it at the top of `main()`, before any test or `setUp` builds the singleton.
+- The real symptom is a **hang that looks unrelated**: the server request never arrives, so `await firstRequest.future` never completes and the test times out; the 400 surfaces only later as `HttpException: Invalid statusCode: 400`. Wrap the first-request `Completer` in a timeout so a regression fails with a stack instead of the suite timeout.
+- Each Flutter test file runs in its own process/isolate, so clearing the global in one file does not un-mock HTTP for the rest. Never do this in production code or in `testWidgets` flow tests.
+- Bind the server to a loopback ephemeral port (`HttpServer.bind(InternetAddress.loopbackIPv4, 0)`) and hold the first response open with a `Completer`; release it with `complete()`, never `Future.delayed`. Assert an observable fact such as the number of requests the server received.
+
 ## 4. Rules
 
 ### Flow fidelity
@@ -248,6 +267,7 @@ Also never `pumpAndSettle` across a gated operation - it can never complete whil
 - `_useLargeSurface(tester)` for wide layouts, with `addTearDown(tester.view.resetPhysicalSize)` and `resetDevicePixelRatio`.
 - `PackageInfo.setMockInitialValues(...)` before pumping a tree that reads it.
 - Use ARB text (`context.loc...`, e.g. `DISCONNETTI SESSIONE`, `Disconnetti`) - hardcoded strings that drift from the ARB are a test bug.
+- Plain `test()` + real loopback HTTP: set `HttpOverrides.global = null` at the top of `main()` **before** the first `MediaCacheService()`/`MediaCacheManager` use, or the binding's mock client returns 400 for every request (see §3.7).
 - Run `flutter analyze` before `flutter test`.
 
 ## 6. Backend checklist (Jest + Supertest)
@@ -271,6 +291,7 @@ Also never `pumpAndSettle` across a gated operation - it can never complete whil
 | Fake silently returning `null` for unexpected calls | Production misuse goes unnoticed | Throw `UnimplementedError` |
 | Calling `didChangeAppLifecycleState()` directly | Bypasses `WidgetsBinding` observer registration; passes even if `addObserver` is missing | `tester.binding.handleAppLifecycleStateChanged(...)` + `pump()` |
 | Wrapping platform-channel calls in `runAsync` without mocks | `flutter test` has no native host; channels still fail or return null | `BinaryMessenger` handler or plugin platform mock |
+| Expecting real HTTP under `flutter_test`'s default `HttpOverrides` | The binding returns 400 for every request and the test hangs waiting for a request the server never receives | For intentional loopback tests (plain `test()`, not `testWidgets`) set `HttpOverrides.global = null` at the top of `main()` before the singleton builds its `HttpClient`; otherwise mock the HTTP boundary (§3.7) |
 | Running only `--plain-name` | Misses cross-test singleton poisoning | Run the whole file and the suite |
 
 ## 8. Final requirement

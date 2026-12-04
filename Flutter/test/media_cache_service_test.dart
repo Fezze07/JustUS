@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,9 @@ final Uint8List _bytes = Uint8List.fromList(List<int>.generate(64, (i) => i));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // The cache manager creates its HttpClient once, so allow the real loopback
+  // request used by the in-flight invalidate test before any test touches it.
+  HttpOverrides.global = null;
 
   setUp(() async {
     installMockPathProvider();
@@ -44,6 +49,38 @@ void main() {
 
     expect(await service.getCachedFile('uploads/1/a.jpg'), isNull);
     expect(await service.getCachedFile('uploads/1/a.jpg', version: 2), isNull);
+  });
+
+  test('an in-flight download cannot restore an invalidated entry', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+
+    final firstRequest = Completer<void>();
+    final releaseFirst = Completer<void>();
+    var requestCount = 0;
+    server.listen((request) async {
+      requestCount++;
+      if (requestCount == 1) {
+        firstRequest.complete();
+        await releaseFirst.future;
+      }
+      request.response.add(_bytes);
+      await request.response.close();
+    });
+
+    final service = MediaCacheService();
+    final url = 'http://127.0.0.1:${server.port}/slow.jpg';
+
+    final download = service.getFile(url);
+    await firstRequest.future;
+    await service.invalidate(url);
+    releaseFirst.complete();
+
+    final file = await download;
+    expect(await file.readAsBytes(), _bytes);
+    expect(requestCount, 2,
+        reason: 'the invalidated download must be repeated, not restored');
+    expect(await service.getCachedFile(url), isNotNull);
   });
 
   test('the protected media policy is centralized and bounded', () {
