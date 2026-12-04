@@ -11,6 +11,7 @@ const {
   AppError,
   assertDbSuccess,
 } = require("../../all_imports");
+const { imageMimeTypes } = require("./media.schemas");
 
 function ensureStorageConfigured() {
   if (!isConfigured()) {
@@ -125,6 +126,13 @@ function assertCompletionKeys({ filename, thumbnail, expectedRoot, expectedScope
 }
 
 async function completeProfileUpload(userId, payload) {
+  if (payload.type !== "image" || !imageMimeTypes.includes(payload.mimeType)) {
+    throw new AppError({
+      errorKey: "API_VALIDATION_001",
+      message: "Profile uploads must be supported images",
+    });
+  }
+
   assertCompletionKeys({
     filename: payload.filename,
     thumbnail: payload.metadata?.thumbnail,

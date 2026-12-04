@@ -58,7 +58,7 @@
 - **Acceptance**: The uploaded file's actual format, R2 object extension and `Content-Type` always agree, both when compression succeeds and when it falls back to the original file. Original filename metadata remains preserved.
 
 ### 27.4 Generate partnership-scoped R2 keys for Drive uploads (🟡 MEDIUM)
-- [ ] **Status: 🟡 PARTIALLY FIXED (2026-12-03, on `dev`)** — `createPresignedUploads()` (`Backend/features/media/mediaWorkflow.service.js`) resolves the caller's accepted partnership server-side via `getPartnershipId(user.profileId, { acceptedOnly: true })` for all non-profile uploads, rejecting requests without an accepted partnership and ignoring client-supplied partnership IDs. Drive originals and thumbnails are now stored under `uploads/{partnershipId}/`, while profile pictures remain under `profile/{userId}/`. The completion and download authorization paths also validate the new partnership-scoped keys, and R2 cleanup and documentation have been updated in subsequent phases. **Remaining:** Profile uploads are not restricted to images at the backend level. `presignBatchSchema` currently allows video, audio and file descriptors when `folder: "profile"`, while `completeProfileUpload()` validates storage-key ownership without independently validating the media type and MIME type. Enforce image-only uploads in both the presigning and completion workflows. Accept only `type: "image"` with an explicitly supported image MIME type; reject video, audio, PDF, generic files and unknown MIME types. Completion must enforce the restriction independently rather than trusting that the file passed the presigning endpoint. Add regression tests covering unsupported types and MIME types at both entry points.
+- [x] **Status: ✅ FIXED (2026-12-04, on `dev`)** — Profile uploads are now image-only at both entry points. `media.schemas.js:3` owns the shared `imageMimeTypes` list, reused by `r2.service`'s image allow-list so the two cannot drift; `presignBatchSchema`'s `superRefine` (`media.schemas.js:25-36`) rejects a `folder: "profile"` batch whose descriptors are not `type: "image"` with a supported MIME (`image/jpeg`, `image/png`, `image/webp`, `image/gif`) with `API-VALIDATION-001`, and `completeProfileUpload()` (`mediaWorkflow.service.js:129-134`) re-checks type + MIME before any DB write, so completion never trusts the presign result. Chose schema rejection over per-descriptor failures because a profile batch is a single descriptor and should fail before `createUploadUrl`; Drive validation is unchanged. **Verification**: `cd Backend && npm test` (eslint 0 errors / 4 pre-existing warnings; Jest 30 suites / 343 tests passed, including new presign non-image/unsupported-MIME and completion video/`image/svg+xml` cases in `test/media.routes.test.js`), `npm run check` exit 0, `npm run madge:circular` exit 0. **Residual**: Flutter still restricts the profile picker with `imagesOnly: true`, which is now a UX convenience rather than the security boundary; no end-to-end R2 PUT test (mock-only backend tests).
 - **Sources**: Current-code review.
 - **Files**: `Backend/features/media/media.schemas.js`, `Backend/features/media/mediaWorkflow.service.js`, `Backend/features/media/r2.service.js`, relevant backend routes and tests.
 - **Original Defect (resolved)**: Each partner uploaded Drive objects into a separate user-scoped R2 prefix, despite all Drive items belonging to a shared `partnership_id`.
@@ -487,6 +487,85 @@
   - Keep the existing upload, error handling and temporary-file cleanup behavior intact.
 - **Acceptance**: Selecting a profile photo opens the crop screen before any upload begins. Users can zoom, reposition, preview, confirm or cancel the crop. The resulting uploaded image matches the confirmed square framing. Cancelling never starts an upload, and existing profile photo upload and error-handling flows continue working correctly. Tests cover cropping, gesture interaction, confirmation, cancellation and upload of the processed image.
 
+# Phase 39 — Verified UI correctness issues
+
+### 39.1 Remove the unnecessary first Drive tile highlight (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current `dev` code: `DriveScreen._buildGridItem()` sets `isHighlighted = index == 0`, applying an unnecessary purple border and glow to the first grid item.
+- **Sources**: Current-code review.
+- **Files**: `Flutter/lib/features/drive/screens/drive_screen.dart:307-340`, `Flutter/test/drive_filter_test.dart`.
+- **Defect**: The first visible Drive tile receives a special purple border and shadow without any selection state or functional reason. The highlight also moves between items when filters or ordering change.
+- **Fix**:
+  - Remove the `isHighlighted` variable and the `index == 0` condition.
+  - Remove the conditional `Border.all` and its purple color.
+  - Remove the conditional `boxShadow` and its purple `BoxShadow`.
+  - Keep the tile's existing border radius, clipping and media rendering behavior unchanged.
+  - Remove any imports or local code that become unused as a result.
+  - Do not remove `AppPalette.accentPurple` or its shared theme definition: it is still used by other components and legitimate Drive UI elements.
+- **Acceptance**: All Drive tiles have consistent decoration, regardless of their position or active filter. No tile receives a special border or glow. The grid retains its existing appearance apart from the removed highlight. Existing filtering, media rendering and navigation continue working correctly. Tests verify that the first tile is not visually distinguished from subsequent tiles.
+
+### 39.2 Unify screen backgrounds and remove the redundant `surfaceSunken` token (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current `dev` code: regular screens use different background tokens (`canvas` and `surfaceSunken`). The latter is also referenced by a small number of components, but its usages can be replaced with existing, more appropriate semantic tokens.
+- **Sources**: Current-code review; design-system documentation.
+- **Files**: `Flutter/lib/core/theme/app_palette.dart`, `Flutter/lib/core/theme/app_theme.dart`, `Flutter/lib/shared/design_system/vp_widgets.dart`, `Flutter/lib/features/drive/screens/drive_screen.dart`, `Flutter/lib/features/settings/screens/profile_screen.dart`, `Flutter/lib/features/settings/screens/localization_screen.dart`, `Flutter/lib/features/auth/screens/splash_screen.dart`, `Flutter/test/app_palette_test.dart`, relevant widget tests and theme documentation.
+- **Defect**: Screen backgrounds are not consistent across the application. Some screens use `palette.canvas`, while others use `palette.surfaceSunken`. The difference is visible in both dark and light mode. Additionally, `surfaceSunken` introduces a redundant palette role despite existing semantic tokens being suitable for its remaining component-level usages.
+- **Fix**:
+  - Use `palette.canvas` as the single standard background for regular application screens.
+  - Remove the unnecessary `surfaceSunken` background overrides from `DriveScreen`, `ProfileScreen`, `LocalizationScreen` and `SplashScreen`.
+  - Let `VPScaffold` use its existing `palette.canvas` default. Raw `Scaffold` instances must inherit `ThemeData.scaffoldBackgroundColor` or explicitly use `palette.canvas`.
+  - Remove `surfaceSunken` completely from `AppPalette`, including its constructor field, dark/light definitions, `copyWith`, `lerp` and equality-related properties.
+  - Replace every remaining component-level reference with an existing appropriate token:
+    - Text field fill: `palette.surface`.
+    - Profile setting icon containers: `palette.surfaceElevated`.
+    - Inactive profile slider track: `palette.track`.
+  - Update affected tests and documentation to reflect the new token usage.
+  - Do not introduce replacement palette tokens or duplicate color definitions.
+  - Preserve purpose-specific backgrounds, such as the full-screen media viewer's `backdrop` and the branded authentication layouts.
+- **Acceptance**: All regular application screens use the exact same root background color in both light and dark mode. `surfaceSunken` is completely removed from the application code, tests and design-system documentation. Existing components use the appropriate remaining semantic tokens. Widget tests verify background consistency under both themes, and existing layout, interaction and theme-switching behavior remains correct.
+
+### 39.3 Prevent forwarding the device fingerprint to R2 (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed in the current `dev` code: protected media requests include both `Authorization` and `X-Device-Fingerprint`. Dart automatically strips sensitive authorization headers on cross-domain redirects, but custom headers such as `X-Device-Fingerprint` are forwarded by default.
+- **Sources**: Current-code review; Dart `HttpClient` redirect behavior.
+- **Files**: `Flutter/lib/core/media/media_cache_manager.dart`, `Flutter/lib/core/network/api_service.dart`, `Flutter/lib/shared/widgets/protected_network_image.dart`, `Flutter/test/media_cache_service_test.dart`, `Flutter/test/protected_network_image_test.dart`.
+- **Defect**: The persistent device fingerprint is sent to the authenticated JustUS media endpoint and can also be forwarded to the external Cloudflare R2 endpoint through the automatic HTTP redirect. R2 does not need this identifier.
+- **Fix**:
+  - Keep `Authorization` and `X-Device-Fingerprint` on the initial authenticated request to the JustUS backend, because they are required for session binding.
+  - Handle the `302` redirect explicitly in the protected media download flow.
+  - Follow the redirect using a separate request to the signed R2 URL without forwarding `Authorization`, `X-Device-Fingerprint` or other backend-specific authentication headers.
+  - Preserve the existing signed URL expiration, media caching, download handling and error behavior.
+  - Avoid duplicating redirect-handling logic across image and other media download paths.
+- **Acceptance**: The JustUS backend receives the required authentication and session-binding headers. The R2 endpoint receives the signed download request without the Bearer token or device fingerprint. A transport-level regression test verifies the headers received by both endpoints during a cross-origin redirect. All existing protected media downloads and cache tests continue working.
+
+### 39.4 Fix backend timeout race and prevent duplicate response attempts (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed by current-code inspection: when the socket timeout fires, the middleware forwards an error without stopping the original asynchronous controller. A controller that finishes after the 504 response can attempt to send another response, triggering `ERR_HTTP_HEADERS_SENT`. The error handler also awaits logging before checking whether the response has already been sent, introducing an additional response-ordering race.
+- **Sources**: Current-code review; Node.js HTTP timeout documentation.
+- **Files**: `Backend/middleware/timeoutMiddleware.js`, `Backend/middleware/errorHandler.js`, `Backend/utils/misc/controllerUtils.js`, `Backend/app.js`, relevant backend tests.
+- **Defect**: Timeout handling does not coordinate the lifecycle of the original request handler with the timeout error response. An asynchronous operation can continue after the timeout and attempt to write to an already completed response. Depending on timing, the normal controller response can also win while the timeout error handler is waiting for its log operation.
+- **Fix**:
+  - Make timeout handling single-shot and use one consistent socket timeout registration.
+  - Introduce request-scoped timeout/abort state so downstream asynchronous work can detect that the request has timed out.
+  - Abort supported in-flight operations when the timeout occurs, propagating an `AbortSignal` where the underlying operation supports cancellation.
+  - Prevent controllers and asynchronous handlers from attempting to write a response after the request has timed out or the response has already ended.
+  - Keep the global error handler safe against already-sent, ended or destroyed responses, including while error logging is asynchronous.
+  - Preserve the existing structured `API-TIMEOUT-001` response and request error logging behavior.
+  - Do not assume that sending a timeout response automatically cancels database operations or other external side effects.
+- **Acceptance**: A deterministic integration test uses a deliberately delayed asynchronous controller and a short timeout to reproduce the race. Exactly one HTTP response is sent, no `ERR_HTTP_HEADERS_SENT` or secondary error-handler invocation occurs, and cancellable work is stopped when the timeout fires. Additional tests verify normal completion before the timeout and correct handling when the response has already been sent.
+
+### 39.5 Do not cache pre-execution validation errors in idempotency responses (🟡 MEDIUM)
+- [ ] **Status**: 🔴 OPEN — Confirmed by current-code inspection. `withIdempotency()` wraps `res.json()` before `validated()` runs on `/login-attempt`. The global error handler also uses `res.status(...).json()`, so validation failures (`API_VALIDATION_001`) are stored in the idempotency cache for 24 hours. Reusing the same key after correcting an invalid payload therefore replays the stale validation error without executing the controller.
+- **Sources**: Current-code review.
+- **Files**: `Backend/features/auth/auth.routes.js`, `Backend/middleware/idempotencyMiddleware.js`, `Backend/middleware/validateRequest.js`, `Backend/middleware/errorHandler.js`, `Backend/test/auth.routes.test.js`.
+- **Defect**: Idempotency keys are consumed by validation failures that occur before the operation starts. A corrected request using the same key receives the cached error instead of being processed.
+- **Fix**: Complete request validation before enabling response caching. Preserve idempotency for outcomes produced after the validated operation starts, including the expected `429 SEC_BLOCK_002` lockout response, because the failed-login counter has already been updated.
+- **Acceptance**: An invalid request with an idempotency key returns a validation error without consuming that key. Reusing the same key with a corrected payload executes the operation successfully. Replaying a valid request returns the original response without executing it twice. Replaying a lockout response does not increment the failed-login counter again. Add regression tests for all these cases.
+
+### 39.6 Apply custom rate-limit windows consistently across preset rules (🟢 LOW)
+- [ ] **Status**: 🔴 OPEN — Confirmed by current-code inspection. `createIpUserRateLimit()` accepts a custom `windowMs`, but applies it only to the IP rule. Its user rule always uses `DEFAULT_WINDOW_MS`, silently ignoring the caller's custom configuration.
+- **Sources**: Current-code review.
+- **Files**: `Backend/utils/auth/rateLimitPresets.js`, `Backend/middleware/rateLimit.js`, relevant backend rate-limit tests.
+- **Defect**: A custom rate-limit window produces inconsistent behavior: IP limits use the requested duration, while per-user limits continue using the default 60-second window.
+- **Fix**: Apply the same configured `windowMs` to both IP and user rules generated by `createIpUserRateLimit()`. Preserve the existing default when no custom value is supplied. Do not change the direct `createCompositeRateLimit()` configuration or existing route-specific limits.
+- **Acceptance**: Tests verify that both IP and user buckets use a supplied custom window, that the default remains 60 seconds when omitted, and that each bucket resets at the correct time. Also verify that the existing 30-minute `answerReminder` rule continues to enforce and expire its cooldown correctly.
+
 ## Known non-bugs & deliberate test isolation
 
 - **Direct PartnerState method tests** — calling `fetchPartnership()` or `refreshFromRealtime()` is valid in state-unit tests that explicitly test those methods. The issue tracked in 32.x is using such calls to replace a screen or app bootstrap flow.
@@ -509,4 +588,4 @@
 
 ## Not confirmed (do not track as fixes until reproduced)
 
-S6 mood recent chips · S7 first drive tile highlight · S9 302 forwards `Authorization` to R2 · S11 cancellation cleanup race · S12 timeout double-response · S13 idempotency caches errors · S14 custom rate-limit window · S15 logger stdout before sanitization · S16 pre-relationship moods · S17 crafted `drive_items` key (closed by 17.2)· S19 hosted SQL test privileges · S20 `game_questions` FKs without `ON DELETE`
+ · S15 logger stdout before sanitization · S16 pre-relationship moods · S17 crafted `drive_items` key (closed by 17.2)· S19 hosted SQL test privileges · S20 `game_questions` FKs without `ON DELETE`

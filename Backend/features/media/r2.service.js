@@ -9,10 +9,11 @@ const {
   DeleteObjectsCommand,
 } = require("@aws-sdk/client-s3");
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
+const { imageMimeTypes } = require("./media.schemas");
 const { env, AppError } = require("../../all_imports");
 
 const allowedMimeTypes = {
-  image: ["image/jpeg", "image/png", "image/webp", "image/gif"],
+  image: imageMimeTypes,
   video: ["video/mp4", "video/quicktime", "video/x-msvideo"],
   audio: [
     "audio/mpeg",

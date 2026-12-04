@@ -424,6 +424,34 @@ describe("media routes", () => {
       );
     });
 
+    test("rejects non-image and unsupported-MIME profile descriptors", async () => {
+      const nonImage = await request(createApp())
+        .post("/api/v1/media/upload-urls")
+        .send({
+          folder: "profile",
+          uploads: [
+            descriptor({
+              type: "video",
+              filename: "clip.mp4",
+              mimeType: "video/mp4",
+            }),
+          ],
+        });
+
+      expect(nonImage.status).toBe(400);
+      expect(nonImage.body.error.code).toBe("API-VALIDATION-001");
+
+      const badMime = await request(createApp())
+        .post("/api/v1/media/upload-urls")
+        .send({
+          folder: "profile",
+          uploads: [descriptor({ filename: "avatar.svg", mimeType: "image/svg+xml" })],
+        });
+
+      expect(badMime.status).toBe(400);
+      expect(badMime.body.error.code).toBe("API-VALIDATION-001");
+    });
+
     test("returns partial results when one descriptor fails", async () => {
       createUploadUrl
         .mockResolvedValueOnce({
@@ -719,6 +747,37 @@ describe("media routes", () => {
     expect(response.status).toBe(403);
     expect(response.body.error.code).toBe("AUTH-FAIL-004");
     expect(triggerNotificationWorker).not.toHaveBeenCalled();
+  });
+
+  test("rejects non-image and unsupported-MIME profile completions", async () => {
+    const nonImage = await request(createApp())
+      .post("/api/v1/media/complete")
+      .send({
+        kind: "profile",
+        type: "video",
+        filename: "profile/42/clip.mp4",
+        originalName: "clip.mp4",
+        mimeType: "video/mp4",
+        size: 2048,
+      });
+
+    expect(nonImage.status).toBe(400);
+    expect(nonImage.body.error.code).toBe("API-VALIDATION-001");
+
+    const badMime = await request(createApp())
+      .post("/api/v1/media/complete")
+      .send({
+        kind: "profile",
+        type: "image",
+        filename: "profile/42/avatar.svg",
+        originalName: "avatar.svg",
+        mimeType: "image/svg+xml",
+        size: 2048,
+      });
+
+    expect(badMime.status).toBe(400);
+    expect(badMime.body.error.code).toBe("API-VALIDATION-001");
+    expect(adminSupabase.from).not.toHaveBeenCalled();
   });
 
   test("updates user_profiles.profile_pic_url on profile upload completion without queueing drive notifications", async () => {
