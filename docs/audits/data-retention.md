@@ -20,6 +20,7 @@ It specifically resolves the reported discrepancy between PostgreSQL log retenti
 | **Node.js R2 Orphaned-Object Sweep** | Cloudflare R2 finalized objects under `uploads/` + `profile/` not referenced by `drive_items.name` / `drive_items.metadata.thumbnail` / `user_profiles.profile_pic_url` | Every 6h via `retentionJob.js` (`sweepStaleOrphanObjects`) | **24 hours** (`ORPHAN_MAX_AGE_MS`) | **ACTIVE** | None |
 | **Node.js Partnership Cancellation Sweep** | `public.partnerships` rows with `status = 'cancelled'` | Every 6h via `retentionJob.js` (`sweepExpiredCancellations`) + lazily on `partnership_get_cancellation` | `cancel_expires_at <= now()` (7 days from the request) | **ACTIVE** | Reverts to `accepted`, clears the cancel fields, keeps `cancel_declined_at`; no push |
 | **Node.js Partnership Invitation Sweep** | `public.partnerships` rows with `status = 'pending'` | Every 6h via `retentionJob.js` (`sweepExpiredInvitations`) + on startup | `created_at < now() - interval '30 days'` (`INVITATION_RETENTION_DAYS = 30`) | **ACTIVE** | Deletes expired invitations; the read RPC and accept RPC already ignore them; no push |
+| **Node.js Notification Outbox Sweep** | `public.notification_outbox` rows with `status = 'sent'` | Every 24h via `retentionJob.js` (`sweepSentNotifications`) + on startup | `updated_at < now() - interval '30 days'` (`NOTIFICATION_OUTBOX_RETENTION_DAYS`, default 30) | **ACTIVE** | Deletes delivered jobs only; `pending`, `processing` and `exhausted` rows are preserved |
 | **Flutter Media Cache** | Local R2 image/video files | Automated via `MediaCacheManager` (`flutter_cache_manager`) | **30 days** (`stalePeriod`) / **300 objects** | **ACTIVE** | None |
 | **Flutter Local Checkpoints** | `SharedPreferences` checkpoint keys | Cleared on user logout / data wipe | Indefinite until manual clear or logout | **ACTIVE** | None |
 
@@ -121,6 +122,15 @@ It specifically resolves the reported discrepancy between PostgreSQL log retenti
 * **Read/accept behavior**: `partnership_get_pending_invitations()` returns only pending rows created within the last 30 days, and `partnership_accept()` refuses an older row, so expiry takes effect immediately even before the sweep. `partnership_request()` purges the caller's expired rows before its duplicate check, so an expired invitation cannot block a new request or collide with a re-invite to the same recipient.
 * **Failure Mode**: a failed delete logs `retention.invitations.failed` and does not stop the other retention jobs; the expired row remains hidden from the RPC and unactionable through accept in the meantime.
 * **Effectiveness**: **ACTIVE**. Bounds the pending-invitation list by a 30-day window instead of relying on the PostgREST 1,000-row cap.
+
+---
+
+### 3d. Delivered Notification Outbox Retention
+* **Target Table**: `public.notification_outbox` rows with `status = 'sent'`.
+* **Mechanism**: `sweepSentNotifications()` in Node.js `retentionJob.js` deletes delivered rows whose `updated_at` is older than `NOTIFICATION_OUTBOX_RETENTION_DAYS` (optional env var, default 30 days). The sweep runs once on startup and then every 24 hours (`NOTIFICATION_OUTBOX_SWEEP_INTERVAL_MS`), and logs `retention.notification_outbox` with the deleted count.
+* **Preserved Rows**: `pending`, `processing` and `exhausted` rows are never purged, so undelivered jobs, in-flight leases and diagnosable exhausted failures remain until the worker resolves them.
+* **Failure Mode**: a failed delete logs `retention.notification_outbox.failed` and does not stop the other retention jobs; the sent rows simply survive to the next tick.
+* **Effectiveness**: **ACTIVE**. Bounds the outbox table to the retention window instead of letting delivered records accumulate forever.
 
 ---
 

@@ -83,6 +83,12 @@ Background retention tasks are managed by [`retentionJob.js`](file:///f:/JustUS/
 - **Interval**: Started by `startNotificationWorker()` in [`index.js`](file:///f:/JustUS/Backend/index.js) (initial drain on startup + 5 s poll interval + non-blocking microtask wakeup on enqueue) and stopped gracefully on `SIGTERM`/`SIGINT` (`stopNotificationWorker()`).
 - **Logic**: Claims due `pending` jobs atomically with `FOR UPDATE SKIP LOCKED` after recovering expired `processing` leases (`locked_until <= now()`). Dispatches via `sendNotificationToUser(...)`, retries transient failures with exponential backoff (`5_000 * 2^(attempts - 1)` ms capped at `300_000` ms) up to `max_attempts` (default 5), and transitions exhausted jobs to `status = 'exhausted'` (preserved for diagnosis alongside `last_error` and `last_result`).
 
+### 8. Sent Notification Outbox Sweep (`sweepSentNotifications`)
+- **Target Table**: `public.notification_outbox` rows with `status = 'sent'`.
+- **Interval**: Every 24 hours (`NOTIFICATION_OUTBOX_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`), plus once on startup.
+- **Threshold**: Deletes delivered rows whose `updated_at` is older than `NOTIFICATION_OUTBOX_RETENTION_DAYS` (optional env var, default **30 days**).
+- **Logic**: `DELETE FROM notification_outbox WHERE status = 'sent' AND updated_at < cutoff`; logs `retention.notification_outbox` with the deleted count and logs `retention.notification_outbox.failed` without stopping the other sweeps. `pending`, `processing` and `exhausted` rows are never purged, so undelivered, in-flight and diagnosable failures are preserved. The delete is served by `idx_notification_outbox_status_updated_at`.
+
 ---
 
 ## Discrepancy & Verification Matrix

@@ -71,6 +71,10 @@ const env = {
     process.env.LOG_RETENTION_DAYS,
     "LOG_RETENTION_DAYS"
   ),
+  notificationOutboxRetentionDays: parseNumber(
+    process.env.NOTIFICATION_OUTBOX_RETENTION_DAYS,
+    30
+  ),
 };
 
 function requireEnv(keys, context) {

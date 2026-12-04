@@ -54,6 +54,7 @@ jest.mock("../config/db", () => {
   const rangeCalls = [];
   const selectCalls = [];
   const deleteCalls = [];
+  const deleteErrors = {};
 
   const createSelectQuery = (tableName) => {
     const query = {
@@ -77,15 +78,19 @@ jest.mock("../config/db", () => {
     return query;
   };
 
+  function deleteLt(column, value) {
+    const table = queryBuilder._table;
+    deleteCalls.push({ table, column, value });
+    const error = deleteErrors[table] ?? null;
+    return Promise.resolve(error ? { error, count: null } : { error: null, count: 1 });
+  }
+
   const queryBuilder = {
     delete: jest.fn().mockReturnThis(),
     select: jest.fn(() => queryBuilder),
     not: jest.fn(() => queryBuilder),
     eq: jest.fn().mockReturnThis(),
-    lt: jest.fn((column, value) => {
-      deleteCalls.push({ table: queryBuilder._table, column, value });
-      return Promise.resolve({ error: null, count: 1 });
-    }),
+    lt: jest.fn(deleteLt),
   };
 
   const fromMock = jest.fn((tableName) => {
@@ -103,6 +108,9 @@ jest.mock("../config/db", () => {
     __rangeCalls: rangeCalls,
     __selectCalls: selectCalls,
     __deleteCalls: deleteCalls,
+    __failDelete: (table, error) => {
+      deleteErrors[table] = error;
+    },
     __resetTables: () => {
       const rows = initialRows();
       tableState.drive_items = { rows: rows.drive_items, error: null, errorByFrom: {} };
@@ -110,6 +118,8 @@ jest.mock("../config/db", () => {
       rangeCalls.length = 0;
       selectCalls.length = 0;
       deleteCalls.length = 0;
+      for (const table of Object.keys(deleteErrors)) delete deleteErrors[table];
+      queryBuilder.lt.mockImplementation(deleteLt);
     },
   };
 });
@@ -121,6 +131,7 @@ const {
   __rangeCalls,
   __selectCalls,
   __deleteCalls,
+  __failDelete,
   __resetTables,
 } = require("../config/db");
 const { startRetentionJobs, stopRetentionJobs, fetchReferencedKeys } = require("../core/jobs/retentionJob");
@@ -134,6 +145,7 @@ describe("retentionJob - all cleanup jobs", () => {
     jest.clearAllMocks();
     mockS3Send.mockImplementation(defaultMultipartSend);
     mockListObjects.mockImplementation(mockDefaultListObjects);
+    adminSupabase.rpc.mockResolvedValue({ data: 0, error: null });
     __resetTables();
     now = Date.now();
   });
@@ -445,6 +457,44 @@ describe("retentionJob - all cleanup jobs", () => {
     });
 
     await expect(startRetentionJobs()).resolves.toBeUndefined();
+  });
+
+  test("purges sent notification outbox records older than the retention period", async () => {
+    await startRetentionJobs();
+
+    const outboxDeletes = __deleteCalls.filter(
+      (call) => call.table === "notification_outbox"
+    );
+    expect(outboxDeletes).toHaveLength(1);
+    expect(outboxDeletes[0].column).toBe("updated_at");
+    // Only delivered jobs are eligible; pending, processing and exhausted stay.
+    expect(__queryBuilder.eq).toHaveBeenCalledWith("status", "sent");
+
+    const expectedCutoff = now - 30 * 24 * 60 * 60 * 1000;
+    expect(
+      Math.abs(new Date(outboxDeletes[0].value).getTime() - expectedCutoff)
+    ).toBeLessThan(5000);
+    expect(logInfo).toHaveBeenCalledWith("retention.notification_outbox", {
+      deleted: 1,
+    });
+  });
+
+  test("logs an outbox purge failure without stopping the other sweeps", async () => {
+    __failDelete("notification_outbox", {
+      message: "delete rejected",
+      code: "XX000",
+    });
+
+    await expect(startRetentionJobs()).resolves.toBeUndefined();
+
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "retention.notification_outbox.failed",
+      })
+    );
+    expect(__deleteCalls.some((call) => call.table === "logs_api_access")).toBe(
+      true
+    );
   });
 });
 

@@ -7,6 +7,7 @@
  *     deleted at logout or past its not_after) plus unrefreshed rows after
  *     USER_DEVICE_RETENTION_DAYS (30 days)
  *   - partnerships (pending invitations) → delete after INVITATION_RETENTION_DAYS (30 days)
+ *   - notification_outbox (sent) → delete after NOTIFICATION_OUTBOX_RETENTION_DAYS (30 days)
  *   - request_nonces → delete rows past their expires_at (default: daily sweep)
  *   - R2 incomplete multipart uploads → abort after MULTIPART_MAX_AGE_MS (default 48 h)
  *   - R2 orphaned finalized objects → delete after ORPHAN_MAX_AGE_MS (default 24 h)
@@ -34,10 +35,12 @@ const {
 const LOG_RETENTION_DAYS = env.logRetentionDays;
 const USER_DEVICE_RETENTION_DAYS = 30;
 const INVITATION_RETENTION_DAYS = 30;
+const NOTIFICATION_OUTBOX_RETENTION_DAYS = env.notificationOutboxRetentionDays;
 const NONCE_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;      // every 6 h
-const LOG_SWEEP_INTERVAL_MS   = 24 * 60 * 60 * 1000;      // every 24 h
+const LOG_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;      // every 24 h
 const USER_DEVICE_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000; // every 24 h
 const INVITATION_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;  // every 6 h
+const NOTIFICATION_OUTBOX_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000; // every 24 h
 const MULTIPART_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;  // every 6 h
 const MULTIPART_MAX_AGE_MS = 48 * 60 * 60 * 1000;         // 48 h
 const ORPHAN_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;      // every 6 h
@@ -221,6 +224,28 @@ async function sweepExpiredInvitations() {
   }
 }
 
+// ── Sent notification outbox expiry ───────────────────────────────────────────
+
+async function sweepSentNotifications() {
+  const cutoff = new Date(
+    Date.now() - NOTIFICATION_OUTBOX_RETENTION_DAYS * 24 * 60 * 60 * 1000
+  ).toISOString();
+  try {
+    const { error, count } = await adminSupabase
+      .from("notification_outbox")
+      .delete({ count: "exact" })
+      .eq("status", "sent")
+      .lt("updated_at", cutoff);
+
+    if (error) throw error;
+    if (count > 0) {
+      logInfo("retention.notification_outbox", { deleted: count });
+    }
+  } catch (err) {
+    await logError({ error: { message: err.message, name: err.name }, event: "retention.notification_outbox.failed" });
+  }
+}
+
 // ── Partnership cancellation expiry ───────────────────────────────────────────
 
 async function sweepExpiredCancellations() {
@@ -357,6 +382,7 @@ async function startRetentionJobs() {
     sweepStaleMultipartUploads(),
     sweepStaleOrphanObjects(),
     sweepExpiredInvitations(),
+    sweepSentNotifications(),
     sweepExpiredCancellations(),
   ]);
 
@@ -367,6 +393,7 @@ async function startRetentionJobs() {
     setInterval(sweepStaleMultipartUploads, MULTIPART_SWEEP_INTERVAL_MS),
     setInterval(sweepStaleOrphanObjects, ORPHAN_SWEEP_INTERVAL_MS),
     setInterval(sweepExpiredInvitations, INVITATION_SWEEP_INTERVAL_MS),
+    setInterval(sweepSentNotifications, NOTIFICATION_OUTBOX_SWEEP_INTERVAL_MS),
     setInterval(sweepExpiredCancellations, CANCEL_SWEEP_INTERVAL_MS),
   ];
 
@@ -374,6 +401,7 @@ async function startRetentionJobs() {
     logRetentionDays: LOG_RETENTION_DAYS,
     userDeviceRetentionDays: USER_DEVICE_RETENTION_DAYS,
     invitationRetentionDays: INVITATION_RETENTION_DAYS,
+    notificationOutboxRetentionDays: NOTIFICATION_OUTBOX_RETENTION_DAYS,
     nonceSweepIntervalH: NONCE_SWEEP_INTERVAL_MS / 3_600_000,
     r2MultipartMaxAgeH: MULTIPART_MAX_AGE_MS / 3_600_000,
     r2OrphanMaxAgeH: ORPHAN_MAX_AGE_MS / 3_600_000,
