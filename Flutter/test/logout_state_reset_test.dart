@@ -11,9 +11,21 @@ import 'test_helpers/mock_supabase_client.dart';
 /// Regression tests for 4.9 / F-SM7: logout must reset the six feature states
 /// in memory after storage + checkpoints are cleared, so the next login never
 /// shows the previous session's data during the refetch window.
-class _NoopAuthRepository extends AuthRepository {
+class _RecordingAuthRepository extends AuthRepository {
+  final List<String> revokedInstallationIds = [];
+  int signOutCalls = 0;
+
   @override
-  Future<void> signOut() async {}
+  Future<ResultWrapper<Map<String, dynamic>>> revokeInstallationId(
+      String installationId) async {
+    revokedInstallationIds.add(installationId);
+    return const Success<Map<String, dynamic>>({'success': true});
+  }
+
+  @override
+  Future<void> signOut() async {
+    signOutCalls += 1;
+  }
 }
 
 class _CacheOnlyGameRepository extends GameRepository {
@@ -173,13 +185,19 @@ void main() {
     installMockPathProvider();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
+    InstallationIdService.installationIdOverride = () async => 'install-id';
     await StorageService.saveUserId(1);
+  });
+
+  tearDown(() {
+    InstallationIdService.installationIdOverride = null;
   });
 
   testWidgets(
       'logout clears storage + checkpoints and the scope-registered '
       'feature-state clears', (tester) async {
-    final auth = AuthState(authRepo: _NoopAuthRepository());
+    final authRepo = _RecordingAuthRepository();
+    final auth = AuthState(authRepo: authRepo);
     final mood = MoodState();
     final homepage = HomepageState();
     final bucket = BucketState();
@@ -196,6 +214,12 @@ void main() {
     // Fixture preparation touches the disk-backed media cache through
     // `DriveState.initialLoad` (eviction), so run it in the real async zone.
     await tester.runAsync(() async {
+      // A real in-memory session: `isLoggedIn` comes from the access token,
+      // not from the stored user id, so the authenticated revoke path runs.
+      await auth.setLoginData(
+        accessToken: 'access-token',
+        user: User(id: 1, email: 'user@example.com', displayName: 'Alex'),
+      );
       await StorageService.saveUserId(1);
       await StorageService.savePartner(7, 'Alex');
       await StorageService.saveMood('me', '😀');
@@ -275,6 +299,10 @@ void main() {
 
     expect(auth.onClearFeatureStates, isNotNull,
         reason: 'RealtimeSyncScope must register the logout cleanup hook');
+    expect(auth.isLoggedIn, isTrue,
+        reason: 'the authenticated logout path must actually run');
+    expect(authRepo.revokedInstallationIds, isEmpty);
+    expect(authRepo.signOutCalls, 0);
     expect(mood.userMood, '😀');
     expect(homepage.totalMissYou, 5);
     expect(bucket.items, isNotEmpty);
@@ -304,6 +332,9 @@ void main() {
     expect(profile.partnerProfile, isNull);
 
     expect(auth.isLoggedIn, isFalse);
+    expect(authRepo.revokedInstallationIds, ['install-id'],
+        reason: 'the authenticated logout must revoke the installation id');
+    expect(authRepo.signOutCalls, 1);
     expect(await StorageService.getMood('me'), isNull);
     expect(await StorageService.getUserId(), isNull);
     expect(await StorageService.getTotalMissYou(), isNull);
