@@ -17,6 +17,7 @@ class MediaCacheService {
   final BaseCacheManager _cache = MediaCacheManager();
   final Map<String, int> _invalidations = <String, int>{};
   final Set<String> _pendingRemovals = <String>{};
+  int _clearGeneration = 0;
 
   MediaCacheService._();
 
@@ -44,11 +45,19 @@ class MediaCacheService {
     final cacheKey = cacheKeyFor(key, version: version);
     while (true) {
       final invalidation = _invalidations[cacheKey] ?? 0;
+      final clearGeneration = _clearGeneration;
       final file = await _cache.getSingleFile(
         key,
         key: cacheKey,
         headers: ApiService.authHeaders,
       );
+      // A clear (logout, wipe, partnership change) must not be undone by a
+      // download that was already running: drop its late write and fail
+      // rather than re-fetch the previous account's media.
+      if (_clearGeneration != clearGeneration) {
+        await _remove(cacheKey);
+        throw StateError('media cache cleared while downloading $cacheKey');
+      }
       if ((_invalidations[cacheKey] ?? 0) == invalidation ||
           MediaCacheManager.pinnedKeys.containsKey(cacheKey)) {
         return file;
@@ -116,6 +125,7 @@ class MediaCacheService {
 
   /// Empties the protected-media file cache. Best-effort.
   Future<void> clear() async {
+    _clearGeneration++;
     try {
       await _cache.emptyCache();
     } catch (e) {

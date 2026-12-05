@@ -83,6 +83,39 @@ void main() {
     expect(await service.getCachedFile(url), isNotNull);
   });
 
+  test('an in-flight download is discarded when the cache is cleared',
+      () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+
+    final firstRequest = Completer<void>();
+    final releaseFirst = Completer<void>();
+    var requestCount = 0;
+    server.listen((request) async {
+      requestCount++;
+      if (requestCount == 1) {
+        firstRequest.complete();
+        await releaseFirst.future;
+      }
+      request.response.add(_bytes);
+      await request.response.close();
+    });
+
+    final service = MediaCacheService();
+    final url = 'http://127.0.0.1:${server.port}/cleared.jpg';
+
+    final download = service.getFile(url);
+    await firstRequest.future;
+    await service.clear();
+    releaseFirst.complete();
+
+    await expectLater(download, throwsStateError);
+    expect(await service.getCachedFile(url), isNull,
+        reason: 'the late write must not survive the clear');
+    expect(requestCount, 1,
+        reason: 'a cleared download must not re-fetch the previous media');
+  });
+
   test('the protected media policy is centralized and bounded', () {
     final config = MediaCacheManager().config;
 
