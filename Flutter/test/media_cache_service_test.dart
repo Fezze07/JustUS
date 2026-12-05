@@ -110,4 +110,40 @@ void main() {
 
     expect(await service.getCachedFile('uploads/1/a.jpg'), isNull);
   });
+
+  test('an in-use entry survives invalidation until it is released', () async {
+    final service = MediaCacheService();
+    await service.manager.putFile('uploads/1/a.jpg', _bytes);
+
+    final key = service.acquire('uploads/1/a.jpg');
+    await service.invalidate('uploads/1/a.jpg');
+
+    expect(await service.getCachedFile('uploads/1/a.jpg'), isNotNull,
+        reason: 'in-use media stays readable');
+
+    await service.release(key);
+
+    expect(await service.getCachedFile('uploads/1/a.jpg'), isNull,
+        reason: 'the deferred invalidation runs once nobody holds the file');
+  });
+
+  test('in-use entries are excluded from LRU and stale cleanup', () async {
+    final service = MediaCacheService();
+    await service.manager.putFile('uploads/1/a.jpg', _bytes);
+
+    final key = service.acquire('uploads/1/a.jpg');
+    final repo = MediaCacheManager().config.repo;
+
+    expect((await repo.getObjectsOverCapacity(0)).map((object) => object.key),
+        isNot(contains(key)));
+    expect(
+        (await repo.getOldObjects(Duration.zero)).map((object) => object.key),
+        isNot(contains(key)));
+
+    await service.release(key);
+
+    expect((await repo.getObjectsOverCapacity(0)).map((object) => object.key),
+        contains(key),
+        reason: 'releasing the file puts it back into eviction range');
+  });
 }

@@ -16,6 +16,7 @@ class MediaCacheService {
 
   final BaseCacheManager _cache = MediaCacheManager();
   final Map<String, int> _invalidations = <String, int>{};
+  final Set<String> _pendingRemovals = <String>{};
 
   MediaCacheService._();
 
@@ -48,9 +49,36 @@ class MediaCacheService {
         key: cacheKey,
         headers: ApiService.authHeaders,
       );
-      if ((_invalidations[cacheKey] ?? 0) == invalidation) return file;
+      if ((_invalidations[cacheKey] ?? 0) == invalidation ||
+          MediaCacheManager.pinnedKeys.containsKey(cacheKey)) {
+        return file;
+      }
       await _remove(cacheKey);
     }
+  }
+
+  /// Marks [key] as in use so cleanup and [invalidate] cannot delete it.
+  /// Returns the cache key to pass to [release] when the consumer is done.
+  String acquire(String key, {int? version}) {
+    final cacheKey = cacheKeyFor(key, version: version);
+    MediaCacheManager.pinnedKeys.update(
+      cacheKey,
+      (refs) => refs + 1,
+      ifAbsent: () => 1,
+    );
+    return cacheKey;
+  }
+
+  /// Drops one [acquire] hold and removes the entry if it was invalidated
+  /// while pinned.
+  Future<void> release(String cacheKey) async {
+    final refs = (MediaCacheManager.pinnedKeys[cacheKey] ?? 0) - 1;
+    if (refs > 0) {
+      MediaCacheManager.pinnedKeys[cacheKey] = refs;
+      return;
+    }
+    MediaCacheManager.pinnedKeys.remove(cacheKey);
+    if (_pendingRemovals.remove(cacheKey)) await _remove(cacheKey);
   }
 
   /// Already-cached [File] for [key], or `null` on a miss.
@@ -69,7 +97,11 @@ class MediaCacheService {
     };
     for (final cacheKey in keys) {
       _invalidations[cacheKey] = (_invalidations[cacheKey] ?? 0) + 1;
-      await _remove(cacheKey);
+      if (MediaCacheManager.pinnedKeys.containsKey(cacheKey)) {
+        _pendingRemovals.add(cacheKey);
+      } else {
+        await _remove(cacheKey);
+      }
     }
   }
 
@@ -77,7 +109,8 @@ class MediaCacheService {
     try {
       await _cache.removeFile(cacheKey);
     } catch (e) {
-      AnsiLogger.error('media cache invalidation failed: $e', tag: 'MediaCache');
+      AnsiLogger.error('media cache invalidation failed: $e',
+          tag: 'MediaCache');
     }
   }
 

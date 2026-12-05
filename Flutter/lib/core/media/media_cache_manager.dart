@@ -19,6 +19,9 @@ class MediaCacheManager extends CacheManager with ImageCacheManager {
   /// Upper bound on cached media objects (LRU eviction above this).
   static const int maxObjects = 300;
 
+  /// Cache keys held by a consumer; cleanup must not evict them.
+  static final Map<String, int> pinnedKeys = <String, int>{};
+
   static final MediaCacheManager _instance = MediaCacheManager._();
   factory MediaCacheManager() => _instance;
 
@@ -27,9 +30,30 @@ class MediaCacheManager extends CacheManager with ImageCacheManager {
           key,
           stalePeriod: stalePeriod,
           maxNrOfCacheObjects: maxObjects,
-          repo: JsonCacheInfoRepository(databaseName: key),
+          repo: _MediaCacheInfoRepository(),
           fileService: _R2FileService(),
         ));
+}
+
+/// Excludes pinned entries from the LRU and stale-period cleanup that
+/// `flutter_cache_manager` performs on its own.
+class _MediaCacheInfoRepository extends JsonCacheInfoRepository {
+  _MediaCacheInfoRepository() : super(databaseName: MediaCacheManager.key);
+
+  bool _isPinned(CacheObject object) =>
+      MediaCacheManager.pinnedKeys.containsKey(object.key);
+
+  @override
+  Future<List<CacheObject>> getObjectsOverCapacity(int capacity) async =>
+      (await super.getObjectsOverCapacity(capacity))
+          .where((object) => !_isPinned(object))
+          .toList();
+
+  @override
+  Future<List<CacheObject>> getOldObjects(Duration maxAge) async =>
+      (await super.getOldObjects(maxAge))
+          .where((object) => !_isPinned(object))
+          .toList();
 }
 
 /// Custom FileService: if the "URL" is an R2 filename (starts with "uploads/"),

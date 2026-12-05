@@ -1,9 +1,11 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import 'package:justus/all_imports.dart';
 
-class ProtectedNetworkImage extends StatelessWidget {
+class ProtectedNetworkImage extends StatefulWidget {
   final String url;
   final BoxFit? fit;
   final Widget Function(BuildContext, String)? placeholder;
@@ -22,20 +24,48 @@ class ProtectedNetworkImage extends StatelessWidget {
   });
 
   @override
+  State<ProtectedNetworkImage> createState() => _ProtectedNetworkImageState();
+}
+
+class _ProtectedNetworkImageState extends State<ProtectedNetworkImage> {
+  late String _cacheKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _cacheKey = MediaCacheService().acquire(widget.url);
+  }
+
+  @override
+  void didUpdateWidget(ProtectedNetworkImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url == widget.url) return;
+    unawaited(MediaCacheService().release(_cacheKey));
+    _cacheKey = MediaCacheService().acquire(widget.url);
+  }
+
+  @override
+  void dispose() {
+    unawaited(MediaCacheService().release(_cacheKey));
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final resolvedUrl = ApiService.resolveProtectedMediaUrl(url) ?? url;
+    final resolvedUrl =
+        ApiService.resolveProtectedMediaUrl(widget.url) ?? widget.url;
 
     return CachedNetworkImage(
       imageUrl: resolvedUrl,
-      cacheKey: MediaCacheService().cacheKeyFor(url),
+      cacheKey: _cacheKey,
       httpHeaders: ApiService.authHeaders,
-      fit: fit,
-      width: width,
-      height: height,
+      fit: widget.fit,
+      width: widget.width,
+      height: widget.height,
       cacheManager: MediaCacheService().manager,
-      placeholder: placeholder ??
+      placeholder: widget.placeholder ??
           (_, __) => const Center(child: CircularProgressIndicator()),
-      errorWidget: errorWidget ??
+      errorWidget: widget.errorWidget ??
           (_, __, ___) =>
               const Center(child: Icon(Icons.broken_image, size: 64)),
     );

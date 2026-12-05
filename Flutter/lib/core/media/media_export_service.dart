@@ -20,14 +20,20 @@ class MediaExportService {
   /// Drive's 15 MB source cap, stream the bytes if that cap grows.
   Future<bool> export(String key,
       {required String fileName, int? version}) async {
-    final file = await MediaCacheService().getFile(key, version: version);
-    final uri = await FilePicker.saveFile(
-      fileName: fileName,
-      bytes: await file.readAsBytes(),
-      mimeType:
-          MediaService.inferMimeFromPath(fileName) ?? 'application/octet-stream',
-    );
+    final cache = MediaCacheService();
+    final cacheKey = cache.acquire(key, version: version);
+    try {
+      final file = await cache.getFile(key, version: version);
+      final uri = await FilePicker.saveFile(
+        fileName: fileName,
+        bytes: await file.readAsBytes(),
+        mimeType: MediaService.inferMimeFromPath(fileName) ??
+            'application/octet-stream',
+      );
 
-    return uri != null;
+      return uri != null;
+    } finally {
+      await cache.release(cacheKey);
+    }
   }
 }

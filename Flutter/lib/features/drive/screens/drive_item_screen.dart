@@ -38,6 +38,7 @@ class _DriveItemScreenState extends State<DriveItemScreen>
   // General state
   bool _hasError = false;
   String? _errorMessage;
+  final Set<String> _mediaKeys = <String>{};
 
   @override
   void initState() {
@@ -65,7 +66,9 @@ class _DriveItemScreenState extends State<DriveItemScreen>
 
   Future<void> _setupVideo(String key) async {
     try {
-      final file = await MediaCacheService().getFile(key);
+      final cache = MediaCacheService();
+      _mediaKeys.add(cache.acquire(key));
+      final file = await cache.getFile(key);
       if (!mounted) return;
 
       final controller = VideoPlayerController.file(file);
@@ -120,7 +123,9 @@ class _DriveItemScreenState extends State<DriveItemScreen>
 
     // Attempt to set source immediately
     try {
-      final file = await MediaCacheService().getFile(key);
+      final cache = MediaCacheService();
+      _mediaKeys.add(cache.acquire(key));
+      final file = await cache.getFile(key);
       if (!mounted) return;
       _audioPath = file.path;
       await _audioPlayer.setSourceDeviceFile(file.path);
@@ -172,6 +177,10 @@ class _DriveItemScreenState extends State<DriveItemScreen>
 
   @override
   void dispose() {
+    final cache = MediaCacheService();
+    for (final key in _mediaKeys) {
+      unawaited(cache.release(key));
+    }
     unawaited(_videoController?.dispose());
     unawaited(_audioPlayer.dispose());
     super.dispose();

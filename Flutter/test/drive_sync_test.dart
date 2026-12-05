@@ -35,7 +35,7 @@ class _FakeDriveRepository extends DriveRepository {
     int offset = 0,
   }) async {
     fullFetchCalls += 1;
-    return Success(fullSnapshot);
+    return Success(fullSnapshot.skip(offset).take(limit).toList());
   }
 
   @override
@@ -312,6 +312,41 @@ void main() {
     state.clear();
   });
 
+  test('a paginated full refresh keeps media outside the first page', () async {
+    final cachedItems = List.generate(
+        45,
+        (i) =>
+            _item(i + 1, 'uploads/1/${i + 1}.png', '2026-01-01T00:00:00.000Z'));
+    final serverItems = cachedItems.sublist(0, 44);
+    final repo = _FakeDriveRepository()
+      ..serverCount = 44
+      ..maxUpdatedAt = '2026-01-31T00:00:00.000Z'
+      ..fullSnapshot = serverItems
+      ..incrementalResult = [];
+    await StorageService.saveDriveItems(cachedItems);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-01T00:00:00.000Z');
+
+    final cache = MediaCacheService();
+    await cache.manager.putFile('uploads/1/41.png', _bytes);
+    await cache.manager.putFile('uploads/1/45.png', _bytes);
+
+    final state = DriveState(repository: repo);
+    await state.initialLoad();
+    await settleMicrotasks();
+
+    expect(state.driveItems.length, DriveRepository.drivePageSize,
+        reason: 'the gallery still resets to its first page');
+    expect(repo.fullFetchCalls, 2,
+        reason: 'the deletion check pages through the whole drive');
+    expect(await cache.getCachedFile('uploads/1/41.png'), isNotNull,
+        reason: 'page two is not a deletion');
+    expect(await cache.getCachedFile('uploads/1/45.png'), isNull,
+        reason: 'a genuinely deleted item still loses its media');
+
+    state.clear();
+  });
+
   test(
       'the open detail item follows the grid through sync and vanishes with it',
       () async {
@@ -523,7 +558,8 @@ void main() {
     await settleMicrotasks();
 
     expect(repo.incrementalFetchCalls, 10);
-    expect(repo.fullFetchCalls, 1);
+    expect(repo.fullFetchCalls, 2,
+        reason: 'page one plus the deletion-check scan of page two');
     expect(state.driveItems, hasLength(DriveRepository.drivePageSize));
     expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
         '2026-01-31T00:00:00.000Z');

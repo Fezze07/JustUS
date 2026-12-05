@@ -269,11 +269,11 @@ needs a blocking scrim must build it itself from `context.palette.scrim` + a
 - **Deps**: `DialogUtils.showError` uses it (error_handler reauth/error dialogs path).
 - **Usage**: via `DialogUtils.showError` (error_handler.dart:240) and `ErrorDialog.show` (5 refs).
 
-### ProtectedNetworkImage - `shared/widgets/protected_network_image.dart:7-...`
+### ProtectedNetworkImage - `shared/widgets/protected_network_image.dart`
 
 - **Purpose**: authenticated image loader wrapping `cached_network_image`.
 - **API**: `{required String url, BoxFit? fit, placeholder, errorWidget, double? width, double? height}`.
-- **Behavior**: resolves via `ApiService.resolveProtectedMediaUrl(url) ?? url` (line 29) and fetches with `httpHeaders: ApiService.authHeaders` (line 33) through `MediaCacheService().manager` (the shared protected-media cache). `cacheKey` is `MediaCacheService().cacheKeyFor(url)`, so a bare R2 key and its resolved/versioned URL map to the same cache entry (and the same in-flight download). Defaults: centered `CircularProgressIndicator` placeholder; `Icons.broken_image` 64px error.
+- **Behavior**: resolves via `ApiService.resolveProtectedMediaUrl(url) ?? url` and fetches with `httpHeaders: ApiService.authHeaders` through `MediaCacheService().manager` (the shared protected-media cache). It is a `StatefulWidget`: `initState` calls `MediaCacheService().acquire(url)` (re-acquiring on a `url` change) and `dispose` releases it, so the entry stays pinned against eviction while the image is mounted. `cacheKey` is that acquired key, so a bare R2 key and its resolved/versioned URL map to the same cache entry (and the same in-flight download). Defaults: centered `CircularProgressIndicator` placeholder; `Icons.broken_image` 64px error.
 - **Auth**: YES - requires a live Supabase session token in headers.
 - **NET**: yes; cached locally by `MediaCacheManager`.
 - **Deps**: `cached_network_image`, `ApiService`, `MediaCacheService`.

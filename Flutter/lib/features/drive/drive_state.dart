@@ -124,13 +124,38 @@ class DriveState extends BaseState with CheckpointMixin {
     await cache.invalidate(item.contentThumb);
   }
 
-  /// Evicts media for items present in [before] but absent from [after].
-  Future<void> _evictRemovedMedia(
-      Iterable<DriveItem> before, Iterable<DriveItem> after) async {
-    final remaining = after.map((item) => item.id).toSet();
-    for (final item in before) {
-      if (!remaining.contains(item.id)) await _evictMedia(item);
+  /// Evicts media for previously loaded items that a full refresh no longer
+  /// contains. The refresh only fetched its first page, so a complete id scan
+  /// runs before anything is treated as deleted (37.4).
+  Future<void> _evictDeletedMedia(
+      Iterable<DriveItem> previousItems, List<DriveItem> firstPage) async {
+    final firstPageIds = firstPage.map((item) => item.id).toSet();
+    final notOnFirstPage =
+        previousItems.where((item) => !firstPageIds.contains(item.id)).toList();
+    if (notOnFirstPage.isEmpty) return;
+
+    final ids = await _fetchAllDriveItemIds(firstPage);
+    if (ids == null) return;
+    for (final item in notOnFirstPage) {
+      if (!ids.contains(item.id)) await _evictMedia(item);
     }
+  }
+
+  /// Every item id on the server, paging past [firstPage]. Returns `null` when
+  /// a page fails, so eviction is skipped rather than guessed.
+  Future<Set<int>?> _fetchAllDriveItemIds(List<DriveItem> firstPage) async {
+    final ids = firstPage.map((item) => item.id).toSet();
+    var page = firstPage;
+    var offset = firstPage.length;
+    while (page.length >= DriveRepository.drivePageSize) {
+      final result = await _repo.fetchDriveItems(offset: offset);
+      final value = result.valueOrNull;
+      if (value == null) return null;
+      ids.addAll(value.map((item) => item.id));
+      page = value;
+      offset += value.length;
+    }
+    return ids;
   }
 
   void _updateHasMore({required int pageLength, int? serverCount}) {
@@ -377,7 +402,7 @@ class DriveState extends BaseState with CheckpointMixin {
         _driveOffset = value.length;
         _updateHasMore(pageLength: value.length, serverCount: serverCount);
         _applyToFavorites(value);
-        await _evictRemovedMedia(previousItems, _driveItems);
+        await _evictDeletedMedia(previousItems, value);
         await _persistDriveCache();
         await _persistFavoritesCache();
         _invalidateFavoriteProbe();
@@ -546,7 +571,7 @@ class DriveState extends BaseState with CheckpointMixin {
         _driveOffset = value.length;
         _updateHasMore(pageLength: value.length, serverCount: serverCount);
         _applyToFavorites(value);
-        await _evictRemovedMedia(previousItems, _driveItems);
+        await _evictDeletedMedia(previousItems, value);
         await _persistDriveCache();
         await _persistFavoritesCache();
         _invalidateFavoriteProbe();
