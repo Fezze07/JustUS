@@ -43,7 +43,9 @@
 | 29 | Partnership & Notifications | 29.1–29.5 | All fixed. Account invites reject existing users, installation-id registration is deduplicated, partner-specific errors are preserved, and ProfileScreen buttons wrap on narrow layouts |
 | 30 | Games | 30.1–30.3 | All fixed. Cold-start empty state, played-question exclusion, and a distinct all-questions-completed state |
 | 31 | Mood, Bucket List & Drive | 31.1–31.3 | All fixed. Shorter Italian Bucket List title, valid server-timestamped first-mood entries, and cache/probe-backed Favorites revalidation |
+| 32 | Authentication & screen-flow test fidelity | 32.1–32.7 | All fixed. Production login/navigation, logout teardown/UI, realtime-scope wiring and authenticated profile/partner screen flows are exercised |
 | 36 | Upload pipeline optimization | 36.1–36.3 | All fixed. Validated batch presigning, resilient single-request media uploads, and upload-ID correlation through notification delivery |
+| 37 | Unified media caching infrastructure | 37.1–37.8 | All fixed. Protected media uses one cache, with in-use-safe eviction, race-safe invalidation/clears, local playback and cached export |
 
 ---
 
@@ -319,9 +321,24 @@
 | 31.1 | Shorten the Italian Bucket List title | Fixed (`I nostri sogni` replaces the Italian long title) | 2026-12-01 |
 | 31.2 | Prevent invalid date labels when adding the first mood | Fixed (timeline entry waits for the server-confirmed timestamp) | 2026-12-01 |
 | 31.3 | Prevent unnecessary Favorites reloads | Fixed (partnership-scoped cache plus `favorites_change_probe`) | 2026-12-02 |
+| 32.1 | Exercise the production partnership route after login | Fixed (real login flow, production route table and MainShell) | 2026-12-03 |
+| 32.2 | Keep real AuthState teardown in the disposal-race test | Fixed (real logout teardown with gated sign-out) | 2026-12-03 |
+| 32.3 | Trigger logout through the actual ProfileScreen controls | Fixed (real profile controls and authenticated logout flow) | 2026-12-03 |
+| 32.4 | Register logout feature-state cleanup through RealtimeSyncScope | Fixed (scope-wired cleanup and zone-safe cache writes) | 2026-12-04 |
+| 32.5 | Start reset coverage from an authenticated AuthState | Fixed (real in-memory session exercises authenticated logout) | 2026-12-04 |
+| 32.6 | Exercise PartnerScreen startup with production feature states | Fixed (production states and screen-owned startup loads) | 2026-12-04 |
+| 32.7 | Exercise ProfileScreen lifecycle and actions with production state | Fixed (production state, RealtimeSyncScope and screen actions) | 2026-12-04 |
 | 36.1 | Introduce a generic batch presigned upload endpoint | Fixed (shared batch presigning with descriptor validation) | 2026-12-04 |
 | 36.2 | Migrate all media uploads to the generic batch endpoint | Fixed (single batch request; thumbnail failures isolated) | 2026-12-04 |
 | 36.3 | Add correlated per-stage logging to Drive uploads | Fixed (upload IDs correlated through notification delivery) | 2026-12-04 |
+| 37.1 | Introduce a unified `MediaCacheService` | Fixed (shared protected-media service with stable versioned keys) | 2026-12-02 |
+| 37.2 | Unify image and thumbnail caching | Fixed (protected images use the shared cache manager) | 2026-12-02 |
+| 37.5 | Cache video files before playback | Fixed (video playback uses the cached local file) | 2026-12-03 |
+| 37.6 | Cache audio files before playback | Fixed (audio playback uses the cached local file) | 2026-12-03 |
+| 37.3 | Deduplicate downloads and keep cache entries consistent | Fixed (invalidation generation discards stale downloads) | 2026-12-04 |
+| 37.4 | Centralize cache limits, eviction and cleanup | Fixed (authoritative paged eviction and pinned active entries) | 2026-12-05 |
+| 37.7 | Export cached media without downloading it again | Fixed (export filename extension follows stored media format) | 2026-12-05 |
+| 37.8 | Discard in-flight media downloads that outlive a cache clear | Fixed (clear generation discards late downloads without retry) | 2026-12-05 |
 
 ---
 
