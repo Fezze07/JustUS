@@ -108,11 +108,19 @@ class DriveItem {
     return (thumb != null && thumb.isNotEmpty) ? thumb : null;
   }
 
-  /// Filename to export or display, falling back to the storage key's basename.
+  /// Filename to export or display: the uploaded name, with the stored
+  /// object's extension. Compression can change the container
+  /// (`.mov` -> `.mp4`, `.png` -> `.jpg`), and the storage key follows the
+  /// bytes actually saved.
   String get fileName {
+    final stored = content.split('/').last;
+    final storedDot = stored.lastIndexOf('.');
+    final extension = storedDot > 0 ? stored.substring(storedDot) : '';
     final original = originalName?.trim();
-    if (original != null && original.isNotEmpty) return original;
-    return content.split('/').last;
+    final name = (original != null && original.isNotEmpty) ? original : stored;
+    if (extension.isEmpty) return name;
+    final dot = name.lastIndexOf('.');
+    return '${dot > 0 ? name.substring(0, dot) : name}$extension';
   }
 
   DriveItem copyWith({
