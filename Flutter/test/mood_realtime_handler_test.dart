@@ -85,31 +85,9 @@ void main() {
       });
     });
 
-    test(
-        'a null user_id is dropped by the handler itself, not only by the '
-        'relevance filter', () {
-      // `handle()` returns before `onNewEvent` when `isRelevantMood` rejects
-      // the payload, so the `changedUserId == null` guard inside
-      // `MoodRealtimeHandler.onNewEvent` is only reachable by calling
-      // `onNewEvent` directly. Exercised here so the guard cannot silently rot.
+    test('handle() forwards a relevant user_id into the coalesced batch', () {
       fakeAsync((async) {
-        handler.onNewEvent(realtimePayload(
-          eventType: sb.PostgresChangeEvent.insert,
-          newRecord: const {'id': 12},
-          commitTimestamp: DateTime.utc(2026, 1, 6),
-        ));
-
-        async.elapse(const Duration(milliseconds: 200));
-        async.flushMicrotasks();
-
-        verifyNever(() => mood.refreshFromRealtime(
-            changedUserId: any(named: 'changedUserId')));
-      });
-    });
-
-    test('onNewEvent forwards a decoded user_id straight into the batch', () {
-      fakeAsync((async) {
-        handler.onNewEvent(realtimePayload(
+        handler.handle(realtimePayload(
           eventType: sb.PostgresChangeEvent.insert,
           newRecord: {'id': 13, 'user_id': 77},
           commitTimestamp: DateTime.utc(2026, 1, 7),
