@@ -372,9 +372,7 @@ void main() {
     final state = PartnerState(repository: repository);
 
     final load = state.fetchPartnership();
-    while (!repository.started) {
-      await Future<void>.delayed(Duration.zero);
-    }
+    await repository.started.future;
 
     state.clear();
     repository.gate.complete(Success(PartnershipResponse(
@@ -397,9 +395,7 @@ void main() {
     final state = PartnerState(repository: repository);
 
     final refresh = state.refreshFromRealtime();
-    while (!repository.started) {
-      await Future<void>.delayed(Duration.zero);
-    }
+    await repository.started.future;
 
     state.clear();
     repository.gate.complete(Success(PartnershipResponse(
@@ -421,9 +417,7 @@ void main() {
     final state = PartnerState(repository: repository);
 
     final load = state.fetchPartnership();
-    while (!repository.started) {
-      await Future<void>.delayed(Duration.zero);
-    }
+    await repository.started.future;
 
     await StorageService.clearAll();
     state.clear();
@@ -463,12 +457,12 @@ class _FailingPartnerRepository extends PartnershipRepository {
 class _GatedPartnerRepository extends PartnershipRepository {
   final Completer<ResultWrapper<PartnershipResponse>> gate =
       Completer<ResultWrapper<PartnershipResponse>>();
-  bool started = false;
+  final Completer<void> started = Completer<void>();
   int cancellationFetches = 0;
 
   @override
   Future<ResultWrapper<PartnershipResponse>> getPartnership() {
-    started = true;
+    if (!started.isCompleted) started.complete();
     return gate.future;
   }
 
