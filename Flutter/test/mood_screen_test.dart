@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -85,6 +86,75 @@ class TimelineMoodRepository extends FakeMoodRepository {
   }
 }
 
+class _NoopHomepageState extends HomepageState {
+  @override
+  Future<void> init() async {}
+}
+
+class _NoopProfileState extends ProfileState {
+  @override
+  Future<void> loadProfile({bool force = false}) async {}
+
+  @override
+  User? get userProfile => User(id: 42, displayName: 'Me');
+
+  @override
+  String get coupleEmojis => '💜';
+}
+
+class _NoopBucketState extends BucketState {
+  @override
+  Future<void> init() async {}
+}
+
+Widget _shell(MoodState mood, AuthState auth) {
+  return MultiProvider(
+    providers: [
+      ChangeNotifierProvider<AuthState>.value(value: auth),
+      ChangeNotifierProvider<PartnerState>(create: (_) => PartnerState()),
+      ChangeNotifierProvider<ProfileState>(create: (_) => _NoopProfileState()),
+      ChangeNotifierProvider<HomepageState>(
+          create: (_) => _NoopHomepageState()),
+      ChangeNotifierProvider<MoodState>.value(value: mood),
+      ChangeNotifierProvider<BucketState>(create: (_) => _NoopBucketState()),
+      ChangeNotifierProvider<ThemeProvider>(create: (_) => ThemeProvider()),
+    ],
+    child: MaterialApp(
+      navigatorKey: ErrorHandler.navigatorKey,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: const Locale('it'),
+      home: const MainShell(),
+    ),
+  );
+}
+
+void _useLargeSurface(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1200, 2000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+Future<void> _pumpFrames(WidgetTester tester, [int frames = 6]) async {
+  for (var i = 0; i < frames; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() done, {
+  Duration timeout = const Duration(seconds: 5),
+  String? reason,
+}) async {
+  final stopwatch = Stopwatch()..start();
+  while (!done() && stopwatch.elapsed < timeout) {
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  expect(done(), isTrue, reason: reason ?? 'Condition not met within $timeout');
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -161,40 +231,56 @@ void main() {
 
   testWidgets('tapping the already-selected emoji does not resubmit it',
       (tester) async {
+    _useLargeSurface(tester);
     await StorageService.saveUserId(42);
     await StorageService.savePartner(77, 'Partner');
 
     final repo = FakeMoodRepository();
     final state = MoodState(repository: repo);
+    final auth = AuthState();
+    await auth.setLoginData(
+      accessToken: 'access-token',
+      user: User(id: 42, email: 'user@example.com', displayName: 'Me'),
+    );
+    await auth.setPartner(
+        partnerId: 77, displayName: 'Partner', partnershipId: 5);
 
-    // `fetchMyMood` is what puts the current mood into `state.userMood`, which
-    // is the value the picker's duplicate guard compares against.
-    await state.fetchMyMood();
-    expect(state.userMood, '😄',
-        reason: 'precondition for the duplicate guard');
-
-    await tester.pumpWidget(
-      ChangeNotifierProvider<MoodState>.value(
-        value: state,
-        child: MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: const Locale('it'),
-          home: MoodScreen(
-              tabIndex: 2, tabNotifier: TabIndexNotifier()..index = 2),
-        ),
-      ),
+    PackageInfo.setMockInitialValues(
+      appName: 'JustUS',
+      packageName: 'com.fezze.justus',
+      version: '2.0.0',
+      buildNumber: '10',
+      buildSignature: '',
     );
 
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pumpAndSettle();
+    expect(state.userMood, '😐');
+    expect(repo.fetchMyMoodCalls, 0,
+        reason: 'the test must not load the mood itself');
+
+    await tester.pumpWidget(_shell(state, auth));
+
+    // The app's own bootstrap (the homepage tab) loads the current mood
+    // through `MoodState.initHome()`, so the duplicate guard compares against
+    // a value production put there.
+    await _pumpUntil(tester, () => repo.fetchMyMoodCalls == 1,
+        reason: 'the app bootstrap must load the current mood');
+    await _pumpUntil(tester, () => state.userMood == '😄',
+        reason: 'the loaded mood must reach the state');
+
+    await tester.tap(find.byTooltip('Mood'));
+    await _pumpUntil(tester, () => repo.fetchRecentCoupleEmojisCalls == 1,
+        reason: 'opening the tab must load its own data');
+
+    await tester.tap(find.descendant(
+        of: find.byType(MoodScreen), matching: find.byIcon(Icons.add)));
+    await _pumpFrames(tester);
 
     // Precondition: the picker grid is really on screen and hit-testable,
     // otherwise "the tap did nothing" would be indistinguishable from "the
     // duplicate guard fired".
     expect(find.text('Scegli il tuo Mood'), findsOneWidget);
-    final target = find.text('😄').last;
+    final target = find.descendant(
+        of: find.byType(EmojiPickerSheet), matching: find.text('😄'));
     expect(target, findsOneWidget, reason: 'the target emoji must be rendered');
     expect(
         tester.getCenter(target).dy,
@@ -202,7 +288,7 @@ void main() {
             tester.view.physicalSize.height / tester.view.devicePixelRatio));
 
     await tester.tap(target);
-    await tester.pumpAndSettle();
+    await _pumpFrames(tester);
 
     expect(repo.updateMoodCalls, 0,
         reason: 're-picking the current mood must be a no-op, not a re-post');
