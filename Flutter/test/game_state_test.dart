@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -146,8 +148,7 @@ void main() {
     addTearDown(state.dispose);
 
     await state.init();
-    await _waitUntil(() => repo.availabilityChecks > 0);
-    await _settle();
+    await _settled(repo.availabilityChecked);
 
     expect(repo.availabilityChecks, 1);
     expect(state.currentQuestion, isNull);
@@ -166,8 +167,7 @@ void main() {
     addTearDown(state.dispose);
 
     await state.init();
-    await _waitUntil(() => state.allQuestionsCompleted);
-    await _settle();
+    await _settled(repo.availabilityChecked);
 
     expect(state.currentQuestion, isNull);
     expect(state.noQuestionAvailable, isFalse,
@@ -183,8 +183,7 @@ void main() {
     addTearDown(state.dispose);
 
     await state.init();
-    await _waitUntil(() => repo.availabilityChecks > 0);
-    await _settle();
+    await _settled(repo.availabilityChecked);
 
     expect(state.allQuestionsCompleted, isFalse);
     expect(state.noQuestionAvailable, isTrue);
@@ -200,8 +199,7 @@ void main() {
     addTearDown(state.dispose);
 
     await state.init();
-    await _waitUntil(() => repo.availabilityChecks > 0);
-    await _settle();
+    await _settled(repo.availabilityChecked);
 
     expect(state.allQuestionsCompleted, isFalse);
     expect(state.noQuestionAvailable, isTrue,
@@ -275,8 +273,8 @@ void main() {
     ));
 
     await state.init();
-    await _waitUntil(() => state.currentQuestion?.id == 404);
-    await _settle();
+    await _settled(repo.activeQuestionFetched);
+    await _settled(repo.historyFetched);
 
     expect(state.allQuestionsCompleted, isFalse);
     expect(state.noQuestionAvailable, isFalse);
@@ -434,11 +432,10 @@ void main() {
     // the new language. No insert and no partner notification happen.
     await languageProvider.setLocale(const Locale('en'));
 
-    for (var i = 0; i < 50; i++) {
-      final cached = await StorageService.getCachedGameQuestion();
-      if (cached?.question == _enQuestion) break;
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
+    // The question branch — including its cache write — finishes before the
+    // locale refresh starts the history fetch, so this repository signal also
+    // proves the in-memory and cached question moved to English.
+    await _settled(repo.historyStarted);
 
     expect(repo.activeQuestionFetches, greaterThan(0));
     expect(repo.inserts, 0);
@@ -448,14 +445,9 @@ void main() {
         (await StorageService.getCachedGameQuestion())?.question, _enQuestion);
 
     // B2: the history is already in English in memory right after setLocale —
-    // no game-tab re-activation (init()) needed.
-    for (var i = 0;
-        i < 50 &&
-            !(state.history.isNotEmpty &&
-                state.history.single.question == _enQuestion);
-        i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
+    // no game-tab re-activation (init()) needed. The game_answers checkpoint
+    // probe fires only after the history cache write, so it gates this.
+    await _settled(repo.gameAnswersCheckpointFetched);
     expect(state.history, hasLength(1));
     expect(state.history.single.question, _enQuestion);
     expect(repo.historyFetches, greaterThan(0));
@@ -471,15 +463,13 @@ void main() {
     final repo = ColdStartGameRepository();
     final state = GameState(repository: repo);
 
-    // init() fans the network fetch out async (loadWithChangeDetection), so
-    // poll until the background sync lands.
+    // init() fans the network fetch out async (loadWithChangeDetection). The
+    // repository's game_questions checkpoint probe fires only after the
+    // active-question cache write, so it gates every assertion below.
     await state.init();
-    GameNewQuestionResponse? cached;
-    for (var i = 0; i < 50; i++) {
-      cached = await StorageService.getCachedGameQuestion();
-      if (cached?.id == 101) break;
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
+    await _settled(repo.gameQuestionsCheckpointFetched);
+
+    final cached = await StorageService.getCachedGameQuestion();
 
     // Read-only: the server question is fetched, never re-created.
     expect(repo.activeQuestionFetches, 1);
@@ -513,13 +503,7 @@ void main() {
     final state = GameState(repository: repo);
 
     await state.init();
-    for (var i = 0; i < 50; i++) {
-      if ((await StorageService.getCachedGameQuestion()) == null &&
-          state.noQuestionAvailable) {
-        break;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
+    await _settled(repo.gameQuestionsCheckpointFetched);
 
     expect(repo.inserts, 0);
     expect(repo.activeQuestionFetches, 1);
@@ -554,15 +538,13 @@ const _enQuestion = 'Which one plans dates better?';
 
 const _coldQuestion = 'Chi dei due organizza meglio i test?';
 
-Future<void> _waitUntil(bool Function() condition) async {
-  for (var i = 0; i < 100; i++) {
-    if (condition()) return;
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-  }
-  fail('condition not met before timeout');
+/// Waits for a repository operation to report completion, then drains the
+/// state's continuation microtasks (its cache write is already awaited by the
+/// time the completion signal fires). No fixed wall-clock delays.
+Future<void> _settled(Completer<void> signal) async {
+  await signal.future.timeout(const Duration(seconds: 5));
+  await pumpEventQueue();
 }
-
-Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 10));
 
 class ColdStartGameRepository extends GameRepository {
   ColdStartGameRepository({
@@ -574,6 +556,8 @@ class ColdStartGameRepository extends GameRepository {
 
   int activeQuestionFetches = 0;
   int inserts = 0;
+
+  final Completer<void> gameQuestionsCheckpointFetched = Completer<void>();
 
   static final _coldActiveQuestion = GameNewQuestionResponse(
     id: 101,
@@ -616,6 +600,10 @@ class ColdStartGameRepository extends GameRepository {
     String? filterColumn,
     List<Object> filterValues = const [],
   }) async {
+    if (table == 'game_questions' &&
+        !gameQuestionsCheckpointFetched.isCompleted) {
+      gameQuestionsCheckpointFetched.complete();
+    }
     return '2026-10-08T00:00:00.000Z';
   }
 }
@@ -624,6 +612,9 @@ class LocaleRefreshGameRepository extends GameRepository {
   int activeQuestionFetches = 0;
   int inserts = 0;
   int historyFetches = 0;
+
+  final Completer<void> historyStarted = Completer<void>();
+  final Completer<void> gameAnswersCheckpointFetched = Completer<void>();
 
   @override
   Future<bool> hasNewGameActivity(
@@ -675,6 +666,7 @@ class LocaleRefreshGameRepository extends GameRepository {
   Future<ResultWrapper<List<GameHistoryItem>>> fetchGameHistory(
       {int limit = GameRepository.historyPageSize, int offset = 0}) async {
     historyFetches++;
+    if (!historyStarted.isCompleted) historyStarted.complete();
     // The server serves question texts in the CURRENT app locale, so switch
     // between the two variants to reproduce the stale-history-not-refetched
     // bug (B2): before setLocale the history is Italian.
@@ -697,6 +689,10 @@ class LocaleRefreshGameRepository extends GameRepository {
     String? filterColumn,
     List<Object> filterValues = const [],
   }) async {
+    if (table == 'game_answers' &&
+        !gameAnswersCheckpointFetched.isCompleted) {
+      gameAnswersCheckpointFetched.complete();
+    }
     return DateTime.now().toUtc().toIso8601String();
   }
 }
@@ -749,6 +745,10 @@ class AvailabilityGameRepository extends GameRepository {
 
   int availabilityChecks = 0;
 
+  final Completer<void> activeQuestionFetched = Completer<void>();
+  final Completer<void> historyFetched = Completer<void>();
+  final Completer<void> availabilityChecked = Completer<void>();
+
   @override
   Future<bool> hasNewGameActivity(
           int uid, int partnerId, int? partnershipId) async =>
@@ -762,8 +762,10 @@ class AvailabilityGameRepository extends GameRepository {
       };
 
   @override
-  Future<ResultWrapper<GameNewQuestionResponse?>> fetchActiveQuestion() async =>
-      active;
+  Future<ResultWrapper<GameNewQuestionResponse?>> fetchActiveQuestion() async {
+    if (!activeQuestionFetched.isCompleted) activeQuestionFetched.complete();
+    return active;
+  }
 
   @override
   Future<ResultWrapper<GameNewQuestionResponse?>> fetchNewGameQuestion() async =>
@@ -773,13 +775,16 @@ class AvailabilityGameRepository extends GameRepository {
   Future<ResultWrapper<GameQuestionAvailability>>
       checkQuestionAvailability() async {
     availabilityChecks++;
+    if (!availabilityChecked.isCompleted) availabilityChecked.complete();
     return availability;
   }
 
   @override
   Future<ResultWrapper<List<GameHistoryItem>>> fetchGameHistory(
-          {int limit = GameRepository.historyPageSize, int offset = 0}) async =>
-      const Success<List<GameHistoryItem>>([]);
+      {int limit = GameRepository.historyPageSize, int offset = 0}) async {
+    if (!historyFetched.isCompleted) historyFetched.complete();
+    return const Success<List<GameHistoryItem>>([]);
+  }
 
   @override
   Future<String?> fetchMaxTimestamp({
