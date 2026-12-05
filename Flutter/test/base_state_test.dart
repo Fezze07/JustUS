@@ -94,14 +94,37 @@ Future<void> _pumpFrame(WidgetTester tester) async {
 /// Runs [body] in a zone that captures everything `ErrorHandler` logs (it goes
 /// through `AnsiLogger`, which is `print`) and everything that would otherwise
 /// become an unhandled async error.
-Future<void> _captured(Future<void> Function() body) async {
+Future<void> _captured(
+  Future<void> Function() body, {
+  void Function(String line)? onPrint,
+}) async {
   await runZonedGuarded(
     body,
     (error, stack) => _uncaught.add(error),
     zoneSpecification: ZoneSpecification(
-      print: (self, parent, zone, line) => _printed.add(line),
+      print: (self, parent, zone, line) {
+        _printed.add(line);
+        onPrint?.call(line);
+      },
     ),
   );
+}
+
+/// Waits until [condition] is true or [timeout] elapses.
+///
+/// Polls the observable condition instead of sleeping for a fixed wall-clock
+/// window, so slow CI cannot fail a correct implementation.
+Future<void> _waitUntil(
+  Future<bool> Function() condition, {
+  Duration timeout = const Duration(seconds: 5),
+  String? reason,
+}) async {
+  final stopwatch = Stopwatch()..start();
+  while (stopwatch.elapsed < timeout) {
+    if (await condition()) return;
+    await Future<void>.delayed(Duration.zero);
+  }
+  expect(await condition(), isTrue, reason: reason);
 }
 
 void main() {
@@ -469,7 +492,6 @@ void main() {
           networkCalls++;
         },
       );
-      await Future<void>.delayed(Duration.zero);
 
       expect(networkCalls, 0,
           reason: 'an unchanged checkpoint must not trigger a refetch');
@@ -478,6 +500,9 @@ void main() {
     test('hasChanges == true fetches, but the returned future does not wait for '
         'it', () async {
       final state = _TestState();
+      final fetchStarted = Completer<void>();
+      final releaseFetch = Completer<void>();
+      final fetchFinished = Completer<void>();
       var networkCalls = 0;
       var networkFinished = false;
 
@@ -486,31 +511,44 @@ void main() {
         hasChanges: () async => true,
         fetchFromNetwork: () async {
           networkCalls++;
-          await Future<void>.delayed(const Duration(milliseconds: 20));
+          fetchStarted.complete();
+          await releaseFetch.future;
           networkFinished = true;
+          fetchFinished.complete();
         },
-      );
+      ).timeout(const Duration(seconds: 5));
 
+      expect(fetchStarted.isCompleted, isTrue,
+          reason: 'the background fetch must have started before returning');
       expect(networkCalls, 1);
       expect(networkFinished, isFalse,
           reason: 'the network refresh is fire-and-forget by design');
 
-      await Future<void>.delayed(const Duration(milliseconds: 40));
+      releaseFetch.complete();
+      await fetchFinished.future.timeout(const Duration(seconds: 5));
       expect(networkFinished, isTrue);
     });
 
     test('a fetchFromNetwork throw is absorbed by ErrorHandler, not left as an '
         'unhandled async error', () async {
       final state = _TestState();
+      final errorHandled = Completer<void>();
 
-      await _captured(() async {
-        await state.loadWithChangeDetection(
-          loadFromCache: () async {},
-          hasChanges: () async => true,
-          fetchFromNetwork: () async => throw StateError('fetch boom'),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      });
+      await _captured(
+        () async {
+          await state.loadWithChangeDetection(
+            loadFromCache: () async {},
+            hasChanges: () async => true,
+            fetchFromNetwork: () async => throw StateError('fetch boom'),
+          );
+          await errorHandled.future.timeout(const Duration(seconds: 5));
+        },
+        onPrint: (line) {
+          if (line.contains('fetch boom') && !errorHandled.isCompleted) {
+            errorHandled.complete();
+          }
+        },
+      );
 
       expect(_printed.join('\n'), contains('fetch boom'));
       expect(_uncaught, isEmpty);
@@ -611,6 +649,7 @@ void main() {
       if (saved != null) await CacheService.saveCheckpoint(key, saved);
       final state = _TestState();
       final repo = _RecordingRepository(serverMax: serverMax);
+      final fetchFinished = Completer<void>();
       var fetches = 0;
       var writes = 0;
 
@@ -625,10 +664,12 @@ void main() {
           fetches++;
           writes++;
           await CacheService.saveCheckpoint(key, newer.toIso8601String());
+          fetchFinished.complete();
         },
       );
-      // The refresh is fire-and-forget, so let it drain before counting.
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      if (fetches == 1) {
+        await fetchFinished.future.timeout(const Duration(seconds: 5));
+      }
 
       return (fetches: fetches, writes: writes);
     }
@@ -677,7 +718,6 @@ void main() {
       final state = MoodState(repository: repo);
 
       await state.initHome();
-      await Future<void>.delayed(const Duration(milliseconds: 20));
 
       expect(repo.hasNewMoodsCalls, 1,
           reason: 'the probe itself always runs');
@@ -700,7 +740,14 @@ void main() {
       final state = MoodState(repository: repo);
 
       await state.initHome();
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await _waitUntil(
+        () async =>
+            state.userMood == 'me' &&
+            state.partnerMood == 'partner' &&
+            await CacheService.getCheckpoint(CacheService.kMoods) != checkpoint,
+        reason: 'the background mood fetch must finish and advance the '
+            'checkpoint',
+      );
 
       expect(repo.fetchMyMoodCalls, 1);
       expect(repo.fetchPartnerMoodCalls, 1);
@@ -718,7 +765,6 @@ void main() {
       final state = MoodState(repository: repo);
 
       await state.initHome();
-      await Future<void>.delayed(const Duration(milliseconds: 20));
 
       expect(repo.hasNewMoodsCalls, 0,
           reason: 'without a user id there is nothing to compare against');
