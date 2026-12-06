@@ -156,7 +156,7 @@
 # Phase 38 — Drive user-facing features and improvements
 
 ### 38.1 Add audio and PDF filters to Drive (🟡 MEDIUM)
-- [ ] **Status**: 🔴 OPEN — Confirmed in the current code: the Drive filter enum and UI expose only `all`, `photos`, `videos` and `likes`. Audio and PDF files are supported by the upload and display flows but cannot be filtered independently.
+- [x] **Status: ✅ FIXED (2026-12-06, on `dev`)** — Added `_DriveFilter.audio` and `_DriveFilter.pdf` with chips in `Flutter/lib/features/drive/screens/drive_screen.dart:15,39-40,141-152`; PDF matches `type == 'file'` (the only drive type accepted for `application/pdf`) and audio matches `type == 'audio'`. New `drive_filterAudio` / `drive_filterPdf` keys in `intl_en.arb` and `intl_it.arb`, regenerated with `flutter gen-l10n`. Chose client-side filtering to match the existing chips; existing ALL/PHOTOS/VIDEOS/LIKES behavior untouched. · **Verification**: `flutter gen-l10n`; `flutter analyze` clean; `flutter test test/drive_filter_test.dart` 5/5 passed (new audio/PDF filtering + empty-state cases). · **Residual**: filters only cover items already loaded, so a matching item can be missing until its page is loaded (pre-existing limit of the client-side filters); no server-side filter.
 - **Sources**: Current-code review.
 - **Files**: `Flutter/lib/features/drive/screens/drive_screen.dart`, `Flutter/test/drive_filter_test.dart`, relevant localization files.
 - **Defect**: Users cannot filter Drive contents by audio or PDF, even though both media types are supported and can be stored in Drive.

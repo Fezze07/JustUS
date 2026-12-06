@@ -1076,6 +1076,18 @@ abstract class AppLocalizations {
   /// **'Video'**
   String get drive_filterVideos;
 
+  /// No description provided for @drive_filterAudio.
+  ///
+  /// In it, this message translates to:
+  /// **'Audio'**
+  String get drive_filterAudio;
+
+  /// No description provided for @drive_filterPdf.
+  ///
+  /// In it, this message translates to:
+  /// **'PDF'**
+  String get drive_filterPdf;
+
   /// No description provided for @drive_filterLikes.
   ///
   /// In it, this message translates to:

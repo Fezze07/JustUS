@@ -12,7 +12,7 @@ import 'package:provider/provider.dart';
 
 import 'package:justus/all_imports.dart';
 
-enum _DriveFilter { all, photos, videos, likes }
+enum _DriveFilter { all, photos, videos, audio, pdf, likes }
 
 class DriveScreen extends TabScreen {
   const DriveScreen(
@@ -36,6 +36,8 @@ class _DriveScreenState extends State<DriveScreen>
       _DriveFilter.photos => type == 'image',
       _DriveFilter.videos =>
         type == 'video' || item.content.toLowerCase().endsWith('.mp4'),
+      _DriveFilter.audio => type == 'audio',
+      _DriveFilter.pdf => type == 'file',
       _DriveFilter.likes => item.isFavorite == 1,
     };
   }
@@ -135,6 +137,18 @@ class _DriveScreenState extends State<DriveScreen>
                               isActive: _filter == _DriveFilter.videos,
                               onTap: () => setState(
                                   () => _filter = _DriveFilter.videos)),
+                          const SizedBox(width: 12),
+                          VPFilterChip(
+                              label: context.loc.drive_filterAudio,
+                              isActive: _filter == _DriveFilter.audio,
+                              onTap: () => setState(
+                                  () => _filter = _DriveFilter.audio)),
+                          const SizedBox(width: 12),
+                          VPFilterChip(
+                              label: context.loc.drive_filterPdf,
+                              isActive: _filter == _DriveFilter.pdf,
+                              onTap: () =>
+                                  setState(() => _filter = _DriveFilter.pdf)),
                           const SizedBox(width: 12),
                           VPFilterChip(
                               label: context.loc.drive_filterLikes,

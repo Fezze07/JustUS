@@ -49,7 +49,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
 ### Component Roles
 
 1. **Flutter Frontend**:
-   - [drive_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart): UI rendering for the memories grid, category filters over the loaded items (All, Photos, Videos, Likes), a visible Show more control for additional 30-item pages, FAB upload trigger, pull-to-refresh, and upload progress banner. There is no selection mode and no header action.
+   - [drive_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart): UI rendering for the memories grid, category filters over the loaded items (All, Photos, Videos, Audio, PDF, Likes), a visible Show more control for additional 30-item pages, FAB upload trigger, pull-to-refresh, and upload progress banner. There is no selection mode and no header action.
    - [drive_item_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_item_screen.dart): Full-screen viewer supporting interactive zoom for images (`InteractiveViewer`), video playback from the cached local file (`VideoPlayerController.file`), audio playback from the cached local file (`AudioPlayer.setSourceDeviceFile`), the shared emoji picker for reactions, and favorite toggling.
    - [favorites_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/favorites_screen.dart): Independently paged view of media items marked as favorite by the current user.
    - [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart): State manager handling 30-item drive and favorites pages, incremental sync, cache loading, optimistic deletions/favorites, reactions, and R2 upload triggers.

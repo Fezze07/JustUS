@@ -184,6 +184,8 @@
   "drive_filterAll": "All",
   "drive_filterPhotos": "Photos",
   "drive_filterVideos": "Videos",
+  "drive_filterAudio": "Audio",
+  "drive_filterPdf": "PDF",
   "drive_filterLikes": "Likes",
   "drive_latestVibes": "LATEST MEMORIES",
   "drive_emptyTitle": "No memories yet",

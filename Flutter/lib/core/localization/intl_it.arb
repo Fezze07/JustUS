@@ -214,6 +214,8 @@
   "drive_filterAll": "Tutti",
   "drive_filterPhotos": "Foto",
   "drive_filterVideos": "Video",
+  "drive_filterAudio": "Audio",
+  "drive_filterPdf": "PDF",
   "drive_filterLikes": "Like",
   "drive_latestVibes": "ULTIMI RICORDI",
   "drive_emptyTitle": "Ancora nessun ricordo",

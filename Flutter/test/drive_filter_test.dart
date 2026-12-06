@@ -119,6 +119,52 @@ void main() {
     expect(_gridCount(tester), 3);
   });
 
+  testWidgets('audio and PDF filters show only their media types',
+      (tester) async {
+    await _pumpDrive(tester, [
+      _item(1, 'image'),
+      _item(2, 'audio'),
+      _item(3, 'file'),
+    ]);
+
+    expect(_gridCount(tester), 3);
+
+    await tester.tap(find.text('AUDIO'));
+    await tester.pumpAndSettle();
+    expect(_gridCount(tester), 1);
+    expect(find.byIcon(Icons.audiotrack), findsOneWidget);
+
+    await tester.tap(find.text('PDF'));
+    await tester.pumpAndSettle();
+    expect(_gridCount(tester), 1);
+    expect(find.byIcon(Icons.picture_as_pdf), findsOneWidget);
+
+    await tester.tap(find.text('FOTO'));
+    await tester.pumpAndSettle();
+    expect(_gridCount(tester), 1);
+
+    await tester.tap(find.text('TUTTI'));
+    await tester.pumpAndSettle();
+    expect(_gridCount(tester), 3);
+  });
+
+  testWidgets('audio and PDF filters show the filtered-empty copy when empty',
+      (tester) async {
+    await _pumpDrive(tester, [_item(1, 'image')]);
+
+    await tester.tap(find.text('AUDIO'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nessun elemento corrisponde a questo filtro'),
+        findsOneWidget);
+    expect(find.byType(SliverGrid), findsNothing);
+
+    await tester.tap(find.text('PDF'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nessun elemento corrisponde a questo filtro'),
+        findsOneWidget);
+    expect(find.byType(SliverGrid), findsNothing);
+  });
+
   testWidgets('a filter with no matches shows the generic filtered-empty copy',
       (tester) async {
     await _pumpDrive(tester, [_item(1, 'image')]);

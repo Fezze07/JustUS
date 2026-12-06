@@ -536,6 +536,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get drive_filterVideos => 'Video';
 
   @override
+  String get drive_filterAudio => 'Audio';
+
+  @override
+  String get drive_filterPdf => 'PDF';
+
+  @override
   String get drive_filterLikes => 'Like';
 
   @override
