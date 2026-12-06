@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:audioplayers_platform_interface/audioplayers_platform_interface.dart';
@@ -6,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pdfx/pdfx.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
@@ -66,6 +68,66 @@ void _mockAudioChannels() {
     const EventChannel('xyz.luan/audioplayers.global/events'),
     const MockStreamHandler.inline(onListen: _noopAudioListen),
   );
+}
+
+/// 1x1 PNG returned by the mocked pdfx render call.
+final Uint8List _pdfPagePng = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+
+final List<MethodCall> _pdfCalls = [];
+
+/// Fake pdfx native renderer: records calls, optionally holds the document
+/// open until [openGate] completes, and optionally fails to open.
+void _mockPdfChannel({Completer<void>? openGate, bool failOpen = false}) {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+    const MethodChannel('io.scer.pdf_renderer'),
+    (call) async {
+      _pdfCalls.add(call);
+      switch (call.method) {
+        case 'open.document.file':
+          if (openGate != null) await openGate.future;
+          if (failOpen) {
+            throw PlatformException(code: 'corrupt', message: 'invalid pdf');
+          }
+          return {'id': 'doc-${call.arguments}', 'pagesCount': 3};
+        case 'open.page':
+          return {
+            'id': 'page-${call.arguments['page']}',
+            'width': 720.0,
+            'height': 1280.0,
+          };
+        case 'render':
+          return {
+            'width': call.arguments['width'],
+            'height': call.arguments['height'],
+            'data': _pdfPagePng,
+          };
+        default:
+          return null;
+      }
+    },
+  );
+}
+
+/// Yields to the real async event loop, then drains the fake zone.
+Future<void> _yieldToRealAsync(WidgetTester tester) async {
+  await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 2)));
+  await tester.pump();
+}
+
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() done, {
+  Duration timeout = const Duration(seconds: 5),
+  String? reason,
+}) async {
+  final stopwatch = Stopwatch()..start();
+  while (!done() && stopwatch.elapsed < timeout) {
+    await _yieldToRealAsync(tester);
+  }
+  expect(done(), isTrue, reason: reason ?? 'Condition not met within $timeout');
 }
 
 class _FakeDriveRepository extends DriveRepository {
@@ -157,7 +219,7 @@ DriveItem _fileItem(int id, String filename) {
   return DriveItem(
     id: id,
     type: 'file',
-    content: filename,
+    content: 'uploads/$id/$filename',
     metadata: {'filename': filename},
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -174,8 +236,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
     _audioCalls.clear();
+    _pdfCalls.clear();
     GlobalAudioplayersPlatformInterface.instance = _FakeGlobalAudioPlatform();
     _mockAudioChannels();
+    _mockPdfChannel();
   });
 
   testWidgets('deleting the open item shows the deleted state, not a spinner',
@@ -184,6 +248,8 @@ void main() {
     final state = DriveState(repository: _FakeDriveRepository([item]));
 
     await tester.runAsync(() async {
+      await MediaCacheService().manager
+          .putFile(item.content, Uint8List.fromList([1, 2, 3]));
       await StorageService.saveDriveItems([item]);
       await CacheService.saveCheckpoint(
           CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
@@ -203,9 +269,9 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUntil(tester, () => find.byType(PdfView).evaluate().isNotEmpty);
 
-    expect(find.text('notes.pdf'), findsOneWidget);
+    expect(find.byType(PdfView), findsOneWidget);
 
     expect(await tester.runAsync(() => state.deleteItem(1)), isTrue);
     await tester.pumpAndSettle();
@@ -222,6 +288,8 @@ void main() {
     final state = DriveState(repository: repo);
 
     await tester.runAsync(() async {
+      await MediaCacheService().manager
+          .putFile(item.content, Uint8List.fromList([1, 2, 3]));
       await StorageService.saveDriveItems([item]);
       await CacheService.saveCheckpoint(
           CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
@@ -241,7 +309,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUntil(tester, () => find.byType(PdfView).evaluate().isNotEmpty);
 
     await tester.tap(find.byIcon(Icons.add_reaction_outlined));
     await tester.pumpAndSettle();
@@ -376,6 +444,175 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a PDF renders cached pages and navigates between them',
+      (tester) async {
+    final item = _fileItem(6, 'contract.pdf');
+    final state = DriveState(repository: _FakeDriveRepository([item]));
+
+    await tester.runAsync(() async {
+      await MediaCacheService().manager
+          .putFile(item.content, Uint8List.fromList([1, 2, 3]));
+      await StorageService.saveDriveItems([item]);
+      await CacheService.saveCheckpoint(
+          CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+      await state.initialLoad();
+      await settleMicrotasks();
+    });
+    state.loadSingleItem(6);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<DriveState>.value(
+        value: state,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('it'),
+          home: DriveItemScreen(itemId: 6),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => find.byType(PdfView).evaluate().isNotEmpty);
+    await _pumpUntil(tester, () => find.byType(Image).evaluate().isNotEmpty,
+        reason: 'the rendered PDF page image must be displayed');
+
+    final controller = tester.widget<PdfView>(find.byType(PdfView)).controller;
+    expect(controller.pagesCount, 3);
+    expect(controller.page, 1);
+
+    await tester.drag(find.byType(PdfView), const Offset(-700, 0));
+    await _pumpUntil(tester, () => controller.page == 2,
+        reason: 'swiping must move to the next page');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(controller.page, 2);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a PDF shows loading until the document is open',
+      (tester) async {
+    final gate = Completer<void>();
+    _mockPdfChannel(openGate: gate);
+
+    final item = _fileItem(7, 'slow.pdf');
+    final state = DriveState(repository: _FakeDriveRepository([item]));
+    await tester.runAsync(() async {
+      await MediaCacheService().manager
+          .putFile(item.content, Uint8List.fromList([1, 2, 3]));
+      await StorageService.saveDriveItems([item]);
+      await CacheService.saveCheckpoint(
+          CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+      await state.initialLoad();
+      await settleMicrotasks();
+    });
+    state.loadSingleItem(7);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<DriveState>.value(
+        value: state,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('it'),
+          home: DriveItemScreen(itemId: 7),
+        ),
+      ),
+    );
+    await _pumpUntil(
+        tester, () => _pdfCalls.any((call) => call.method == 'open.document.file'));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(PdfView), findsNothing);
+
+    gate.complete();
+    await _pumpUntil(tester, () => find.byType(PdfView).evaluate().isNotEmpty);
+    final controller = tester.widget<PdfView>(find.byType(PdfView)).controller;
+    await _pumpUntil(tester, () => controller.pagesCount != null);
+    expect(controller.pagesCount, 3);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an invalid PDF shows the invalid-document state',
+      (tester) async {
+    _mockPdfChannel(failOpen: true);
+
+    final item = _fileItem(8, 'broken.pdf');
+    final state = DriveState(repository: _FakeDriveRepository([item]));
+    await tester.runAsync(() async {
+      await MediaCacheService().manager
+          .putFile(item.content, Uint8List.fromList([1, 2, 3]));
+      await StorageService.saveDriveItems([item]);
+      await CacheService.saveCheckpoint(
+          CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+      await state.initialLoad();
+      await settleMicrotasks();
+    });
+    state.loadSingleItem(8);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<DriveState>.value(
+        value: state,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('it'),
+          home: DriveItemScreen(itemId: 8),
+        ),
+      ),
+    );
+    await _pumpUntil(
+        tester,
+        () => find
+            .text(LanguageHelper.appLoc.drive_pdfInvalid)
+            .evaluate()
+            .isNotEmpty);
+
+    expect(find.text(LanguageHelper.appLoc.drive_pdfInvalid), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a PDF download failure shows the error state', (tester) async {
+    final item = DriveItem(
+      id: 9,
+      type: 'file',
+      content: 'uploads/9/missing.pdf',
+      metadata: {'filename': 'missing.pdf'},
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      isFavorite: 0,
+    );
+    final state = DriveState(repository: _FakeDriveRepository([item]));
+    await tester.runAsync(() async {
+      await StorageService.saveDriveItems([item]);
+      await CacheService.saveCheckpoint(
+          CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+      await state.initialLoad();
+      await settleMicrotasks();
+    });
+    state.loadSingleItem(9);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<DriveState>.value(
+        value: state,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('it'),
+          home: DriveItemScreen(itemId: 9),
+        ),
+      ),
+    );
+    await _pumpUntil(
+        tester,
+        () =>
+            find.text(LanguageHelper.appLoc.drive_pdfError).evaluate().isNotEmpty);
+
+    expect(find.text(LanguageHelper.appLoc.drive_pdfError), findsOneWidget);
+    expect(find.byType(PdfView), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('exporting an item saves the cached file under its original name',
       (tester) async {
     final originalPicker = FilePickerPlatform.instance;
@@ -416,7 +653,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUntil(tester, () => find.byType(PdfView).evaluate().isNotEmpty);
 
     // The export reads the cached file with real file I/O, so run it outside
     // the FakeAsync zone and wait for the save call.
@@ -426,7 +663,8 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
     });
-    await tester.pumpAndSettle();
+    await _pumpUntil(tester,
+        () => find.text(LanguageHelper.appLoc.drive_exportComplete).evaluate().isNotEmpty);
 
     expect(picker.fileName, 'My Document.pdf');
     expect(picker.mimeType, 'application/pdf');

@@ -196,6 +196,8 @@
   "drive_deleteConfirm": "Do you want to delete this item?",
   "drive_videoError": "Video error",
   "drive_audioError": "Audio error",
+  "drive_pdfError": "PDF error",
+  "drive_pdfInvalid": "This PDF cannot be opened",
   "drive_favoritesTitle": "Favorites",
   "drive_noFavorites": "No favorites",
   "drive_noFavoritesSubtitle": "Mark items in your memories as favorites.",

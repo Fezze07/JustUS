@@ -566,6 +566,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get drive_audioError => 'Audio error';
 
   @override
+  String get drive_pdfError => 'PDF error';
+
+  @override
+  String get drive_pdfInvalid => 'This PDF cannot be opened';
+
+  @override
   String get drive_favoritesTitle => 'Favorites';
 
   @override

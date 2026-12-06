@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:pdfx/pdfx.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
@@ -35,6 +36,10 @@ class _DriveItemScreenState extends State<DriveItemScreen>
   Duration _audioMsgDuration = Duration.zero;
   Duration _audioMsgPosition = Duration.zero;
 
+  // PDF handles
+  PdfController? _pdfController;
+  PdfDocument? _pdfDocument;
+
   // General state
   bool _hasError = false;
   String? _errorMessage;
@@ -61,6 +66,11 @@ class _DriveItemScreenState extends State<DriveItemScreen>
 
     if (item.type == 'audio') {
       unawaited(_setupAudio(item.content));
+      return;
+    }
+
+    if (item.type == 'file') {
+      unawaited(_setupPdf(item.content));
     }
   }
 
@@ -140,6 +150,44 @@ class _DriveItemScreenState extends State<DriveItemScreen>
     }
   }
 
+  Future<void> _setupPdf(String key) async {
+    final cache = MediaCacheService();
+    _mediaKeys.add(cache.acquire(key));
+    final String path;
+    try {
+      path = (await cache.getFile(key)).path;
+    } catch (error) {
+      AnsiLogger.error('PDF Download Error: $error', tag: 'DriveItemScreen');
+      if (mounted) {
+        setState(() {
+          _hasError = true;
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+
+    try {
+      final document = await PdfDocument.openFile(path);
+      if (!mounted) {
+        unawaited(document.close());
+        return;
+      }
+      setState(() {
+        _pdfDocument = document;
+        _pdfController = PdfController(document: Future.value(document));
+      });
+    } catch (error) {
+      AnsiLogger.error('PDF Open Error: $error', tag: 'DriveItemScreen');
+      if (mounted) {
+        setState(() {
+          _hasError = true;
+          _errorMessage = context.loc.drive_pdfInvalid;
+        });
+      }
+    }
+  }
+
   Future<void> _toggleAudio() async {
     final path = _audioPath;
     if (path == null) return; // Source still downloading.
@@ -183,6 +231,8 @@ class _DriveItemScreenState extends State<DriveItemScreen>
     }
     unawaited(_videoController?.dispose());
     unawaited(_audioPlayer.dispose());
+    _pdfController?.dispose();
+    unawaited(_pdfDocument?.close());
     super.dispose();
   }
 
@@ -442,6 +492,27 @@ class _DriveItemScreenState extends State<DriveItemScreen>
                 ),
               ),
           ],
+        );
+
+      case 'file':
+        if (_hasError) {
+          return _buildErrorWidget(context.loc.drive_pdfError);
+        }
+        if (_pdfController == null) {
+          return const CircularProgressIndicator();
+        }
+
+        return PdfView(
+          controller: _pdfController!,
+          builders: PdfViewBuilders<DefaultBuilderOptions>(
+            options: const DefaultBuilderOptions(),
+            documentLoaderBuilder: (_) =>
+                const Center(child: CircularProgressIndicator()),
+            pageLoaderBuilder: (_) =>
+                const Center(child: CircularProgressIndicator()),
+            errorBuilder: (_, __) =>
+                _buildErrorWidget(context.loc.drive_pdfInvalid),
+          ),
         );
 
       default:

@@ -1148,6 +1148,18 @@ abstract class AppLocalizations {
   /// **'Errore audio'**
   String get drive_audioError;
 
+  /// No description provided for @drive_pdfError.
+  ///
+  /// In it, this message translates to:
+  /// **'Errore PDF'**
+  String get drive_pdfError;
+
+  /// No description provided for @drive_pdfInvalid.
+  ///
+  /// In it, this message translates to:
+  /// **'Impossibile aprire questo PDF'**
+  String get drive_pdfInvalid;
+
   /// No description provided for @drive_favoritesTitle.
   ///
   /// In it, this message translates to:

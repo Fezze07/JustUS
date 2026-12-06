@@ -226,6 +226,8 @@
   "drive_deleteConfirm": "Vuoi eliminare questo elemento?",
   "drive_videoError": "Errore video",
   "drive_audioError": "Errore audio",
+  "drive_pdfError": "Errore PDF",
+  "drive_pdfInvalid": "Impossibile aprire questo PDF",
   "drive_favoritesTitle": "Preferiti",
   "drive_noFavorites": "Nessun preferito",
   "drive_noFavoritesSubtitle": "Aggiungi ai preferiti gli elementi dei vostri ricordi.",

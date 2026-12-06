@@ -213,7 +213,7 @@ DriveScreen context menu → DriveState.deleteItem(id) (optimistic removal + cac
 | **Image** | `image/jpeg`, `image/png`, `image/webp`, `image/gif` | `FlutterImageCompress` (~80% quality JPEG) | `CachedNetworkImage` via `MediaCacheService().manager` | `InteractiveViewer` + `ProtectedNetworkImage` |
 | **Video** | `video/mp4`, `video/quicktime`, `video/x-msvideo` | `LightCompressor` (`MediumQuality`) | First-frame thumbnail (`metadata.thumbnail`) via `CachedNetworkImage` with Play Icon overlay; type placeholder if missing | `VideoPlayerController.file` on the local file from `MediaCacheService().getFile` |
 | **Audio** | `audio/mpeg`, `audio/mp4`, `audio/aac`, `audio/flac`, `audio/ogg`, `audio/wav` | None (Original file) | Static `Icons.audiotrack` (payload only in the viewer) | `AudioPlayer` on the local file from `MediaCacheService().getFile` (`setSourceDeviceFile`) |
-| **PDF / File**| `application/pdf`, `application/octet-stream` | None (Original file) | Static `Icons.picture_as_pdf` (payload only in the viewer) | Generic File Icon + Filename text |
+| **PDF / File**| `application/pdf`, `application/octet-stream` | None (Original file) | Static `Icons.picture_as_pdf` (payload only in the viewer) | `pdfx` `PdfView` on the local file from `MediaCacheService().getFile`: swipe pages, pinch zoom, loading / invalid-document / download-error states |
 
 ---
 
@@ -345,7 +345,7 @@ During reverse-engineering analysis, the following technical findings were ident
 
 ### 1. INFORMATION: Audio and PDF uploads exposed; grid renders static type icons
 
-* **WHAT**: The drive bottom sheet now exposes "Audio" and "Document (PDF)" pickers via `file_picker`, so audio/PDF files can be uploaded through the same R2 presigned flow. `MediaService` treats `MediaType.audio`/`MediaType.file` as already-compressed (no re-compression). In the grid, audio and PDF items render static icons (`Icons.audiotrack` / `Icons.picture_as_pdf`) and never download the payload; the actual payload is only loaded in `DriveItemScreen` (audio is playable with `audioplayers`, PDFs display as a file card).
+* **WHAT**: The drive bottom sheet now exposes "Audio" and "Document (PDF)" pickers via `file_picker`, so audio/PDF files can be uploaded through the same R2 presigned flow. `MediaService` treats `MediaType.audio`/`MediaType.file` as already-compressed (no re-compression). In the grid, audio and PDF items render static icons (`Icons.audiotrack` / `Icons.picture_as_pdf`) and never download the payload; the actual payload is only loaded in `DriveItemScreen` (audio is playable with `audioplayers`, PDFs are rendered in-app with `pdfx`, with page swiping, pinch zoom and loading/invalid-document/download-error states).
 * **WHERE**: [media_picker_service.dart:92-119](file:///f:/JustUS/Flutter/lib/shared/utils/ui/media_picker_service.dart#L92-L119), [drive_screen.dart:298-332](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart#L298-L332), [drive_grid_item.dart:70-121](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_grid_item.dart#L70-L121)
 * **WHY**: Gallery tiles deliberately avoid downloading non-image payloads; a dedicated preview would need a generated waveform or PDF thumbnail.
 * **WHEN**: Browsing the grid after uploading audio or a PDF.
@@ -367,6 +367,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Cloudflare R2 Presigned GET Redirect | **IMPLEMENTED** | `GET /api/v1/media/file` (300s lifetime) |
 | Local Media Disk Cache | **IMPLEMENTED** | `MediaCacheService` over `MediaCacheManager` (centralized 30-day stale period / 300-object LRU, active entries pinned); deleted items are invalidated |
 | Video Playback from Cache | **IMPLEMENTED** | `DriveItemScreen` downloads via `MediaCacheService().getFile` and plays the local file with `VideoPlayerController.file`; later opens reuse the entry |
+| PDF Viewing from Cache | **IMPLEMENTED** | `DriveItemScreen` downloads via `MediaCacheService().getFile` and renders the local file with `pdfx` `PdfView` (swipe pages, pinch zoom); the `PdfDocument` is closed on dispose and later opens reuse the cache entry |
 | Paginated Drive Sync & Checkpoints | **IMPLEMENTED** | 30-item deterministic pages; a ten-page incremental cap resets page one without advancing the cursor |
 | Paginated Favorites Subsystem | **IMPLEMENTED** | Dedicated 30-item `v_drive_dashboard` pages filtered by `is_favorite` |
 | Emoji Reactions Subsystem | **IMPLEMENTED** | `public.drive_item_reactions` + `emoji_get_or_create` |
