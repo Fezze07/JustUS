@@ -400,6 +400,19 @@ class AppLocalizationsIt extends AppLocalizations {
   String get profile_photoUploading => 'Caricamento foto profilo...';
 
   @override
+  String get profile_photoCropTitle => 'Regola la foto';
+
+  @override
+  String get profile_photoCropHint =>
+      'Pizzica per ingrandire, trascina per spostare. Il cerchio è ciò che vedrà il tuo partner.';
+
+  @override
+  String get profile_photoCropConfirm => 'Usa foto';
+
+  @override
+  String get profile_photoCropFailed => 'Impossibile preparare la foto';
+
+  @override
   String get partner_title => 'Collegati al tuo partner';
 
   @override

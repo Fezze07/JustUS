@@ -30,7 +30,8 @@ This document provides a reverse-engineering technical analysis of the end-to-en
 
 ### Profile Photo Update Flow
 ```
-User Taps Avatar → Gallery Picker (512x512) → Image Selected → Local File Path
+User Taps Avatar → Gallery Picker (no resize) → Image Selected → Crop Screen (square 1:1, pinch zoom + drag, circular avatar guide)
+  → Confirm → 512x512 PNG temp file (cancel discards it, no upload)
   → CompressionService (80% JPEG) → POST /api/v1/media/upload-urls (one `original` descriptor, `folder: "profile"`, signed R2 PUT URL)
   → HTTP PUT to Cloudflare R2 → POST /api/v1/media/complete (kind: 'profile')
   → UPDATE user_profiles SET profile_pic_url = filename
@@ -265,11 +266,13 @@ The Profile & Settings subsystem crosses all architectural layers:
 
 ### Frontend
 - [`profile_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_screen.dart)
-  - `_pickProfilePhoto()`: Opens the `MediaPickerService` bottom sheet with `imagesOnly: true` (camera + gallery only) capped at 512x512.
+  - `_pickProfilePhoto()`: Opens the `MediaPickerService` bottom sheet with `imagesOnly: true` (camera + gallery only, no picker-level resize), pushes `ProfilePhotoCropScreen`, then uploads the confirmed 512x512 crop and deletes that temp file afterwards. Cancelling the crop starts no upload.
   - `_showTextEditDialog()`: Generic localized edit dialog (TextField, validation, max length 60).
   - `_editDisplayName()`: Opens the edit dialog and calls `ProfileState.updateDisplayName`.
   - `_showWipeConfirmation()`: Displays wipe dialog, suppresses realtime sync, invokes wipe, then either refreshes the channel (success) or resumes realtime processing (failure), clearing provider states only on success.
   - `_logout()`: Invokes `LogoutUtils.showLogoutDialog()`.
+- [`profile_photo_crop_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_photo_crop_screen.dart)
+  - `ProfilePhotoCropScreen.show()`: Square 1:1 editor over an `InteractiveViewer` (pan + pinch, 1×–4×) with a circular avatar guide; confirm rasterizes the painted crop to a 512x512 PNG temp file and returns its path, cancel returns `null`.
 - [`localization_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/localization_screen.dart)
   - `_LanguageTile`: Renders language option and calls `LanguageProvider.setLanguageCode()`.
 - [`change_password_screen.dart`](file:///f:/JustUS/Flutter/lib/features/auth/screens/change_password_screen.dart)
@@ -325,8 +328,8 @@ No known bugs remain in the account-wipe flow. The R2 object cleanup and the del
 | Feature / Component | Status | Notes |
 |---|---|---|
 | Connected Avatars & Names Display | **IMPLEMENTED** | Renders user & partner info with connected gradient line |
-| Profile Image Gallery Pick & 512px Resize | **IMPLEMENTED** | Gallery picker with 512x512 limits & 80% JPEG compression |
-| Profile Image Camera Selection | **IMPLEMENTED** | `MediaPickerService` bottom sheet (camera + gallery) shared with the drive, profile caps pick at 512x512 |
+| Profile Photo Crop & Resize | **IMPLEMENTED** | After picking (and before any upload) a 1:1 crop screen allows pinch-zoom and drag; confirming writes a 512x512 PNG that is uploaded, cancelling uploads nothing |
+| Profile Image Camera Selection | **IMPLEMENTED** | `MediaPickerService` bottom sheet (camera + gallery) shared with the drive; the profile flow crops after picking |
 | R2 Profile Image Direct Upload | **IMPLEMENTED** | Uploads via signed PUT URL & updates `user_profiles` |
 | Profile Picture Cache Busting | **IMPLEMENTED** | `profile_pic_version` appended as `?v=` to the own-avatar URL; superseded file invalidated through `MediaCacheService` on upload |
 | Display Name Viewing | **IMPLEMENTED** | Displayed on profile screen |

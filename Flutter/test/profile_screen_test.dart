@@ -1,11 +1,18 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:justus/all_imports.dart';
+import 'test_helpers/mock_path_provider.dart';
 import 'test_helpers/mock_secure_storage.dart';
+import 'test_helpers/test_png.dart';
 
 class _FakePartnerRepository extends PartnershipRepository {
   _FakePartnerRepository({required this.requestResult});
@@ -48,6 +55,8 @@ class _FakeAuthState extends AuthState {
 class _FakeProfileState extends ProfileState {
   String coupleEmojiValue = '❤️';
   final List<String> coupleEmojiUpdates = [];
+  final List<String> photoUploads = [];
+  Uint8List? uploadedBytes;
 
   @override
   User? get userProfile => User(id: 1, displayName: 'Me');
@@ -62,6 +71,30 @@ class _FakeProfileState extends ProfileState {
   Future<void> updateCoupleEmojis(String emojis) async {
     coupleEmojiUpdates.add(emojis);
   }
+
+  @override
+  Future<void> uploadProfilePhoto(String filePath) async {
+    photoUploads.add(filePath);
+    // Mirror the real upload reading the file before the caller cleans it up.
+    uploadedBytes = File(filePath).readAsBytesSync();
+  }
+}
+
+/// Returns a real PNG path for the crop step without touching a platform picker.
+class _FakeImagePickerPlatform extends ImagePickerPlatform {
+  _FakeImagePickerPlatform(this.imagePath);
+
+  final String imagePath;
+  ImagePickerOptions? lastOptions;
+
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async {
+    lastOptions = options;
+    return XFile(imagePath);
+  }
 }
 
 void main() {
@@ -69,6 +102,7 @@ void main() {
 
   setUp(() {
     installMockSecureStorage();
+    installMockPathProvider();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
     PackageInfo.setMockInitialValues(
@@ -132,6 +166,48 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Yields to the real event loop (image decode, rasterization, file IO).
+  Future<void> pumpUntil(
+    WidgetTester tester,
+    bool Function() done, {
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    while (!done() && stopwatch.elapsed < timeout) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 2)));
+      await tester.pump();
+    }
+    expect(done(), isTrue, reason: 'Condition not met within $timeout');
+  }
+
+  Future<File> writeSourceImage(WidgetTester tester) async {
+    final dir = Directory.systemTemp.createTempSync('justus_profile_source');
+    addTearDown(() {
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    final bytes = await tester.runAsync(createQuadrantPng);
+    final file = File('${dir.path}/source.png');
+    await tester.runAsync(() => file.writeAsBytes(bytes!));
+    return file;
+  }
+
+  Future<void> openCropFromPicker(
+      WidgetTester tester, _FakeImagePickerPlatform picker) async {
+    final original = ImagePickerPlatform.instance;
+    ImagePickerPlatform.instance = picker;
+    addTearDown(() => ImagePickerPlatform.instance = original);
+
+    await tester.tap(find.byType(VPAvatar).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dalla galleria'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
   testWidgets('the displayed version is read fresh, not from the cache',
       (tester) async {
     SharedPreferences.setMockInitialValues({'app_version': 'v1.0.0'});
@@ -154,6 +230,63 @@ void main() {
     expect(find.text('Dalla galleria'), findsOneWidget);
     expect(find.text('Audio'), findsNothing);
     expect(find.text('Documento (PDF)'), findsNothing);
+  });
+
+  testWidgets('a picked photo is cropped before the cropped file is uploaded',
+      (tester) async {
+    final source = await writeSourceImage(tester);
+    final picker = _FakeImagePickerPlatform(source.path);
+    final profile = _FakeProfileState();
+    await pumpProfile(tester, hasPartner: true, profileState: profile);
+
+    await openCropFromPicker(tester, picker);
+
+    expect(find.byType(ProfilePhotoCropScreen), findsOneWidget);
+    expect(profile.photoUploads, isEmpty,
+        reason: 'nothing is uploaded before the crop is confirmed');
+    expect(picker.lastOptions?.maxWidth, isNull,
+        reason: 'the picker must not downscale before cropping');
+
+    await pumpUntil(
+        tester,
+        () => tester
+                .widget<FilledButton>(
+                    find.widgetWithText(FilledButton, 'Usa foto'))
+                .onPressed !=
+            null);
+    await tester.tap(find.widgetWithText(FilledButton, 'Usa foto'));
+    await pumpUntil(
+        tester,
+        () =>
+            profile.photoUploads.isNotEmpty &&
+            !File(profile.photoUploads.single).existsSync());
+
+    expect(profile.photoUploads.single, isNot(source.path));
+
+    final decoded = await tester.runAsync(() async {
+      final codec = await ui.instantiateImageCodec(profile.uploadedBytes!);
+      return (await codec.getNextFrame()).image;
+    });
+    expect(decoded!.width, 512);
+    expect(decoded.height, 512);
+    decoded.dispose();
+  });
+
+  testWidgets('cancelling the crop never starts an upload', (tester) async {
+    final source = await writeSourceImage(tester);
+    final picker = _FakeImagePickerPlatform(source.path);
+    final profile = _FakeProfileState();
+    await pumpProfile(tester, hasPartner: true, profileState: profile);
+
+    await openCropFromPicker(tester, picker);
+    expect(find.byType(ProfilePhotoCropScreen), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Annulla'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.byType(ProfilePhotoCropScreen), findsNothing);
+    expect(profile.photoUploads, isEmpty);
   });
 
   testWidgets('the couple emoji setting opens the shared picker and saves',

@@ -3,6 +3,7 @@
 // =============================================================================
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -64,13 +65,19 @@ class _ProfileScreenState extends State<ProfileScreen>
     final XFile? image = await MediaPickerService.showPickerSheet(
       context,
       imagesOnly: true,
-      maxWidth: 512,
-      maxHeight: 512,
     );
+    if (image == null || !mounted) return;
 
-    if (image != null) {
-      if (!mounted) return;
-      unawaited(context.read<ProfileState>().uploadProfilePhoto(image.path));
+    // Crop before uploading, keeping the picked file's full detail available.
+    final croppedPath = await ProfilePhotoCropScreen.show(context, image.path);
+    if (croppedPath == null || !mounted) return;
+
+    try {
+      await context.read<ProfileState>().uploadProfilePhoto(croppedPath);
+    } finally {
+      // The crop only exists for this upload; the picker's copy is its own.
+      await CompressionService.deleteGenerated(
+          File(croppedPath), File(image.path));
     }
   }
 

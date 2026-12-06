@@ -824,6 +824,30 @@ abstract class AppLocalizations {
   /// **'Caricamento foto profilo...'**
   String get profile_photoUploading;
 
+  /// No description provided for @profile_photoCropTitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Regola la foto'**
+  String get profile_photoCropTitle;
+
+  /// No description provided for @profile_photoCropHint.
+  ///
+  /// In it, this message translates to:
+  /// **'Pizzica per ingrandire, trascina per spostare. Il cerchio è ciò che vedrà il tuo partner.'**
+  String get profile_photoCropHint;
+
+  /// No description provided for @profile_photoCropConfirm.
+  ///
+  /// In it, this message translates to:
+  /// **'Usa foto'**
+  String get profile_photoCropConfirm;
+
+  /// No description provided for @profile_photoCropFailed.
+  ///
+  /// In it, this message translates to:
+  /// **'Impossibile preparare la foto'**
+  String get profile_photoCropFailed;
+
   /// No description provided for @partner_title.
   ///
   /// In it, this message translates to:
