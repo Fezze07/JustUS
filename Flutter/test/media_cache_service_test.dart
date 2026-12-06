@@ -51,6 +51,29 @@ void main() {
     expect(await service.getCachedFile('uploads/1/a.jpg', version: 2), isNull);
   });
 
+  test('getFile downloads once and serves later reads from the cache', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+
+    var requestCount = 0;
+    server.listen((request) async {
+      requestCount++;
+      request.response.add(_bytes);
+      await request.response.close();
+    });
+
+    final service = MediaCacheService();
+    final url = 'http://127.0.0.1:${server.port}/document.pdf';
+
+    final first = await service.getFile(url);
+    final second = await service.getFile(url);
+
+    expect(await second.readAsBytes(), _bytes);
+    expect(second.path, first.path, reason: 'both reads use the same file');
+    expect(requestCount, 1,
+        reason: 'a valid cache entry must not be downloaded again');
+  });
+
   test('an in-flight download cannot restore an invalidated entry', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));

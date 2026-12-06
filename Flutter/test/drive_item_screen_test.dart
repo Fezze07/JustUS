@@ -475,6 +475,16 @@ void main() {
     await _pumpUntil(tester, () => find.byType(Image).evaluate().isNotEmpty,
         reason: 'the rendered PDF page image must be displayed');
 
+    final cached =
+        await tester.runAsync(() => MediaCacheService().getCachedFile(item.content));
+    expect(cached, isNotNull);
+    final openCall = _pdfCalls
+        .lastWhere((call) => call.method == 'open.document.file')
+        .arguments
+        .toString();
+    expect(openCall, contains(cached!.path),
+        reason: 'the viewer must open the local cache file, not a download');
+
     final controller = tester.widget<PdfView>(find.byType(PdfView)).controller;
     expect(controller.pagesCount, 3);
     expect(controller.page, 1);
