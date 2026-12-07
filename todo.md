@@ -198,7 +198,7 @@
 # Phase 39 — Verified UI correctness issues
 
 ### 39.1 Remove the unnecessary first Drive tile highlight (🟡 MEDIUM)
-- [ ] **Status**: 🔴 OPEN — Confirmed in the current `dev` code: `DriveScreen._buildGridItem()` sets `isHighlighted = index == 0`, applying an unnecessary purple border and glow to the first grid item.
+- [x] **Status: ✅ FIXED (2026-12-07, on `dev`)** — `DriveScreen._buildGridItem()` (`Flutter/lib/features/drive/screens/drive_screen.dart:344-378`) no longer takes an `index`, computes no `isHighlighted`, and its tile `Container` keeps only the `AppRadius.sm` border radius: the purple `Border.all` and `BoxShadow` for `index == 0` are gone. `AppPalette.accentPurple` is untouched and still used by the Drive header and empty state. New test in `Flutter/test/drive_filter_test.dart` ("no drive tile receives a special border or glow") asserts no `Container` inside the grid carries a border or box shadow. · **Verification**: `flutter analyze lib/features/drive/screens/drive_screen.dart test/drive_filter_test.dart` clean; `flutter test test/drive_filter_test.dart` 7/7 passed. · **Residual**: verified in widget tests only, no device run; no doc described the highlight, so no doc change was needed.
 - **Sources**: Current-code review.
 - **Files**: `Flutter/lib/features/drive/screens/drive_screen.dart:307-340`, `Flutter/test/drive_filter_test.dart`.
 - **Defect**: The first visible Drive tile receives a special purple border and shadow without any selection state or functional reason. The highlight also moves between items when filters or ordering change.

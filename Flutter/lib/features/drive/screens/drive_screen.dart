@@ -271,8 +271,7 @@ class _DriveScreenState extends State<DriveScreen>
                           ),
                           delegate: SliverChildBuilderDelegate(
                             (context, index) {
-                              return _buildGridItem(
-                                  context, items[index], index);
+                              return _buildGridItem(context, items[index]);
                             },
                             childCount: items.length,
                           ),
@@ -342,10 +341,7 @@ class _DriveScreenState extends State<DriveScreen>
     );
   }
 
-  Widget _buildGridItem(BuildContext context, DriveItem item, int index) {
-    // Determine if we should highlight this item (e.g. first item borders)
-    final isHighlighted = index == 0;
-
+  Widget _buildGridItem(BuildContext context, DriveItem item) {
     return GestureDetector(
       onTap: () {
         context.read<DriveState>().loadSingleItem(item.id);
@@ -358,17 +354,6 @@ class _DriveScreenState extends State<DriveScreen>
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppRadius.sm),
-          border: isHighlighted
-              ? Border.all(color: context.palette.accentPurple, width: 2)
-              : null,
-          boxShadow: isHighlighted
-              ? [
-                  BoxShadow(
-                    color: context.palette.accentPurple,
-                    blurRadius: 8,
-                  )
-                ]
-              : null,
         ),
         clipBehavior: Clip.antiAlias,
         child: Stack(

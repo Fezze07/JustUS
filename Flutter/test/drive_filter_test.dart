@@ -234,6 +234,27 @@ void main() {
         find.text('Nessun elemento corrisponde a questo filtro'), findsNothing);
   });
 
+  testWidgets('no drive tile receives a special border or glow', (tester) async {
+    await _pumpDrive(tester, [
+      _item(1, 'image'),
+      _item(2, 'image'),
+      _item(3, 'image'),
+    ]);
+
+    final containers = tester.widgetList<Container>(find.descendant(
+      of: find.byType(SliverGrid),
+      matching: find.byType(Container),
+    ));
+    expect(containers, isNotEmpty);
+    for (final container in containers) {
+      final decoration = container.decoration;
+      if (decoration is BoxDecoration) {
+        expect(decoration.border, isNull);
+        expect(decoration.boxShadow, isNull);
+      }
+    }
+  });
+
   testWidgets('a picked drive photo is cropped before it is uploaded',
       (tester) async {
     final dir = Directory.systemTemp.createTempSync('justus_drive_crop');
