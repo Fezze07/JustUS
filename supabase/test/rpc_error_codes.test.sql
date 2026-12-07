@@ -57,6 +57,23 @@ BEGIN
 END;
 $fn$;
 
+-- auth.users rows satisfy users_auth_id_fkey. The signup trigger provisions a
+-- public.users row for each; those are deleted so the explicit fixture ids
+-- below do not collide with users_auth_id_key.
+INSERT INTO auth.users (id, email) VALUES
+  ('00000000-0000-0000-0000-000000009160', 'rpc-codes-self@test.local'),
+  ('00000000-0000-0000-0000-000000009161', 'rpc-codes-target@test.local'),
+  ('00000000-0000-0000-0000-000000009162', 'rpc-codes-busy@test.local'),
+  ('00000000-0000-0000-0000-000000009166', 'rpc-codes-cancel@test.local');
+
+DELETE FROM public.users
+WHERE auth_id IN (
+  '00000000-0000-0000-0000-000000009160',
+  '00000000-0000-0000-0000-000000009161',
+  '00000000-0000-0000-0000-000000009162',
+  '00000000-0000-0000-0000-000000009166'
+);
+
 INSERT INTO public.users (id, auth_id, email) VALUES
   (9160, '00000000-0000-0000-0000-000000009160', 'rpc-codes-self@test.local'),
   (9161, '00000000-0000-0000-0000-000000009161', 'rpc-codes-target@test.local'),

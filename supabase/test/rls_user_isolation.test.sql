@@ -38,6 +38,26 @@ BEGIN;
 --   9001 alice  <-> 9003 carol  : pending, alice sent        (9002)
 --   9004 dave                    : no relationship at all
 -- ---------------------------------------------------------------------------
+-- auth.users rows satisfy users_auth_id_fkey. The signup trigger provisions a
+-- public.users row for each; those are deleted so the explicit fixture ids
+-- below do not collide with users_auth_id_key. The service-role write in
+-- section J also needs auth.users row 9099 to exist.
+INSERT INTO auth.users (id, email) VALUES
+  ('00000000-0000-0000-0000-000000000001', 'alice@rls-test.local'),
+  ('00000000-0000-0000-0000-000000000002', 'bob@rls-test.local'),
+  ('00000000-0000-0000-0000-000000000003', 'carol@rls-test.local'),
+  ('00000000-0000-0000-0000-000000000004', 'dave@rls-test.local'),
+  ('00000000-0000-0000-0000-000000000099', 'service@rls-test.local');
+
+DELETE FROM public.users
+WHERE auth_id IN (
+  '00000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000002',
+  '00000000-0000-0000-0000-000000000003',
+  '00000000-0000-0000-0000-000000000004',
+  '00000000-0000-0000-0000-000000000099'
+);
+
 INSERT INTO public.users (id, auth_id, email) VALUES
   (9001, '00000000-0000-0000-0000-000000000001', 'alice@rls-test.local'),
   (9002, '00000000-0000-0000-0000-000000000002', 'bob@rls-test.local'),

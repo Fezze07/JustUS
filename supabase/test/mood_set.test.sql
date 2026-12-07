@@ -13,6 +13,15 @@
 
 BEGIN;
 
+-- auth.users rows satisfy users_auth_id_fkey. The signup trigger provisions a
+-- public.users row for each; those are deleted so the explicit fixture ids
+-- below do not collide with users_auth_id_key.
+INSERT INTO auth.users (id, email) VALUES
+  ('00000000-0000-0000-0000-000000000301', 'mood-set@test.local');
+
+DELETE FROM public.users
+WHERE auth_id IN ('00000000-0000-0000-0000-000000000301');
+
 INSERT INTO public.users (id, auth_id, email) VALUES
   (9301, '00000000-0000-0000-0000-000000000301', 'mood-set@test.local');
 

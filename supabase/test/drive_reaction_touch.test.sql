@@ -23,6 +23,19 @@ BEGIN;
 --   because now() is transaction-stable and one reused row cannot show a second
 --   advance inside this single test transaction.
 -- ---------------------------------------------------------------------------
+-- auth.users rows satisfy users_auth_id_fkey. The signup trigger provisions a
+-- public.users row for each; those are deleted so the explicit fixture ids
+-- below do not collide with users_auth_id_key.
+INSERT INTO auth.users (id, email) VALUES
+  ('00000000-0000-0000-0000-000000000101', 'alice@reaction-test.local'),
+  ('00000000-0000-0000-0000-000000000102', 'bob@reaction-test.local');
+
+DELETE FROM public.users
+WHERE auth_id IN (
+  '00000000-0000-0000-0000-000000000101',
+  '00000000-0000-0000-0000-000000000102'
+);
+
 INSERT INTO public.users (id, auth_id, email) VALUES
   (9101, '00000000-0000-0000-0000-000000000101', 'alice@reaction-test.local'),
   (9102, '00000000-0000-0000-0000-000000000102', 'bob@reaction-test.local');

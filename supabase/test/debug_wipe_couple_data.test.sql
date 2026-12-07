@@ -25,6 +25,23 @@ BEGIN;
 -- Carol is the unpaired case: no accepted partnership, only a pending
 -- invitation. Her wipe must clear her own rows and leave Dave's untouched.
 -- ---------------------------------------------------------------------------
+-- auth.users rows satisfy users_auth_id_fkey. The signup trigger provisions a
+-- public.users row for each; those are deleted so the explicit fixture ids
+-- below do not collide with users_auth_id_key.
+INSERT INTO auth.users (id, email) VALUES
+  ('00000000-0000-0000-0000-000000009101', 'alice@wipe-test.local'),
+  ('00000000-0000-0000-0000-000000009102', 'bob@wipe-test.local'),
+  ('00000000-0000-0000-0000-000000009103', 'carol@wipe-test.local'),
+  ('00000000-0000-0000-0000-000000009104', 'dave@wipe-test.local');
+
+DELETE FROM public.users
+WHERE auth_id IN (
+  '00000000-0000-0000-0000-000000009101',
+  '00000000-0000-0000-0000-000000009102',
+  '00000000-0000-0000-0000-000000009103',
+  '00000000-0000-0000-0000-000000009104'
+);
+
 INSERT INTO public.users (id, auth_id, email) VALUES
   (9101, '00000000-0000-0000-0000-000000009101', 'alice@wipe-test.local'),
   (9102, '00000000-0000-0000-0000-000000009102', 'bob@wipe-test.local'),

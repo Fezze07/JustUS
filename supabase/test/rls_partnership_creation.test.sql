@@ -60,6 +60,27 @@ END $$;
 --   9005 erin   : free, profile code ERIN55
 --   9006 frank  : free, profile code FRANK6
 -- ---------------------------------------------------------------------------
+-- auth.users rows satisfy users_auth_id_fkey. The signup trigger provisions a
+-- public.users row for each; those are deleted so the explicit fixture ids
+-- below do not collide with users_auth_id_key.
+INSERT INTO auth.users (id, email) VALUES
+  ('00000000-0000-0000-0000-000000000001', 'alice@partnership-test.local'),
+  ('00000000-0000-0000-0000-000000000002', 'bob@partnership-test.local'),
+  ('00000000-0000-0000-0000-000000000003', 'carol@partnership-test.local'),
+  ('00000000-0000-0000-0000-000000000004', 'dave@partnership-test.local'),
+  ('00000000-0000-0000-0000-000000000005', 'erin@partnership-test.local'),
+  ('00000000-0000-0000-0000-000000000006', 'frank@partnership-test.local');
+
+DELETE FROM public.users
+WHERE auth_id IN (
+  '00000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000002',
+  '00000000-0000-0000-0000-000000000003',
+  '00000000-0000-0000-0000-000000000004',
+  '00000000-0000-0000-0000-000000000005',
+  '00000000-0000-0000-0000-000000000006'
+);
+
 INSERT INTO public.users (id, auth_id, email) VALUES
   (9001, '00000000-0000-0000-0000-000000000001', 'alice@partnership-test.local'),
   (9002, '00000000-0000-0000-0000-000000000002', 'bob@partnership-test.local'),
@@ -427,6 +448,16 @@ END $$;
 --    so it neither blocks the sender nor collides with the re-invite.
 -- ---------------------------------------------------------------------------
 RESET request.jwt.claims;
+INSERT INTO auth.users (id, email) VALUES
+  ('00000000-0000-0000-0000-000000000007', 'eve@partnership-test.local'),
+  ('00000000-0000-0000-0000-000000000008', 'grace@partnership-test.local');
+
+DELETE FROM public.users
+WHERE auth_id IN (
+  '00000000-0000-0000-0000-000000000007',
+  '00000000-0000-0000-0000-000000000008'
+);
+
 INSERT INTO public.users (id, auth_id, email) VALUES
   (9007, '00000000-0000-0000-0000-000000000007', 'eve@partnership-test.local'),
   (9008, '00000000-0000-0000-0000-000000000008', 'grace@partnership-test.local');
