@@ -18,6 +18,9 @@ class _FakeAuthRepository extends AuthRepository {
   sb.Session? sessionToReturn;
   int signOutCalls = 0;
 
+  /// Completes when the confirmation handler revokes the temp session.
+  final Completer<void> signOutCompleted = Completer<void>();
+
   @override
   sb.Session? get currentSession => sessionToReturn;
 
@@ -59,6 +62,12 @@ class _FakeAuthRepository extends AuthRepository {
   Future<void> signOut() async {
     signOutCalls += 1;
     sessionToReturn = null;
+    // Complete one microtask later: the awaiting confirmation handler resumes
+    // first and applies its pending email/message before this signal resumes
+    // the test.
+    scheduleMicrotask(() {
+      if (!signOutCompleted.isCompleted) signOutCompleted.complete();
+    });
   }
 }
 
@@ -133,9 +142,9 @@ void main() {
       sb.AuthChangeEvent.signedIn,
       _sessionFor('mario@example.com'),
     ));
-    // Let the async listener body fully execute.
-    await Future<void>.delayed(Duration.zero);
-    await Future<void>.delayed(Duration.zero);
+    // The handler revokes the session inside the confirmation; the signal is
+    // raised after its pending email/message continuation has run.
+    await repo.signOutCompleted.future;
 
     expect(repo.signOutCalls, 1,
         reason: 'Session must be immediately revoked after confirmation');
@@ -186,12 +195,21 @@ void main() {
     final authState = AuthState(authRepo: repo);
     await authState.init();
 
+    // Both branches are synchronous no-ops, so awaiting delivery to a second
+    // listener (registered after AuthState's) proves the handler ran.
+    final delivered = Completer<void>();
+    var deliveredCount = 0;
+    final subscription = repo.authChanges.stream.listen((_) {
+      deliveredCount++;
+      if (deliveredCount == 2 && !delivered.isCompleted) delivered.complete();
+    });
+    addTearDown(subscription.cancel);
+
     repo.authChanges.add(
         const sb.AuthState(sb.AuthChangeEvent.tokenRefreshed, null));
     repo.authChanges.add(
         const sb.AuthState(sb.AuthChangeEvent.signedOut, null));
-    await Future<void>.delayed(Duration.zero);
-    await Future<void>.delayed(Duration.zero);
+    await delivered.future;
 
     expect(authState.consumePendingLoginEmail(), isNull);
     expect(authState.message, isNull);
@@ -211,15 +229,16 @@ void main() {
     await authState.init();
     await authState.register('anna@example.com', 'Password1!', 'Anna');
 
-    // Simulate the signedIn event and wait for the async listener body.
-    await tester.runAsync(() async {
-      repo.authChanges.add(sb.AuthState(
-        sb.AuthChangeEvent.signedIn,
-        _sessionFor('anna@example.com'),
-      ));
-      await Future<void>.delayed(Duration.zero);
-      await Future<void>.delayed(Duration.zero);
-    });
+    // Simulate the signedIn event. The confirmation handler only awaits
+    // microtask-backed storage and the fake signOut, so one pump runs it to
+    // completion; there is no real async work to wrap in runAsync.
+    repo.authChanges.add(sb.AuthState(
+      sb.AuthChangeEvent.signedIn,
+      _sessionFor('anna@example.com'),
+    ));
+    await tester.pump();
+    expect(repo.signOutCalls, 1,
+        reason: 'The auth listener must have revoked the session before mount');
 
     // Now _pendingLoginEmail is set; mount the LoginScreen.
     await tester.pumpWidget(
