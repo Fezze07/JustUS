@@ -19,7 +19,15 @@ class CompressionService {
 
     if (result == null) return file;
 
-    return File(result.path);
+    final compressed = File(result.path);
+    // Sub-byte savings are not worth transcoding to a new container; keep the
+    // original and drop the generated copy so nothing leaks.
+    if (await compressed.length() >= await file.length()) {
+      await deleteGenerated(compressed, file);
+      return file;
+    }
+
+    return compressed;
   }
 
   /// Produces a small (<=320px) low-res JPEG thumbnail for gallery grids.

@@ -25,10 +25,15 @@ Future<List<String>> _captureLogs(Future<void> Function() body) async {
 /// Stands in for the native compressor: writes a real file at the requested
 /// target path and records it, so the test can prove cleanup happened.
 class _FakeImageCompress extends UnsupportedFlutterImageCompress {
-  _FakeImageCompress({this.failThumbnail = false, this.emptyThumbnail = false});
+  _FakeImageCompress({
+    this.failThumbnail = false,
+    this.emptyThumbnail = false,
+    this.compressedSize = 1024,
+  });
 
   final bool failThumbnail;
   final bool emptyThumbnail;
+  final int compressedSize;
   final List<String> generated = [];
 
   @override
@@ -56,7 +61,7 @@ class _FakeImageCompress extends UnsupportedFlutterImageCompress {
       return XFile(target.path);
     }
 
-    await target.writeAsBytes(List<int>.filled(1024, 0));
+    await target.writeAsBytes(List<int>.filled(compressedSize, 0));
     generated.add(target.path);
     return XFile(target.path);
   }
@@ -491,6 +496,51 @@ void main() {
     expect(failure, contains('uploadId='));
     expect(failure, contains('totalDurationMs='));
     expect(failure, contains('API-FAIL-001'));
+  });
+
+  group('compressImage only keeps a real saving', () {
+    late Directory dir;
+    late File original;
+
+    setUp(() async {
+      dir = Directory.systemTemp.createTempSync('justus_compress_image');
+      original = File('${dir.path}/original.jpg');
+      await original.writeAsBytes(List<int>.filled(2048, 7));
+    });
+
+    tearDown(() {
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+
+    test('a smaller compressed file replaces the original', () async {
+      FlutterImageCompressPlatform.instance =
+          _FakeImageCompress(compressedSize: 512);
+
+      final result = await CompressionService.compressImage(original);
+
+      expect(result.path, isNot(original.path));
+      expect(result.lengthSync(), 512);
+      expect(original.lengthSync(), 2048);
+
+      // compressImage hands the temp file to the caller, who owns cleanup.
+      await result.delete();
+    });
+
+    for (final size in [2048, 4096]) {
+      test('a $size-byte output is discarded and the original is returned',
+          () async {
+        final compressor = _FakeImageCompress(compressedSize: size);
+        FlutterImageCompressPlatform.instance = compressor;
+
+        final result = await CompressionService.compressImage(original);
+
+        expect(result.path, original.path);
+        expect(result.existsSync(), isTrue);
+        expect(File(compressor.generated.single).existsSync(), isFalse);
+      });
+    }
   });
 
   test('createVideoThumbnail deletes the extracted video frame', () async {
