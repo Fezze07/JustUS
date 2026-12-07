@@ -18,12 +18,9 @@ BEGIN
   IF FOUND
      AND v_target.status = 'pending'
      AND v_target.user_id_2 = v_caller_id
-     AND EXISTS (
-       SELECT 1
-       FROM public.partnerships p2
-       WHERE p2.id <> p_partnership_id
-         AND p2.status IN ('accepted', 'cancelled')
-         AND (p2.user_id_1 = v_caller_id OR p2.user_id_2 = v_caller_id)
+     AND v_target.created_at >= now() - interval '30 days'
+     AND private.partnership_active_conflict(
+       p_partnership_id, v_target.user_id_1, v_target.user_id_2
      ) THEN
     RAISE EXCEPTION 'API-VALIDATION-012: A user may only be in one active partnership'
       USING ERRCODE = '42501';

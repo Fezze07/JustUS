@@ -121,7 +121,7 @@ The cancellation RPCs raise `API-VALIDATION-010`…`014` inside the Postgres exc
 | :--- | :--- | :--- | :--- |
 | `API-VALIDATION-010` | `apiValidation010` | `error_apiValidation010` | Request blocked: no matching accepted partnership / caller not a member |
 | `API-VALIDATION-011` | `apiValidation011` | `error_apiValidation011` | Revert blocked: nothing cancelled for this caller |
-| `API-VALIDATION-012` | `apiValidation012` | `error_apiValidation012` | Accept blocked: wrong actor/status, or recipient already paired |
+| `API-VALIDATION-012` | `apiValidation012` | `error_apiValidation012` | Accept blocked: wrong actor/status, or sender/recipient already paired |
 | `API-VALIDATION-013` | `apiValidation013` | `error_apiValidation013` | 24-hour cooldown after a partner decline |
 | `API-VALIDATION-014` | `apiValidation014` | `error_apiValidation014` | Cancellation request expired |
 

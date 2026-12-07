@@ -83,6 +83,7 @@
     "public/functions/notification_outbox_claim.sql",
     "public/functions/media_complete_drive_upload.sql",
     "public/functions/notification_outbox_enqueue.sql",
+    "private/functions/partnership_active_conflict.sql",
     "_cluster/publications.sql"
   ],
   "profile": "supabase",
@@ -94,6 +95,7 @@
     "auth/tables/users.sql",
     "private/functions/current_profile_id.sql",
     "private/functions/is_related_user.sql",
+    "private/functions/partnership_active_conflict.sql",
     "private/schema.sql",
     "public/default_privileges.sql",
     "public/functions/debug_wipe_couple_data.sql",

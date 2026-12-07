@@ -74,7 +74,7 @@ The Supabase RPCs raise validation failures as Postgres exceptions whose message
 
 - `-010` — request blocked: no `accepted` partnership with that id belongs to the caller (SQLSTATE `42501`).
 - `-011` — revert blocked: no `cancelled` row for the caller (SQLSTATE `42501`).
-- `-012` — accept blocked: wrong actor/status or requester (SQLSTATE `42501`); `partnership_accept` also raises it when the recipient already holds another accepted/cancelled pair.
+- `-012` — accept blocked: wrong actor/status or requester (SQLSTATE `42501`); `partnership_accept` also raises it when either participant already holds another accepted/cancelled pair.
 - `-013` — request blocked by the 24-hour cooldown after a partner decline (SQLSTATE `P0001`).
 - `-014` — accept blocked because the request expired (SQLSTATE `P0001`).
 

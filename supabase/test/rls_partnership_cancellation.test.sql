@@ -23,8 +23,8 @@
 --     rejects expiries outside the next 7 days;
 --   * any other status change is rejected (`API-VALIDATION-012`);
 --   * pending -> accepted is still recipient-only (`API-VALIDATION-008`) and
---     refuses a recipient who already holds another accepted/cancelled row
---     (`API-VALIDATION-012`);
+--     refuses a request whose sender or recipient already holds another
+--     accepted/cancelled row (`API-VALIDATION-012`);
 --   * a partner decline records `cancel_declined_at`, while a requester
 --     restore, the service-role expiry path and every other update preserve
 --     it, so a client cannot clear or forge the cooldown;
@@ -47,9 +47,9 @@
 --
 -- Sections A (request, raw and RPC), B (delete), C (revert), D (cooldown),
 -- E (tamper), G (expiry), K (cancellation read), L (push partner), F
--- (accept by partner), I (double-accept guard, cancelled-sender freeze,
--- paired/cancelled-recipient refusal) and the J mood checks; H (11.1/11.2)
--- belongs to a later item.
+-- (accept by partner), I (double-accept guard, sender-pairing guard,
+-- cancelled-sender freeze, paired/cancelled-recipient refusal) and the J mood
+-- checks; H (11.1/11.2) belongs to a later item.
 --
 -- RLS limits UPDATE to the two members, so a non-member's UPDATE matches zero
 -- rows instead of reaching the trigger; those cases assert the row is
@@ -76,7 +76,9 @@ END $$;
 -- ---------------------------------------------------------------------------
 -- Fixtures (inserted as superuser, which bypasses RLS)
 --   9101 alice / 9102 bob / 9103 carol / 9104 dave / 9105 erin / 9106 frank
---   9107 grace (free: no partnership row, used for 11.13)
+--   9107 grace / 9108 henry / 9109 ivy / 9110 jack
+--   9107-9110 are free (no partnership row): 9107 serves 11.13, while
+--   9108-9110 drive the double-accept and sender-pairing regressions in I.
 --   alice-bob   accepted  (request by user_id_1, then member revert)
 --   carol-dave  accepted  (request by user_id_2, then partner revert)
 --   alice-carol pending   (revert of a non-cancelled row)
@@ -90,7 +92,10 @@ INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-0000-0000-000000000104', 'dave@cancellation-test.local'),
   ('00000000-0000-0000-0000-000000000105', 'erin@cancellation-test.local'),
   ('00000000-0000-0000-0000-000000000106', 'frank@cancellation-test.local'),
-  ('00000000-0000-0000-0000-000000000107', 'grace@cancellation-test.local');
+  ('00000000-0000-0000-0000-000000000107', 'grace@cancellation-test.local'),
+  ('00000000-0000-0000-0000-000000000108', 'henry@cancellation-test.local'),
+  ('00000000-0000-0000-0000-000000000109', 'ivy@cancellation-test.local'),
+  ('00000000-0000-0000-0000-000000000110', 'jack@cancellation-test.local');
 DELETE FROM public.users
 WHERE auth_id IN (
   '00000000-0000-0000-0000-000000000101',
@@ -99,7 +104,10 @@ WHERE auth_id IN (
   '00000000-0000-0000-0000-000000000104',
   '00000000-0000-0000-0000-000000000105',
   '00000000-0000-0000-0000-000000000106',
-  '00000000-0000-0000-0000-000000000107'
+  '00000000-0000-0000-0000-000000000107',
+  '00000000-0000-0000-0000-000000000108',
+  '00000000-0000-0000-0000-000000000109',
+  '00000000-0000-0000-0000-000000000110'
 );
 
 INSERT INTO public.users (id, auth_id, email) VALUES
@@ -109,7 +117,10 @@ INSERT INTO public.users (id, auth_id, email) VALUES
   (9104, '00000000-0000-0000-0000-000000000104', 'dave@cancellation-test.local'),
   (9105, '00000000-0000-0000-0000-000000000105', 'erin@cancellation-test.local'),
   (9106, '00000000-0000-0000-0000-000000000106', 'frank@cancellation-test.local'),
-  (9107, '00000000-0000-0000-0000-000000000107', 'grace@cancellation-test.local');
+  (9107, '00000000-0000-0000-0000-000000000107', 'grace@cancellation-test.local'),
+  (9108, '00000000-0000-0000-0000-000000000108', 'henry@cancellation-test.local'),
+  (9109, '00000000-0000-0000-0000-000000000109', 'ivy@cancellation-test.local'),
+  (9110, '00000000-0000-0000-0000-000000000110', 'jack@cancellation-test.local');
 
 INSERT INTO public.user_profiles (user_id, display_name, partnership_code) VALUES
   (9101, 'Alice', 'CAL101'),
@@ -118,7 +129,10 @@ INSERT INTO public.user_profiles (user_id, display_name, partnership_code) VALUE
   (9104, 'Dave',  'CAL104'),
   (9105, 'Erin',  'CAL105'),
   (9106, 'Frank', 'CAL106'),
-  (9107, 'Grace', 'CAL107');
+  (9107, 'Grace', 'CAL107'),
+  (9108, 'Henry', 'CAL108'),
+  (9109, 'Ivy',   'CAL109'),
+  (9110, 'Jack',  'CAL110');
 
 INSERT INTO public.partnerships (user_id_1, user_id_2, status, cancel_declined_at) VALUES
   (9101, 9102, 'accepted', NULL),
@@ -1364,20 +1378,22 @@ BEGIN
 END $$;
 
 -- I1b. two pending rows: the first direct accept succeeds, the second is
--- rejected by the guard trigger (B.7).
+-- rejected by the guard trigger (B.7). The senders are free so the first
+-- accept passes the both-participants check; only the recipient (9107) becomes
+-- paired between the two updates.
 RESET ROLE;
 RESET request.jwt.claims;
 INSERT INTO public.partnerships (user_id_1, user_id_2, status) VALUES
-  (9101, 9107, 'pending'),
-  (9105, 9107, 'pending');
+  (9108, 9107, 'pending'),
+  (9109, 9107, 'pending');
 DO $$
 DECLARE
   v_first integer;
   v_second integer;
   v_state text;
 BEGIN
-  SELECT id INTO v_first FROM public.partnerships WHERE user_id_1 = 9101 AND user_id_2 = 9107;
-  SELECT id INTO v_second FROM public.partnerships WHERE user_id_1 = 9105 AND user_id_2 = 9107;
+  SELECT id INTO v_first FROM public.partnerships WHERE user_id_1 = 9108 AND user_id_2 = 9107;
+  SELECT id INTO v_second FROM public.partnerships WHERE user_id_1 = 9109 AND user_id_2 = 9107;
 
   SET LOCAL ROLE authenticated;
   SET LOCAL request.jwt.claims TO '{"sub":"00000000-0000-0000-0000-000000000107"}';
@@ -1403,6 +1419,65 @@ BEGIN
   END IF;
 
   DELETE FROM public.partnerships WHERE id IN (v_first, v_second);
+END $$;
+
+-- I1c. sender-pairing regression (34.2). A -> B stays pending while C -> A is
+-- created. Once A accepts C -> A, B can no longer accept A -> B because the
+-- RPC and the guard trigger now check both participants of the target row. The
+-- rejection is verified through the RPC and a direct UPDATE, and A must never
+-- hold more than one accepted/cancelled row.
+RESET ROLE;
+RESET request.jwt.claims;
+INSERT INTO public.partnerships (user_id_1, user_id_2, status) VALUES
+  (9108, 9109, 'pending'),
+  (9110, 9108, 'pending');
+DO $$
+DECLARE
+  v_ab integer;
+  v_ca integer;
+  v_state text;
+BEGIN
+  SELECT id INTO v_ab FROM public.partnerships WHERE user_id_1 = 9108 AND user_id_2 = 9109;
+  SELECT id INTO v_ca FROM public.partnerships WHERE user_id_1 = 9110 AND user_id_2 = 9108;
+
+  -- A (9108) accepts C -> A (A is user_id_2).
+  SET LOCAL ROLE authenticated;
+  SET LOCAL request.jwt.claims TO '{"sub":"00000000-0000-0000-0000-000000000108"}';
+  v_state := pg_temp.rls_try(format('SELECT public.partnership_accept(%s)', v_ca));
+  IF v_state IS NOT NULL THEN
+    RAISE EXCEPTION 'I1c failed: A could not accept C -> A: %', v_state;
+  END IF;
+  IF (SELECT status FROM public.partnerships WHERE id = v_ca) IS DISTINCT FROM 'accepted' THEN
+    RAISE EXCEPTION 'I1c failed: C -> A was not accepted';
+  END IF;
+
+  -- B (9109) cannot accept A -> B now that A is paired, through the RPC...
+  SET LOCAL request.jwt.claims TO '{"sub":"00000000-0000-0000-0000-000000000109"}';
+  v_state := pg_temp.rls_try(format('SELECT public.partnership_accept(%s)', v_ab));
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'I1c failed: the RPC double-accept gave %, expected 42501', coalesce(v_state, 'no error');
+  END IF;
+
+  -- ...and through a direct UPDATE (the guard trigger enforces the same rule).
+  v_state := pg_temp.rls_try(format($q$
+    UPDATE public.partnerships SET status = 'accepted' WHERE id = %s$q$, v_ab));
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'I1c failed: the direct double-accept gave %, expected 42501', coalesce(v_state, 'no error');
+  END IF;
+
+  RESET ROLE;
+  RESET request.jwt.claims;
+
+  IF (SELECT status FROM public.partnerships WHERE id = v_ab) IS DISTINCT FROM 'pending' THEN
+    RAISE EXCEPTION 'I1c failed: A -> B stopped being pending';
+  END IF;
+  IF (SELECT count(*) FROM public.partnerships
+       WHERE status IN ('accepted', 'cancelled')
+         AND (user_id_1 = 9108 OR user_id_2 = 9108)) <> 1 THEN
+    RAISE EXCEPTION 'I1c failed: A does not hold exactly one accepted/cancelled partnership';
+  END IF;
+
+  DELETE FROM public.partnerships WHERE id IN (v_ab, v_ca);
 END $$;
 
 -- I2. a cancelled sender cannot start a new pairing (B.8).
@@ -1649,7 +1724,7 @@ DO $$
 DECLARE
   v_auth_id uuid;
 BEGIN
-  SELECT auth_user_id INTO v_auth_id FROM public.users WHERE id = 9103;
+  SELECT auth_id INTO v_auth_id FROM public.users WHERE id = 9103;
 
   DELETE FROM auth.users WHERE id = v_auth_id;
 
@@ -1660,4 +1735,4 @@ END $$;
 
 ROLLBACK;
 
-SELECT 'partnership-cancellation: passed (A request by either member, A RPC request by either member/non-member/anon/second request, A-post non-member/anon unchanged, B accepted/cancelled delete denied for both members, B pending delete works, B anon denied/no anon DELETE or TRUNCATE, C requester/partner revert via RPC, C partner decline timestamp, C raw PATCH cannot clear/forge it, C non-member denied raw/RPC, C revert of non-cancelled denied raw/RPC, C service-role revert keeps it, C requester restore keeps it, D cooldown blocks then allows, E tamper denied, E ordinary update allowed, G expiry reverts only expired, G expiry backend-only, K requester/partner read, K non-member empty, K lazy expiry, L push partner both ways/NULL/client denied, F requester cannot accept, F partner accepts and cascades, F expired accept rejected, J mood cascade, J mood_set partnership attach/null, J mood policy foreign/pending rejected, I paired recipient cannot accept a second request, I cancelled sender cannot start a new pairing, I paired/cancelled recipient cannot be invited, M auth.users delete cascade, final state)' AS result;
+SELECT 'partnership-cancellation: passed (A request by either member, A RPC request by either member/non-member/anon/second request, A-post non-member/anon unchanged, B accepted/cancelled delete denied for both members, B pending delete works, B anon denied/no anon DELETE or TRUNCATE, C requester/partner revert via RPC, C partner decline timestamp, C raw PATCH cannot clear/forge it, C non-member denied raw/RPC, C revert of non-cancelled denied raw/RPC, C service-role revert keeps it, C requester restore keeps it, D cooldown blocks then allows, E tamper denied, E ordinary update allowed, G expiry reverts only expired, G expiry backend-only, K requester/partner read, K non-member empty, K lazy expiry, L push partner both ways/NULL/client denied, F requester cannot accept, F partner accepts and cascades, F expired accept rejected, J mood cascade, J mood_set partnership attach/null, J mood policy foreign/pending rejected, I paired recipient cannot accept a second request, I paired sender cannot be accepted by the recipient, I cancelled sender cannot start a new pairing, I paired/cancelled recipient cannot be invited, M auth.users delete cascade, final state)' AS result;
