@@ -2,13 +2,13 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "1. Telefono Fede (69NRV4HMY5NN6PAA)",
+      "label": "1. Telefono Fede (3H161A002UW00000)",
       "type": "process",
       "command": "powershell",
       "args": [
         "-NoExit",
         "-Command",
-        "cd F:\\JustUS\\Flutter; flutter pub get; flutter run -d 69NRV4HMY5NN6PAA"
+        "cd F:\\JustUS\\Flutter; flutter pub get; flutter run -d 3H161A002UW00000"
       ],
       "problemMatcher": [],
       "presentation": {

@@ -164,8 +164,8 @@ class _DriveScreenState extends State<DriveScreen>
                           VPFilterChip(
                               label: context.loc.drive_filterAudio,
                               isActive: _filter == _DriveFilter.audio,
-                              onTap: () => setState(
-                                  () => _filter = _DriveFilter.audio)),
+                              onTap: () =>
+                                  setState(() => _filter = _DriveFilter.audio)),
                           const SizedBox(width: 12),
                           VPFilterChip(
                               label: context.loc.drive_filterPdf,
@@ -330,7 +330,8 @@ class _DriveScreenState extends State<DriveScreen>
 
           // Upload FAB
           Positioned(
-            bottom: 32,
+            // Keep clear of the floating nav, which is lifted by the inset.
+            bottom: 32 + MediaQuery.paddingOf(context).bottom,
             right: 24,
             child: _buildFloatingActionButton(),
           ),

@@ -127,6 +127,7 @@ class MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final needsPartner = context.select<AuthState, bool>(
         (a) => a.isLoggedIn && !a.hasPartner);
     if (needsPartner) {
@@ -168,7 +169,8 @@ class MainShellState extends State<MainShell> {
             Positioned(
               left: 0,
               right: 0,
-              bottom: 0,
+              // Lift the bar above the system navigation area.
+              bottom: bottomInset,
               child: HomeBottomNav(
                 currentIndex: _currentIndex,
                 onIndexChanged: (index) {

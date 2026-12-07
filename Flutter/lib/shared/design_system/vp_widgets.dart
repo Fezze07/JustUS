@@ -53,8 +53,8 @@ abstract class VpWidgets {
       border: Border.all(
         color: borderColor ?? context.palette.border,
       ),
-      boxShadow:
-          boxShadow ?? [VpWidgets.boxShadow(context, offset: const Offset(0, 10))],
+      boxShadow: boxShadow ??
+          [VpWidgets.boxShadow(context, offset: const Offset(0, 10))],
     );
   }
 }
@@ -604,7 +604,10 @@ class VPAuthLayout extends StatelessWidget {
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: [AppPalette.brandGradientStart, AppPalette.brandNeonPurple],
+                      colors: [
+                        AppPalette.brandGradientStart,
+                        AppPalette.brandNeonPurple
+                      ],
                     ),
                   ),
                   child: Stack(
@@ -640,38 +643,42 @@ class VPAuthLayout extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.only(bottom: AppSpacing.xl),
                           child: Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(AppSpacing.md),
-                                  decoration: BoxDecoration(
-                                    color: AppPalette.brandHeroGlass,
-                                    borderRadius:
-                                        BorderRadius.circular(AppRadius.lg),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Container(
+                                    padding:
+                                        const EdgeInsets.all(AppSpacing.md),
+                                    decoration: BoxDecoration(
+                                      color: AppPalette.brandHeroGlass,
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.lg),
+                                    ),
+                                    child: const Icon(Icons.favorite,
+                                        color: Colors.white, size: 48),
                                   ),
-                                  child: const Icon(Icons.favorite,
-                                      color: Colors.white, size: 48),
-                                ),
-                                const SizedBox(height: AppSpacing.md),
-                                Text(
-                                  context.loc.appTitle,
-                                  style: VpWidgets.googleFont(
-                                    fontSize: 40,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.white,
-                                    letterSpacing: 1,
+                                  const SizedBox(height: AppSpacing.md),
+                                  Text(
+                                    context.loc.appTitle,
+                                    style: VpWidgets.googleFont(
+                                      fontSize: 40,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                      letterSpacing: 1,
+                                    ),
                                   ),
-                                ),
-                                Text(
-                                  context.loc.appTagline,
-                                  style: VpWidgets.googleFont(
-                                    fontSize: 14,
-                                    color: Colors.white70,
-                                    fontWeight: FontWeight.w500,
+                                  Text(
+                                    context.loc.appTagline,
+                                    style: VpWidgets.googleFont(
+                                      fontSize: 14,
+                                      color: Colors.white70,
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -725,7 +732,11 @@ class VPAuthLayout extends StatelessWidget {
                         ...children,
                         const Spacer(),
                         if (footer != null) footer!,
-                        const SizedBox(height: AppSpacing.xl),
+                        // Keeps the footer tappable above the system nav area.
+                        SizedBox(
+                          height: AppSpacing.xl +
+                              MediaQuery.paddingOf(context).bottom,
+                        ),
                       ],
                     ),
                   ),

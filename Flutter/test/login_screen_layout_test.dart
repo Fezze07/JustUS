@@ -9,9 +9,11 @@ void main() {
     WidgetTester tester,
     Widget screen, {
     required Size size,
+    double bottomInset = 0,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
+    tester.view.padding = FakeViewPadding(bottom: bottomInset);
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
@@ -39,9 +41,8 @@ void main() {
   void expectHeaderSpacing(WidgetTester tester, String title) {
     final headerBottom = tester.getBottomLeft(header).dy;
     final titleTop = tester.getTopLeft(find.text(title)).dy;
-    final taglineBottom = tester
-        .getBottomLeft(find.text('Uno spazio privato per la coppia'))
-        .dy;
+    final taglineBottom =
+        tester.getBottomLeft(find.text('Uno spazio privato per la coppia')).dy;
 
     // Form title starts at least AppSpacing.xl below the header.
     expect(titleTop - headerBottom, greaterThanOrEqualTo(AppSpacing.xl));
@@ -79,5 +80,20 @@ void main() {
     );
 
     expectHeaderSpacing(tester, 'Unisciti a JustUS');
+  });
+
+  testWidgets('login footer clears the system navigation inset',
+      (tester) async {
+    const bottomInset = 48.0;
+    await pumpAuthScreen(
+      tester,
+      const LoginScreen(),
+      size: const Size(800, 900),
+      bottomInset: bottomInset,
+    );
+
+    final footerBottom = tester.getBottomLeft(find.text('Registrati')).dy;
+    expect(footerBottom, lessThanOrEqualTo(900 - bottomInset - AppSpacing.xl));
+    expect(tester.takeException(), isNull);
   });
 }
