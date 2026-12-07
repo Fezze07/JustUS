@@ -191,7 +191,6 @@ class _ProfileScreenState extends State<ProfileScreen>
   @override
   Widget build(BuildContext context) {
     return VPScaffold(
-      backgroundColor: context.palette.surfaceSunken,
       showAppBar: false,
       body: Selector<ProfileState,
           (User?, User?, bool, DateTime?, String?, String)>(
@@ -366,7 +365,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                         activeThumbColor: context.palette.onPrimary,
                         activeTrackColor: context.palette.primary,
                         inactiveThumbColor: context.palette.contentTertiary,
-                        inactiveTrackColor: context.palette.surfaceSunken,
+                        inactiveTrackColor: context.palette.track,
                       ),
                       color: context.palette.primary,
                     ),
@@ -385,7 +384,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                         activeThumbColor: context.palette.onPrimary,
                         activeTrackColor: context.palette.primary,
                         inactiveThumbColor: context.palette.contentTertiary,
-                        inactiveTrackColor: context.palette.surfaceSunken,
+                        inactiveTrackColor: context.palette.track,
                       ),
                       color: context.palette.primary,
                     ),
@@ -471,7 +470,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                     .copyWith(
                                       primary: context.palette.accentPurple,
                                       onPrimary: context.palette.onPrimary,
-                                      surface: context.palette.surfaceSunken,
+                                      surface: context.palette.surface,
                                     ),
                               ),
                               child: child!,
@@ -560,7 +559,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                       child: Container(
                         padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
-                          color: context.palette.surfaceSunken,
+                          color: context.palette.surfaceElevated,
                           borderRadius: BorderRadius.circular(AppRadius.md),
                           border: Border.all(
                               color: context.palette.danger.withValues(alpha: 0.5)),
@@ -615,7 +614,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                     child: Container(
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: context.palette.surfaceSunken,
+                        color: context.palette.surfaceElevated,
                         borderRadius: BorderRadius.circular(AppRadius.md),
                         border: Border.all(
                             color:

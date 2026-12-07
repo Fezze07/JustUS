@@ -117,7 +117,7 @@ class VPSettingTile extends StatelessWidget {
                   width: AppDims.iconBox,
                   height: AppDims.iconBox,
                   decoration: BoxDecoration(
-                    color: palette.surfaceSunken,
+                    color: palette.surfaceElevated,
                     borderRadius: BorderRadius.circular(AppRadius.md),
                     border: Border.all(color: color.withValues(alpha: 0.2)),
                   ),

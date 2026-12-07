@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:justus/all_imports.dart';
 import 'test_helpers/mock_path_provider.dart';
 import 'test_helpers/mock_secure_storage.dart';
+import 'test_helpers/root_background.dart';
 import 'test_helpers/settle_helpers.dart';
 import 'test_helpers/test_png.dart';
 
@@ -54,7 +55,7 @@ DriveItem _item(int id, String type, {int isFavorite = 0}) {
 }
 
 Future<void> _pumpDrive(WidgetTester tester, List<DriveItem> items,
-    {DriveState? state}) async {
+    {DriveState? state, ThemeData? theme}) async {
   final driveState =
       state ?? DriveState(repository: _FakeDriveRepository(items));
 
@@ -70,7 +71,7 @@ Future<void> _pumpDrive(WidgetTester tester, List<DriveItem> items,
     ChangeNotifierProvider<DriveState>.value(
       value: driveState,
       child: MaterialApp(
-        theme: AppTheme.dark,
+        theme: theme ?? AppTheme.dark,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('it'),
@@ -252,6 +253,17 @@ void main() {
         expect(decoration.border, isNull);
         expect(decoration.boxShadow, isNull);
       }
+    }
+  });
+
+  testWidgets('the drive background is the canvas in both themes',
+      (tester) async {
+    for (final (theme, palette) in [
+      (AppTheme.dark, AppPalette.dark),
+      (AppTheme.light, AppPalette.light),
+    ]) {
+      await _pumpDrive(tester, [_item(1, 'image')], theme: theme);
+      expect(rootScaffoldColor(tester), palette.canvas);
     }
   });
 

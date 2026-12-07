@@ -150,7 +150,7 @@ class AppTheme {
       // ── Inputs ──────────────────────────────────────────────────────────
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: palette.surfaceSunken,
+        fillColor: palette.surface,
         hintStyle: GoogleFonts.plusJakartaSans(color: palette.contentHint),
         labelStyle:
             GoogleFonts.plusJakartaSans(color: palette.contentSecondary),

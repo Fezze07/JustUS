@@ -11,7 +11,6 @@ class LocalizationScreen extends StatelessWidget {
     final loc = context.loc;
 
     return VPScaffold(
-      backgroundColor: context.palette.surfaceSunken,
       showAppBar: false,
       body: SafeArea(
         child: Consumer<LanguageProvider>(

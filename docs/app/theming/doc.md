@@ -22,14 +22,13 @@ All color values are defined in [app_palette.dart](file:///f:/JustUS/Flutter/lib
 | `brandNeonPink` | `#FF0080` | Neon Pink Accent / Warning | [app_palette.dart:207](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L207) |
 | `brandGradientStart` | `#7F13EC` | Linear Gradient Origin | [app_palette.dart:209](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L209) |
 | `brandGradientAccent` | `#A855F7` | Linear Gradient Termination | [app_palette.dart:210](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L210) |
-| `dark.canvas` | `#191022` | Default Theme Scaffold Surface | [app_palette.dart:85](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L85) |
-| `dark.surface` | `#1A0B2E` | Dark Card / Dialog Surface | [app_palette.dart:86](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L86) |
-| `dark.surfaceSunken` | `#120526` | Deep Violet Inset / Icon Well | [app_palette.dart:88](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L88) |
-| `dark.surfaceGroup` | `#662D1652` (40% `#2D1652`) | Violet-Punk Group Fill | [app_palette.dart:89](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L89) |
-| `dark.contentPrimary` | `#FFFFFF` | High Contrast Light Text (Dark Mode) | [app_palette.dart:78](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L78) |
-| `light.canvas` | `#F7F6F8` | Light Theme Scaffold Surface | [app_palette.dart:146](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L146) |
-| `light.surface` | `#FFFFFF` | Light Card / Dialog Surface | [app_palette.dart:147](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L147) |
-| `light.contentPrimary` | `#140D1B` | High Contrast Dark Text (Light Mode) | [app_palette.dart:139](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L139) |
+| `dark.canvas` | `#191022` | Default Theme Scaffold Surface | [app_palette.dart:84](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L84) |
+| `dark.surface` | `#1A0B2E` | Dark Card / Dialog Surface | [app_palette.dart:85](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L85) |
+| `dark.surfaceGroup` | `#662D1652` (40% `#2D1652`) | Violet-Punk Group Fill | [app_palette.dart:87](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L87) |
+| `dark.contentPrimary` | `#FFFFFF` | High Contrast Light Text (Dark Mode) | [app_palette.dart:77](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L77) |
+| `light.canvas` | `#F7F6F8` | Light Theme Scaffold Surface | [app_palette.dart:144](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L144) |
+| `light.surface` | `#FFFFFF` | Light Card / Dialog Surface | [app_palette.dart:145](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L145) |
+| `light.contentPrimary` | `#140D1B` | High Contrast Dark Text (Light Mode) | [app_palette.dart:137](file:///f:/JustUS/Flutter/lib/core/theme/app_palette.dart#L137) |
 
 ---
 

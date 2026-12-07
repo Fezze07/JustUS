@@ -51,7 +51,6 @@ void main() {
           p.canvas,
           p.surface,
           p.surfaceElevated,
-          p.surfaceSunken,
         ]) {
           expect(
               _contrastOn(p.contentPrimary, surface), greaterThanOrEqualTo(4.5),

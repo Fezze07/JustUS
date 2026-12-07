@@ -95,7 +95,6 @@ class _DriveScreenState extends State<DriveScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: context.palette.surfaceSunken,
       body: Stack(
         children: [
           // Background Gradient effect (optional subtleness)

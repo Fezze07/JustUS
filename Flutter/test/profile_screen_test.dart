@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:justus/all_imports.dart';
 import 'test_helpers/mock_path_provider.dart';
 import 'test_helpers/mock_secure_storage.dart';
+import 'test_helpers/root_background.dart';
 import 'test_helpers/test_png.dart';
 
 class _FakePartnerRepository extends PartnershipRepository {
@@ -119,6 +120,7 @@ void main() {
     required bool hasPartner,
     ResultWrapper<void>? requestResult,
     _FakeProfileState? profileState,
+    ThemeData? theme,
   }) async {
     final repository = _FakePartnerRepository(
       requestResult: requestResult ?? const Success<void>(null),
@@ -141,6 +143,7 @@ void main() {
           ChangeNotifierProvider<HomepageState>.value(value: HomepageState()),
         ],
         child: MaterialApp(
+          theme: theme,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           locale: const Locale('it'),
@@ -207,6 +210,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
   }
+
+  testWidgets('the profile background is the canvas in both themes',
+      (tester) async {
+    for (final (theme, palette) in [
+      (AppTheme.dark, AppPalette.dark),
+      (AppTheme.light, AppPalette.light),
+    ]) {
+      await pumpProfile(tester, hasPartner: false, theme: theme);
+      expect(rootScaffoldColor(tester), palette.canvas);
+    }
+  });
 
   testWidgets('the displayed version is read fresh, not from the cache',
       (tester) async {

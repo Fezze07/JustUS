@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:justus/all_imports.dart';
 import 'test_helpers/mock_secure_storage.dart';
+import 'test_helpers/root_background.dart';
 
 class _NoopAuthRepository extends AuthRepository {
   @override
@@ -24,11 +25,13 @@ class _BlockingAuthState extends AuthState {
   Future<void> init() => gate.future;
 }
 
-Future<void> _pumpSplash(WidgetTester tester, AuthState auth) async {
+Future<void> _pumpSplash(WidgetTester tester, AuthState auth,
+    {ThemeData? theme}) async {
   await tester.pumpWidget(
     ChangeNotifierProvider<AuthState>.value(
       value: auth,
       child: MaterialApp(
+        theme: theme,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('it'),
@@ -50,6 +53,23 @@ void main() {
     installMockSecureStorage();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
+  });
+
+  testWidgets('the splash background is the canvas in both themes',
+      (tester) async {
+    for (final (theme, palette) in [
+      (AppTheme.dark, AppPalette.dark),
+      (AppTheme.light, AppPalette.light),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      final auth = _BlockingAuthState();
+      await _pumpSplash(tester, auth, theme: theme);
+
+      expect(rootScaffoldColor(tester), palette.canvas);
+
+      auth.gate.complete();
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('the splash shows the cached couple emoji', (tester) async {

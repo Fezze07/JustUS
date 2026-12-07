@@ -28,7 +28,6 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.canvas,
     required this.surface,
     required this.surfaceElevated,
-    required this.surfaceSunken,
     required this.surfaceGroup,
     required this.glass,
     required this.backdrop,
@@ -85,7 +84,6 @@ class AppPalette extends ThemeExtension<AppPalette> {
     canvas: Color(0xFF191022),
     surface: Color(0xFF1A0B2E),
     surfaceElevated: Color(0xFF1E0B36),
-    surfaceSunken: Color(0xFF120526),
     surfaceGroup: Color(0x662D1652),
     glass: Color(0x33FFFFFF),
     backdrop: Color(0xFF12091D),
@@ -146,7 +144,6 @@ class AppPalette extends ThemeExtension<AppPalette> {
     canvas: Color(0xFFF7F6F8),
     surface: Color(0xFFFFFFFF),
     surfaceElevated: Color(0xFFFFFFFF),
-    surfaceSunken: Color(0xFFF1EDF5),
     surfaceGroup: Color(0xFFE9E1F4),
     glass: Color(0xB3FFFFFF),
     backdrop: Color(0xFFEDE8F2),
@@ -248,9 +245,6 @@ class AppPalette extends ThemeExtension<AppPalette> {
 
   /// Chips, banners, toasts, empty states.
   final Color surfaceElevated;
-
-  /// Icon wells and inset areas.
-  final Color surfaceSunken;
 
   /// Setting groups and other grouped fills.
   final Color surfaceGroup;
@@ -359,7 +353,6 @@ class AppPalette extends ThemeExtension<AppPalette> {
     Color? canvas,
     Color? surface,
     Color? surfaceElevated,
-    Color? surfaceSunken,
     Color? surfaceGroup,
     Color? glass,
     Color? backdrop,
@@ -415,7 +408,6 @@ class AppPalette extends ThemeExtension<AppPalette> {
       canvas: canvas ?? this.canvas,
       surface: surface ?? this.surface,
       surfaceElevated: surfaceElevated ?? this.surfaceElevated,
-      surfaceSunken: surfaceSunken ?? this.surfaceSunken,
       surfaceGroup: surfaceGroup ?? this.surfaceGroup,
       glass: glass ?? this.glass,
       backdrop: backdrop ?? this.backdrop,
@@ -480,7 +472,6 @@ class AppPalette extends ThemeExtension<AppPalette> {
       canvas: c(canvas, other.canvas),
       surface: c(surface, other.surface),
       surfaceElevated: c(surfaceElevated, other.surfaceElevated),
-      surfaceSunken: c(surfaceSunken, other.surfaceSunken),
       surfaceGroup: c(surfaceGroup, other.surfaceGroup),
       glass: c(glass, other.glass),
       backdrop: c(backdrop, other.backdrop),

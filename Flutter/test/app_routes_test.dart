@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'package:justus/all_imports.dart';
 import 'package:justus/main.dart' show generateAppRoute;
+import 'test_helpers/root_background.dart';
 
 void main() {
   testWidgets('a known route name builds its real screen', (tester) async {
@@ -28,6 +29,30 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(LocalizationScreen), findsOneWidget);
+  });
+
+  testWidgets('the localization background is the canvas in both themes',
+      (tester) async {
+    for (final (theme, palette) in [
+      (AppTheme.dark, AppPalette.dark),
+      (AppTheme.light, AppPalette.light),
+    ]) {
+      await tester.pumpWidget(
+        ChangeNotifierProvider<LanguageProvider>.value(
+          value: LanguageProvider(),
+          child: MaterialApp(
+            theme: theme,
+            locale: const Locale('en'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: const LocalizationScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(rootScaffoldColor(tester), palette.canvas);
+    }
   });
 
   test('unknown route names return null instead of a second splash', () {

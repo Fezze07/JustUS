@@ -8,7 +8,7 @@ The design system ("Violet Punk") lives in `Flutter/lib/shared/design_system/` a
 
 Design tokens are centralized in `core/theme/`:
 
-- `app_palette.dart` - `AppPalette` theme extension: brand-fixed Violet-Punk colors (`brandPrimary` `#7F13EC`, brand neon accents, gradients, hero overlays), plus the dark and light semantic palettes (`canvas`, `surface`, `surfaceSunken`, `surfaceGroup`, the content ramp `contentPrimary` … `contentHint`, borders, shadows/scrims, status colors, neutrals, `home*`). Widgets read the active palette through `context.palette`.
+- `app_palette.dart` - `AppPalette` theme extension: brand-fixed Violet-Punk colors (`brandPrimary` `#7F13EC`, brand neon accents, gradients, hero overlays), plus the dark and light semantic palettes (`canvas`, `surface`, `surfaceElevated`, `surfaceGroup`, the content ramp `contentPrimary` … `contentHint`, borders, shadows/scrims, status colors, neutrals, `home*`). Widgets read the active palette through `context.palette`.
 - `app_radius.dart` - `AppRadius` (`xs 4`, `sm 12`, `md 16`, `lg 24`, `sheet 32`, `pill 100`).
 - `app_dimens.dart` - `AppSpacing` (4/8/16/24/32) and `AppDims` (icon box 48, circle button 40, button min height 52, nav bar, checkbox, form gap).
 - `app_theme.dart` - `AppTheme.dark` / `AppTheme.light` Material 3 themes (Plus Jakarta Sans text theme, seeded color scheme, appBar/card/input/button/text-button/dialog theme data) and `AppButtonStyle` (the single source of button geometry + disabled colors).
@@ -56,7 +56,6 @@ Five token files, all consumed through the app barrel (`all_imports.dart`):
 | `brandGradientStart` / `brandGradientAccent` | `0xFF7F13EC` / `0xFFA855F7` | auth + picker gradients |
 | `dark.canvas` / `light.canvas` | `0xFF191022` / `0xFFF7F6F8` | scaffold backgrounds |
 | `dark.surface` / `light.surface` | `0xFF1A0B2E` / `0xFFFFFFFF` | cards / text fields / dialogs |
-| `dark.surfaceSunken` | `0xFF120526` | darkest stage / icon well |
 | `dark.surfaceGroup` | `0x662D1652` | grouped-settings fill (40% `#2D1652`) |
 | `contentPrimary` … `contentHint` | theme-dependent | ink ramp |
 | `overlay` / `glass` / `track` / `surfaceElevated` | theme-dependent | borders, glass fills, tracks, chip/banner fills |
@@ -108,7 +107,7 @@ Legend: AUTH = requires logged-in session; NET = performs network/image fetch; e
 
 - **Purpose**: settings row (icon square + title + subtitle + trailing control).
 - **API**: `{required IconData icon, required String title, required String subtitle, required Widget trailing, required Color color, VoidCallback? onTap}`.
-- **Visual**: `AppDims.iconBox` (48x48) icon container (`surfaceSunken` fill, `color`-based 20% border, `AppRadius.md`); bold `contentPrimary` 16px title, `contentTertiary` 11px letter-spaced subtitle; `InkWell` radius `AppRadius.lg`; padding `AppSpacing.lg`.
+- **Visual**: `AppDims.iconBox` (48x48) icon container (`surfaceElevated` fill, `color`-based 20% border, `AppRadius.md`); bold `contentPrimary` 16px title, `contentTertiary` 11px letter-spaced subtitle; `InkWell` radius `AppRadius.lg`; padding `AppSpacing.lg`.
 - **State**: optional tap; no ripple customization beyond default.
 - **A11y**: `Semantics` + `MergeSemantics` (line 103) expose icon + title + subtitle + trailing control as one row; the trailing widget (e.g. `Switch`) keeps its own state semantics.
 - **Theme/Loc**: tokens only (`contentPrimary`/`contentTertiary`); strings passed in pre-localized by the caller.
