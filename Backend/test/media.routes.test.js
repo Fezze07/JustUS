@@ -831,7 +831,9 @@ describe("media routes", () => {
   });
 
   test("updates user_profiles.profile_pic_url on profile upload completion without queueing drive notifications", async () => {
-    const profilesQuery = createQueryBuilder();
+    const profilesQuery = createQueryBuilder({
+      awaitResult: { data: null, error: null },
+    });
     adminSupabase.from.mockImplementation((table) => {
       if (table === "user_profiles") {
         return profilesQuery;
@@ -874,6 +876,7 @@ describe("media routes", () => {
         },
         error: null,
       }),
+      awaitResult: { data: null, error: null },
     });
 
     adminSupabase.from.mockImplementation((table) => {
@@ -915,6 +918,7 @@ describe("media routes", () => {
         },
         error: null,
       }),
+      awaitResult: { data: null, error: null },
     });
 
     adminSupabase.from.mockImplementation((table) => {
@@ -946,6 +950,7 @@ describe("media routes", () => {
         },
         error: null,
       }),
+      awaitResult: { data: null, error: null },
     });
 
     adminSupabase.from.mockImplementation((table) => {
@@ -992,6 +997,7 @@ describe("media routes", () => {
         },
         error: null,
       }),
+      awaitResult: { data: null, error: null },
     });
 
     deleteObject.mockRejectedValueOnce(new Error("R2 unavailable"));
@@ -1023,6 +1029,7 @@ describe("media routes", () => {
         },
         error: null,
       }),
+      awaitResult: { data: null, error: null },
     });
 
     adminSupabase.from.mockImplementation((table) => {

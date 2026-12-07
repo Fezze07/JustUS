@@ -215,7 +215,9 @@ describe("auth routes", () => {
   });
 
   test("registers the installation id with the caller's session id", async () => {
-    const userDevicesQuery = createQueryBuilder();
+    const userDevicesQuery = createQueryBuilder({
+      upsert: jest.fn().mockResolvedValue({ data: null, error: null }),
+    });
 
     adminSupabase.from.mockImplementation((table) => {
       if (table === "user_devices") {
@@ -246,7 +248,9 @@ describe("auth routes", () => {
   });
 
   test("sniffs the device type from the user-agent, but an explicit deviceType wins", async () => {
-    const userDevicesQuery = createQueryBuilder();
+    const userDevicesQuery = createQueryBuilder({
+      upsert: jest.fn().mockResolvedValue({ data: null, error: null }),
+    });
 
     adminSupabase.from.mockImplementation((table) => {
       if (table === "user_devices") {
@@ -280,7 +284,9 @@ describe("auth routes", () => {
   });
 
   test("mirrors the notification toggle without resetting it when omitted", async () => {
-    const userDevicesQuery = createQueryBuilder();
+    const userDevicesQuery = createQueryBuilder({
+      upsert: jest.fn().mockResolvedValue({ data: null, error: null }),
+    });
 
     adminSupabase.from.mockImplementation((table) => {
       if (table === "user_devices") {
@@ -326,7 +332,9 @@ describe("auth routes", () => {
   });
 
   test("revokes only the caller's own installation id row", async () => {
-    const userDevicesQuery = createQueryBuilder();
+    const userDevicesQuery = createQueryBuilder({
+      awaitResult: { data: null, error: null },
+    });
 
     adminSupabase.from.mockImplementation((table) => {
       if (table === "user_devices") {
@@ -388,7 +396,9 @@ describe("auth routes", () => {
   });
 
   test("revoke-all keeps only the caller's own installation id row", async () => {
-    const userDevicesQuery = createQueryBuilder();
+    const userDevicesQuery = createQueryBuilder({
+      awaitResult: { data: null, error: null },
+    });
     const keepInstallationId = "fid-kept-by-the-caller-0001";
 
     adminSupabase.from.mockImplementation((table) => {
@@ -650,7 +660,9 @@ describe("auth routes", () => {
       status: 200,
       text: jest.fn().mockResolvedValue(""),
     });
-    const usersQuery = createQueryBuilder();
+    const usersQuery = createQueryBuilder({
+      maybeSingle: jest.fn().mockResolvedValue({ data: null, error: null }),
+    });
     adminSupabase.from.mockImplementation((table) => {
       expect(table).toBe("users");
       return usersQuery;
@@ -731,7 +743,9 @@ describe("auth routes", () => {
       status: 500,
       text: jest.fn().mockResolvedValue("smtp refused"),
     });
-    const usersQuery = createQueryBuilder();
+    const usersQuery = createQueryBuilder({
+      maybeSingle: jest.fn().mockResolvedValue({ data: null, error: null }),
+    });
     adminSupabase.from.mockImplementation(() => usersQuery);
 
     const app = createApp();

@@ -74,7 +74,7 @@ bash scripts/run-sql-tests.sh
 
 ## Isolation & Mocking Strategy
 
-- **Backend (Jest + Supertest)**: External modules are mocked at the module boundary via `jest.mock(...)` (for example `../config/db` / Supabase, `r2Service` / `@aws-sdk/*`, and `firebase-admin`).
+- **Backend (Jest + Supertest)**: External modules are mocked at the module boundary via `jest.mock(...)` (for example `../config/db` / Supabase, `r2Service` / `@aws-sdk/*`, and `firebase-admin`). `Backend/test/support/mockSupabase.js` is fail-closed: an unconfigured `upsert`/`maybeSingle`/`single`, or awaiting a query builder without `awaitResult`, rejects with `MOCK-SUPABASE-UNCONFIGURED`. Every reachable terminal result must be configured explicitly.
 - **Flutter**: Platform channels and plugins are mocked via `TestDefaultBinaryMessengerBinding` handlers (`installMockSecureStorage`, `installMockPathProvider`) and plugin platform fakes (`FakeFilePickerPlatform`, `SharedPreferences.setMockInitialValues`, `PackageInfo.setMockInitialValues`). See `.agents/skills/test-writing` for async-zone and test-fidelity rules.
 - **Supabase SQL**: Each `supabase/test/*.test.sql` runs inside a transaction and rolls back at the end using `psql -v ON_ERROR_STOP=1`.
 
