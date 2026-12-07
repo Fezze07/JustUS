@@ -241,7 +241,7 @@ void main() {
 
     await openCropFromPicker(tester, picker);
 
-    expect(find.byType(ProfilePhotoCropScreen), findsOneWidget);
+    expect(find.byType(PhotoCropScreen), findsOneWidget);
     expect(profile.photoUploads, isEmpty,
         reason: 'nothing is uploaded before the crop is confirmed');
     expect(picker.lastOptions?.maxWidth, isNull,
@@ -279,13 +279,13 @@ void main() {
     await pumpProfile(tester, hasPartner: true, profileState: profile);
 
     await openCropFromPicker(tester, picker);
-    expect(find.byType(ProfilePhotoCropScreen), findsOneWidget);
+    expect(find.byType(PhotoCropScreen), findsOneWidget);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Annulla'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.byType(ProfilePhotoCropScreen), findsNothing);
+    expect(find.byType(PhotoCropScreen), findsNothing);
     expect(profile.photoUploads, isEmpty);
   });
 

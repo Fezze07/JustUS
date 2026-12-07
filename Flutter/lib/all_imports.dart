@@ -90,7 +90,7 @@ export 'package:justus/features/partnership/screens/partner_screen.dart';
 export 'package:justus/features/partnership/partner_state.dart';
 export 'package:justus/features/partnership/partnership_models.dart';
 export 'package:justus/features/partnership/partnership_repository.dart';
-export 'package:justus/features/settings/screens/profile_photo_crop_screen.dart';
+export 'package:justus/shared/widgets/photo_crop_screen.dart';
 export 'package:justus/features/settings/screens/profile_screen.dart';
 export 'package:justus/features/settings/profile_state.dart';
 export 'package:justus/shared/widgets/protected_network_image.dart';

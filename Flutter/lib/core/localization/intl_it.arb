@@ -162,6 +162,7 @@
   "profile_photoCropHint": "Pizzica per ingrandire, trascina per spostare. Il cerchio è ciò che vedrà il tuo partner.",
   "profile_photoCropConfirm": "Usa foto",
   "profile_photoCropFailed": "Impossibile preparare la foto",
+  "drive_photoCropHint": "Pizzica per ingrandire, trascina per spostare. Verrà caricato l'intero rettangolo.",
   "partner_title": "Collegati al tuo partner",
   "partner_connected": "CONNESSI",
   "partner_newConnection": "Collega un partner",

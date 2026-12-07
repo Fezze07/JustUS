@@ -12,8 +12,8 @@ import 'test_helpers/test_png.dart';
 /// Yields to the real event loop (image decode, rasterization, file IO), then
 /// drains the fake zone.
 Future<void> _yieldToRealAsync(WidgetTester tester) async {
-  await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 2)));
+  await tester
+      .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
   await tester.pump();
 }
 
@@ -29,8 +29,9 @@ Future<void> _pumpUntil(
   expect(done(), isTrue, reason: 'Condition not met within $timeout');
 }
 
-Future<File> _writeQuadrants(WidgetTester tester, Directory dir) async {
-  final bytes = await tester.runAsync(createQuadrantPng);
+Future<File> _writePng(WidgetTester tester, Directory dir,
+    Future<Uint8List> Function() create) async {
+  final bytes = await tester.runAsync(create);
   final file = File('${dir.path}/source.png');
   await tester.runAsync(() => file.writeAsBytes(bytes!));
   return file;
@@ -48,8 +49,9 @@ void _deleteTempDir(Directory dir) {
 Future<void> _openCrop(
   WidgetTester tester,
   File source,
-  void Function(String?) onResult,
-) async {
+  void Function(String?) onResult, {
+  bool avatarGuide = true,
+}) async {
   await tester.pumpWidget(
     MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -60,7 +62,11 @@ Future<void> _openCrop(
           body: Center(
             child: TextButton(
               onPressed: () async {
-                onResult(await ProfilePhotoCropScreen.show(context, source.path));
+                onResult(await PhotoCropScreen.show(
+                  context,
+                  source.path,
+                  avatarGuide: avatarGuide,
+                ));
               },
               child: const Text('open'),
             ),
@@ -75,13 +81,12 @@ Future<void> _openCrop(
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 500));
   await _pumpUntil(
-      tester, () => find.byType(ProfilePhotoCropScreen).evaluate().isNotEmpty);
+      tester, () => find.byType(PhotoCropScreen).evaluate().isNotEmpty);
 }
 
 bool _confirmEnabled(WidgetTester tester) =>
     tester
-        .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Usa foto'))
+        .widget<FilledButton>(find.widgetWithText(FilledButton, 'Usa foto'))
         .onPressed !=
     null;
 
@@ -95,6 +100,15 @@ Color _pixel(ByteData rgba, int width, int x, int y) {
   );
 }
 
+Future<ui.Image> _decode(WidgetTester tester, String path) async {
+  final decoded = await tester.runAsync(() async {
+    final bytes = await File(path).readAsBytes();
+    final codec = await ui.instantiateImageCodec(bytes);
+    return (await codec.getNextFrame()).image;
+  });
+  return decoded!;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -104,7 +118,7 @@ void main() {
       (tester) async {
     final dir = Directory.systemTemp.createTempSync('justus_crop');
     addTearDown(() => _deleteTempDir(dir));
-    final source = await _writeQuadrants(tester, dir);
+    final source = await _writePng(tester, dir, createQuadrantPng);
 
     String? result;
     await _openCrop(tester, source, (value) => result = value);
@@ -114,17 +128,11 @@ void main() {
     await _pumpUntil(tester, () => result != null,
         timeout: const Duration(seconds: 10));
 
-    final decoded = await tester.runAsync(() async {
-      final bytes = await File(result!).readAsBytes();
-      final codec = await ui.instantiateImageCodec(bytes);
-      return (await codec.getNextFrame()).image;
-    });
-    final image = decoded!;
+    final image = await _decode(tester, result!);
     expect(image.width, 512);
     expect(image.height, 512);
 
-    final rgba = await tester.runAsync(
-        () => image.toByteData());
+    final rgba = await tester.runAsync(() => image.toByteData());
     expect(_pixel(rgba!, 512, 128, 128), const Color(0xFFFF0000));
     expect(_pixel(rgba, 512, 384, 128), const Color(0xFF00FF00));
     expect(_pixel(rgba, 512, 128, 384), const Color(0xFF0000FF));
@@ -132,11 +140,49 @@ void main() {
     image.dispose();
   });
 
+  testWidgets('a drive crop keeps the photo aspect ratio without the circle',
+      (tester) async {
+    final dir = Directory.systemTemp.createTempSync('justus_crop');
+    addTearDown(() => _deleteTempDir(dir));
+    final source = await _writePng(
+      tester,
+      dir,
+      () => createTestPng(
+        width: 200,
+        height: 100,
+        paint: (canvas) {
+          canvas.drawRect(const Rect.fromLTWH(0, 0, 100, 100),
+              Paint()..color = const Color(0xFFFF0000));
+          canvas.drawRect(const Rect.fromLTWH(100, 0, 100, 100),
+              Paint()..color = const Color(0xFF0000FF));
+        },
+      ),
+    );
+
+    String? result;
+    await _openCrop(tester, source, (value) => result = value,
+        avatarGuide: false);
+    await _pumpUntil(tester, () => _confirmEnabled(tester));
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Usa foto'));
+    await _pumpUntil(tester, () => result != null,
+        timeout: const Duration(seconds: 10));
+
+    final image = await _decode(tester, result!);
+    expect(image.width, 512);
+    expect(image.height, 256);
+
+    final rgba = await tester.runAsync(() => image.toByteData());
+    expect(_pixel(rgba!, 512, 128, 128), const Color(0xFFFF0000));
+    expect(_pixel(rgba, 512, 384, 128), const Color(0xFF0000FF));
+    image.dispose();
+  });
+
   testWidgets('pinch and drag reposition the image before confirming',
       (tester) async {
     final dir = Directory.systemTemp.createTempSync('justus_crop');
     addTearDown(() => _deleteTempDir(dir));
-    final source = await _writeQuadrants(tester, dir);
+    final source = await _writePng(tester, dir, createQuadrantPng);
 
     await _openCrop(tester, source, (_) {});
     final controller = tester
@@ -169,7 +215,7 @@ void main() {
       (tester) async {
     final dir = Directory.systemTemp.createTempSync('justus_crop');
     addTearDown(() => _deleteTempDir(dir));
-    final source = await _writeQuadrants(tester, dir);
+    final source = await _writePng(tester, dir, createQuadrantPng);
 
     String? result;
     await _openCrop(tester, source, (value) => result = value);
@@ -177,7 +223,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(result, isNull);
-    expect(find.byType(ProfilePhotoCropScreen), findsNothing);
+    expect(find.byType(PhotoCropScreen), findsNothing);
     expect(find.text('open'), findsOneWidget);
   });
 }

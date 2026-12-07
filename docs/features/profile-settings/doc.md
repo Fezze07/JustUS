@@ -266,13 +266,13 @@ The Profile & Settings subsystem crosses all architectural layers:
 
 ### Frontend
 - [`profile_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_screen.dart)
-  - `_pickProfilePhoto()`: Opens the `MediaPickerService` bottom sheet with `imagesOnly: true` (camera + gallery only, no picker-level resize), pushes `ProfilePhotoCropScreen`, then uploads the confirmed 512x512 crop and deletes that temp file afterwards. Cancelling the crop starts no upload.
+  - `_pickProfilePhoto()`: Opens the `MediaPickerService` bottom sheet with `imagesOnly: true` (camera + gallery only, no picker-level resize), pushes `PhotoCropScreen` (square, avatar guide), then uploads the confirmed 512x512 crop and deletes that temp file afterwards. Cancelling the crop starts no upload.
   - `_showTextEditDialog()`: Generic localized edit dialog (TextField, validation, max length 60).
   - `_editDisplayName()`: Opens the edit dialog and calls `ProfileState.updateDisplayName`.
   - `_showWipeConfirmation()`: Displays wipe dialog, suppresses realtime sync, invokes wipe, then either refreshes the channel (success) or resumes realtime processing (failure), clearing provider states only on success.
   - `_logout()`: Invokes `LogoutUtils.showLogoutDialog()`.
-- [`profile_photo_crop_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_photo_crop_screen.dart)
-  - `ProfilePhotoCropScreen.show()`: Square 1:1 editor over an `InteractiveViewer` (pan + pinch, 1×–4×) with a circular avatar guide; confirm rasterizes the painted crop to a 512x512 PNG temp file and returns its path, cancel returns `null`.
+- [`photo_crop_screen.dart`](file:///f:/JustUS/Flutter/lib/shared/widgets/photo_crop_screen.dart)
+  - `PhotoCropScreen.show()`: Shared editor over an `InteractiveViewer` (pan + pinch, 1×–4×). With `avatarGuide: true` the crop is 1:1 with a circular avatar guide (profile photo, 512×512 PNG); with `avatarGuide: false` the crop keeps the photo's aspect ratio and shows no circle (Drive photo upload, longest side 2048 px). Confirm rasterizes the painted crop to a temp PNG and returns its path; cancel returns `null`.
 - [`localization_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/localization_screen.dart)
   - `_LanguageTile`: Renders language option and calls `LanguageProvider.setLanguageCode()`.
 - [`change_password_screen.dart`](file:///f:/JustUS/Flutter/lib/features/auth/screens/change_password_screen.dart)

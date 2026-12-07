@@ -132,6 +132,7 @@
   "profile_photoCropHint": "Pinch to zoom, drag to reposition. The circle is what your partner will see.",
   "profile_photoCropConfirm": "Use photo",
   "profile_photoCropFailed": "Could not prepare the photo",
+  "drive_photoCropHint": "Pinch to zoom, drag to reposition. The whole rectangle will be uploaded.",
   "partner_title": "Connect with your partner",
   "partner_connected": "CONNECTED",
   "partner_newConnection": "Connect a partner",

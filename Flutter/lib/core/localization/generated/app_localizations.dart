@@ -848,6 +848,12 @@ abstract class AppLocalizations {
   /// **'Impossibile preparare la foto'**
   String get profile_photoCropFailed;
 
+  /// No description provided for @drive_photoCropHint.
+  ///
+  /// In it, this message translates to:
+  /// **'Pizzica per ingrandire, trascina per spostare. Verrà caricato l\'intero rettangolo.'**
+  String get drive_photoCropHint;
+
   /// No description provided for @partner_title.
   ///
   /// In it, this message translates to:

@@ -407,6 +407,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profile_photoCropFailed => 'Could not prepare the photo';
 
   @override
+  String get drive_photoCropHint =>
+      'Pinch to zoom, drag to reposition. The whole rectangle will be uploaded.';
+
+  @override
   String get partner_title => 'Connect with your partner';
 
   @override

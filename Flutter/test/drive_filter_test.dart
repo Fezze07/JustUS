@@ -1,11 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:justus/all_imports.dart';
+import 'test_helpers/mock_path_provider.dart';
 import 'test_helpers/mock_secure_storage.dart';
 import 'test_helpers/settle_helpers.dart';
+import 'test_helpers/test_png.dart';
 
 class _FakeDriveRepository extends DriveRepository {
   _FakeDriveRepository(this.items);
@@ -48,20 +53,22 @@ DriveItem _item(int id, String type, {int isFavorite = 0}) {
   );
 }
 
-Future<void> _pumpDrive(WidgetTester tester, List<DriveItem> items) async {
-  final state = DriveState(repository: _FakeDriveRepository(items));
+Future<void> _pumpDrive(WidgetTester tester, List<DriveItem> items,
+    {DriveState? state}) async {
+  final driveState =
+      state ?? DriveState(repository: _FakeDriveRepository(items));
 
   await tester.runAsync(() async {
     await StorageService.saveDriveItems(items);
     await CacheService.saveCheckpoint(
         CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
-    await state.initialLoad();
+    await driveState.initialLoad();
     await settleMicrotasks();
   });
 
   await tester.pumpWidget(
     ChangeNotifierProvider<DriveState>.value(
-      value: state,
+      value: driveState,
       child: MaterialApp(
         theme: AppTheme.dark,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -74,6 +81,47 @@ Future<void> _pumpDrive(WidgetTester tester, List<DriveItem> items) async {
   await tester.pumpAndSettle();
 }
 
+/// Records uploads without touching the network.
+class _RecordingDriveState extends DriveState {
+  _RecordingDriveState({required super.repository});
+
+  final List<String> uploads = [];
+
+  @override
+  Future<void> addFileItemR2({
+    required String filePath,
+    required String? mimeType,
+  }) async {
+    uploads.add(filePath);
+  }
+}
+
+/// Returns a real PNG path without touching a platform picker.
+class _FakeImagePickerPlatform extends ImagePickerPlatform {
+  _FakeImagePickerPlatform(this.imagePath);
+
+  final String imagePath;
+
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async {
+    return XFile(imagePath);
+  }
+}
+
+/// Yields to the real event loop (image decode, rasterization, file IO).
+Future<void> _pumpUntil(WidgetTester tester, bool Function() done) async {
+  final stopwatch = Stopwatch()..start();
+  while (!done() && stopwatch.elapsed < const Duration(seconds: 10)) {
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
+    await tester.pump();
+  }
+  expect(done(), isTrue, reason: 'Condition not met');
+}
+
 int _gridCount(WidgetTester tester) {
   final grid = tester.widget<SliverGrid>(find.byType(SliverGrid));
   return (grid.delegate as SliverChildBuilderDelegate).estimatedChildCount!;
@@ -84,6 +132,7 @@ void main() {
 
   setUp(() {
     installMockSecureStorage();
+    installMockPathProvider();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
   });
@@ -183,5 +232,55 @@ void main() {
     expect(find.text('Ancora nessun ricordo'), findsOneWidget);
     expect(
         find.text('Nessun elemento corrisponde a questo filtro'), findsNothing);
+  });
+
+  testWidgets('a picked drive photo is cropped before it is uploaded',
+      (tester) async {
+    final dir = Directory.systemTemp.createTempSync('justus_drive_crop');
+    addTearDown(() {
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    final bytes = await tester.runAsync(createQuadrantPng);
+    final source = File('${dir.path}/photo.png');
+    await tester.runAsync(() => source.writeAsBytes(bytes!));
+
+    final original = ImagePickerPlatform.instance;
+    ImagePickerPlatform.instance = _FakeImagePickerPlatform(source.path);
+    addTearDown(() => ImagePickerPlatform.instance = original);
+
+    final state =
+        _RecordingDriveState(repository: _FakeDriveRepository(const []));
+    await _pumpDrive(tester, const [], state: state);
+
+    await tester.tap(find.byIcon(Icons.add_photo_alternate));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dalla galleria'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.byType(PhotoCropScreen), findsOneWidget);
+    expect(state.uploads, isEmpty,
+        reason: 'nothing is uploaded before the crop is confirmed');
+
+    await _pumpUntil(
+        tester,
+        () =>
+            tester
+                .widget<FilledButton>(
+                    find.widgetWithText(FilledButton, 'Usa foto'))
+                .onPressed !=
+            null);
+    await tester.tap(find.widgetWithText(FilledButton, 'Usa foto'));
+    await _pumpUntil(
+        tester,
+        () =>
+            state.uploads.isNotEmpty &&
+            !File(state.uploads.single).existsSync());
+
+    expect(state.uploads.single, isNot(source.path));
+    expect(state.uploads.single, endsWith('.png'));
   });
 }

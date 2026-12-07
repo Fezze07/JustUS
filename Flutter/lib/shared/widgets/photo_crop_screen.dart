@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -7,39 +8,83 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:justus/all_imports.dart';
 
-/// Square profile-photo editor: pan/pinch the image inside a 1:1 crop area,
-/// then confirm to write the framed crop to a temporary PNG.
-class ProfilePhotoCropScreen extends StatefulWidget {
-  const ProfilePhotoCropScreen({super.key, required this.imagePath});
+/// Photo editor: pan/pinch the image inside a crop area, then confirm to
+/// write the framed crop to a temporary PNG.
+///
+/// With [avatarGuide] the crop is square and the corners outside the circle an
+/// avatar shows are dimmed. Without it the crop keeps the photo's own aspect
+/// ratio and the whole rectangle is the preview (Drive uploads).
+class PhotoCropScreen extends StatefulWidget {
+  const PhotoCropScreen({
+    super.key,
+    required this.imagePath,
+    this.avatarGuide = true,
+    this.outputSize = 512,
+  });
 
   final String imagePath;
+  final bool avatarGuide;
+
+  /// Longest side of the produced PNG, in pixels.
+  final double outputSize;
 
   /// Opens the editor and returns the cropped temp file path, or `null`.
-  static Future<String?> show(BuildContext context, String imagePath) {
+  static Future<String?> show(
+    BuildContext context,
+    String imagePath, {
+    bool avatarGuide = true,
+    double outputSize = 512,
+  }) {
     return Navigator.of(context).push<String>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => ProfilePhotoCropScreen(imagePath: imagePath),
+        builder: (_) => PhotoCropScreen(
+          imagePath: imagePath,
+          avatarGuide: avatarGuide,
+          outputSize: outputSize,
+        ),
       ),
     );
   }
 
   @override
-  State<ProfilePhotoCropScreen> createState() => _ProfilePhotoCropScreenState();
+  State<PhotoCropScreen> createState() => _PhotoCropScreenState();
 }
 
-class _ProfilePhotoCropScreenState extends State<ProfilePhotoCropScreen> {
-  static const double _outputSize = 512;
-
+class _PhotoCropScreenState extends State<PhotoCropScreen> {
   final GlobalKey _cropKey = GlobalKey();
   final TransformationController _transform = TransformationController();
   bool _imageReady = false;
   bool _saving = false;
+  double _aspectRatio = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.avatarGuide) _resolveAspectRatio();
+  }
 
   @override
   void dispose() {
     _transform.dispose();
     super.dispose();
+  }
+
+  /// A rectangular crop must match the photo, otherwise the first frame would
+  /// be cropped to a square before the user can see it.
+  void _resolveAspectRatio() {
+    final stream =
+        FileImage(File(widget.imagePath)).resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (info, _) {
+        stream.removeListener(listener);
+        if (!mounted) return;
+        setState(() => _aspectRatio = info.image.width / info.image.height);
+      },
+      onError: (_, __) => stream.removeListener(listener),
+    );
+    stream.addListener(listener);
   }
 
   Future<void> _confirm() async {
@@ -51,20 +96,22 @@ class _ProfilePhotoCropScreenState extends State<ProfilePhotoCropScreen> {
       await WidgetsBinding.instance.endOfFrame;
       final boundary =
           _cropKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      // Re-rasterize the framed square at a fixed avatar resolution.
+      // Re-rasterize the framed crop at the requested resolution.
       final image = await boundary.toImage(
-          pixelRatio: _outputSize / boundary.size.width);
+        pixelRatio: widget.outputSize /
+            math.max(boundary.size.width, boundary.size.height),
+      );
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();
 
       final dir = await getTemporaryDirectory();
       final file = File(
-          '${dir.path}/profile_crop_${DateTime.now().millisecondsSinceEpoch}.png');
+          '${dir.path}/photo_crop_${DateTime.now().millisecondsSinceEpoch}.png');
       await file.writeAsBytes(data!.buffer.asUint8List(), flush: true);
 
       if (mounted) Navigator.pop(context, file.path);
     } catch (error) {
-      AnsiLogger.error('profile crop failed: $error', tag: 'ProfilePhotoCrop');
+      AnsiLogger.error('photo crop failed: $error', tag: 'PhotoCrop');
       if (!mounted) return;
       setState(() => _saving = false);
       ErrorHandler.showSnackBar(context, context.loc.profile_photoCropFailed);
@@ -109,10 +156,10 @@ class _ProfilePhotoCropScreenState extends State<ProfilePhotoCropScreen> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: AspectRatio(
-                    aspectRatio: 1,
+                    aspectRatio: widget.avatarGuide ? 1 : _aspectRatio,
                     child: LayoutBuilder(
                       builder: (context, constraints) {
-                        final side = constraints.maxWidth;
+                        final size = constraints.biggest;
                         return Stack(
                           fit: StackFit.expand,
                           children: [
@@ -123,8 +170,8 @@ class _ProfilePhotoCropScreenState extends State<ProfilePhotoCropScreen> {
                                 minScale: 1,
                                 maxScale: 4,
                                 child: SizedBox(
-                                  width: side,
-                                  height: side,
+                                  width: size.width,
+                                  height: size.height,
                                   child: Image.file(
                                     File(widget.imagePath),
                                     fit: BoxFit.cover,
@@ -147,20 +194,22 @@ class _ProfilePhotoCropScreenState extends State<ProfilePhotoCropScreen> {
                                     },
                                     errorBuilder: (_, __, ___) => Center(
                                       child: Icon(Icons.broken_image,
-                                          color: palette.contentTertiary, size: 48),
+                                          color: palette.contentTertiary,
+                                          size: 48),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                            IgnorePointer(
-                              child: CustomPaint(
-                                painter: _CropGuidePainter(
-                                  scrim: palette.scrim,
-                                  stroke: palette.contentTertiary,
+                            if (widget.avatarGuide)
+                              IgnorePointer(
+                                child: CustomPaint(
+                                  painter: _CropGuidePainter(
+                                    scrim: palette.scrim,
+                                    stroke: palette.contentTertiary,
+                                  ),
                                 ),
                               ),
-                            ),
                           ],
                         );
                       },
@@ -173,7 +222,9 @@ class _ProfilePhotoCropScreenState extends State<ProfilePhotoCropScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
-                context.loc.profile_photoCropHint,
+                widget.avatarGuide
+                    ? context.loc.profile_photoCropHint
+                    : context.loc.drive_photoCropHint,
                 textAlign: TextAlign.center,
                 style: TextStyle(color: palette.contentTertiary, fontSize: 12),
               ),

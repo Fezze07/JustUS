@@ -413,6 +413,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get profile_photoCropFailed => 'Impossibile preparare la foto';
 
   @override
+  String get drive_photoCropHint =>
+      'Pizzica per ingrandire, trascina per spostare. Verrà caricato l\'intero rettangolo.';
+
+  @override
   String get partner_title => 'Collegati al tuo partner';
 
   @override

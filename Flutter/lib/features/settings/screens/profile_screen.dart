@@ -69,7 +69,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     if (image == null || !mounted) return;
 
     // Crop before uploading, keeping the picked file's full detail available.
-    final croppedPath = await ProfilePhotoCropScreen.show(context, image.path);
+    final croppedPath = await PhotoCropScreen.show(context, image.path);
     if (croppedPath == null || !mounted) return;
 
     try {

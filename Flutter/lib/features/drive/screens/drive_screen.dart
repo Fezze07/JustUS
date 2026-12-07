@@ -3,6 +3,7 @@
 // =============================================================================
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -55,7 +56,29 @@ class _DriveScreenState extends State<DriveScreen>
 
   Future<void> _pickFile() async {
     final XFile? file = await MediaPickerService.showPickerSheet(context);
-    if (file != null) await _uploadFile(file);
+    if (file == null || !mounted) return;
+
+    final mimeType = file.mimeType ?? MediaService.inferMimeFromPath(file.path);
+    if (mimeType == null || !mimeType.startsWith('image/')) {
+      await _uploadFile(file);
+      return;
+    }
+
+    // Let the user frame the photo before it is uploaded to the drive.
+    final croppedPath = await PhotoCropScreen.show(
+      context,
+      file.path,
+      avatarGuide: false,
+      outputSize: 2048,
+    );
+    if (croppedPath == null || !mounted) return;
+
+    try {
+      await _uploadFile(XFile(croppedPath));
+    } finally {
+      await CompressionService.deleteGenerated(
+          File(croppedPath), File(file.path));
+    }
   }
 
   Future<void> _uploadFile(XFile file) async {
