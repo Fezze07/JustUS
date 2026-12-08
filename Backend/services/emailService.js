@@ -11,7 +11,7 @@ const { buildInviteEmail } = require("../templates/inviteEmail");
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 const SENDER = "JustUS <team@mail.justus.serverfede.eu>";
 
-async function sendPartnerInviteEmail(email) {
+async function sendPartnerInviteEmail(email, { signal } = {}) {
   if (!env.resendApiKey) {
     throw new AppError({
       errorKey: "SYS_FAIL_001",
@@ -39,7 +39,7 @@ async function sendPartnerInviteEmail(email) {
         }),
       }),
       // Do not outlive the request: a hung Resend call must fail, not linger.
-      signal: globalThis.AbortSignal.timeout(env.requestTimeoutMs),
+      signal: signal ?? globalThis.AbortSignal.timeout(env.requestTimeoutMs),
     });
   } catch (cause) {
     throw new AppError({

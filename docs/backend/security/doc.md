@@ -146,8 +146,8 @@ The exact execution order of middleware in the application pipeline is determine
 
 - **Threat Addressed**: Slowloris attacks, hanging backend operations consuming connection pools.
 - **Implementation Location**: [`middleware/timeoutMiddleware.js`](file:///f:/JustUS/Backend/middleware/timeoutMiddleware.js), [`app.js`](file:///f:/JustUS/Backend/app.js#L22).
-- **Request Flow**: Applies `req.setTimeout(timeoutMs)` and `res.setTimeout(timeoutMs)` using `env.requestTimeoutMs` (default 15,000ms).
-- **Failure Behavior**: If timeout triggers before headers sent, passes `AppError({ errorKey: "API_TIMEOUT_001" })` to error handler (504 Gateway Timeout).
+- **Request Flow**: Registers one socket timeout with `res.setTimeout(timeoutMs)` using `env.requestTimeoutMs` (default 15,000ms) and exposes request-scoped state: `req.timedOut` plus an `AbortController` whose signal is `req.signal`. The callback is single-shot.
+- **Failure Behavior**: On the first timeout it sets `req.timedOut`, aborts `req.signal` (so cancellable work such as the Resend invite fetch stops), and passes `AppError({ errorKey: "API_TIMEOUT_001" })` to the error handler (504 Gateway Timeout). The handler writes the 504 before awaiting error logging, and late response writes are then suppressed, so a controller that finishes afterwards cannot send a second response or trigger `ERR_HTTP_HEADERS_SENT`. `asyncHandler` skips `next(err)` once the request has timed out, preventing a second error-handler invocation. Sending the response does not cancel database operations that support no abort signal.
 
 ---
 

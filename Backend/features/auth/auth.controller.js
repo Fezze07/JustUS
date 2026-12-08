@@ -250,7 +250,7 @@ const inviteUserController = asyncHandler(async (req, res) => {
     });
   }
 
-  await sendPartnerInviteEmail(normalizedEmail);
+  await sendPartnerInviteEmail(normalizedEmail, { signal: req.signal });
 
   res.json({ success: true });
 });

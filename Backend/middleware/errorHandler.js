@@ -32,12 +32,14 @@ async function errorHandler(err, req, res, _next) {
     appError = AppError.from(err, errorKey);
   }
 
+  // Respond before awaiting the log: a controller finishing during the await
+  // must not win the race and answer a request that already timed out.
+  if (!res.headersSent && !res.writableEnded && !res.destroyed) {
+    const body = buildErrorResponse(appError, req.requestId);
+    res.status(appError.status).json(body);
+  }
+
   await recordErrorLog(appError, req);
-
-  if (res.headersSent) return;
-
-  const body = buildErrorResponse(appError, req.requestId);
-  res.status(appError.status).json(body);
 }
 
 /**

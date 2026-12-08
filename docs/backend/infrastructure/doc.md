@@ -21,7 +21,7 @@ The application initialization sequence follows a strict synchronous-to-asynchro
    ├── Disable 'x-powered-by'
    ├── Set 'trust proxy' (env.trustProxy = 1)
    ├── app.use(requestContext)               [Generates requestId]
-   ├── app.use(timeoutMiddleware)            [req/res timeout 15s]
+   ├── app.use(timeoutMiddleware)            [single-shot socket timeout 15s; req.signal]
    ├── app.use(configureSecurityHeaders)     [Helmet: CSP, HSTS, referrer]
    ├── app.use(handleCors)                   [Origin validation]
    ├── app.use(express.json / urlencoded)    [Body limit 1mb]
