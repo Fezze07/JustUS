@@ -1,5 +1,6 @@
 const { createClient } = require("@supabase/supabase-js");
 const { env, requireEnv } = require("./env");
+const { fetchWithRequestSignal } = require("../core/infra/requestSignal");
 
 requireEnv(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"], "Supabase admin client");
 
@@ -7,11 +8,16 @@ const createBaseClient = (key, options = {}) => createClient(
   env.supabaseUrl,
   key,
   {
+    ...options,
     auth: {
       persistSession: false,
       autoRefreshToken: false,
+      ...options.auth,
     },
-    ...options
+    global: {
+      ...options.global,
+      fetch: fetchWithRequestSignal,
+    },
   }
 );
 

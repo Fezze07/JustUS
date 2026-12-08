@@ -10,6 +10,7 @@
 // =============================================================================
 
 const { AppError, logAppError, sanitizePayload } = require("../all_imports");
+const { requestSignal } = require("../core/infra/requestSignal");
 
 const ENABLE_ERROR_DETAILS = process.env.ENABLE_ERROR_DETAILS === "true";
 
@@ -39,7 +40,9 @@ async function errorHandler(err, req, res, _next) {
     res.status(appError.status).json(body);
   }
 
-  await recordErrorLog(appError, req);
+  // Error logging must not inherit the request's aborted signal, or a timeout
+  // would abort its own log write.
+  await requestSignal.exit(() => recordErrorLog(appError, req));
 }
 
 /**

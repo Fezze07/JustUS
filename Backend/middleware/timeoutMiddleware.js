@@ -1,4 +1,5 @@
 const { AppError } = require("../all_imports");
+const { requestSignal } = require("../core/infra/requestSignal");
 
 // The timeout response is already complete; a late controller must not write to
 // the ended response, which would throw ERR_HTTP_HEADERS_SENT.
@@ -28,7 +29,7 @@ function timeoutMiddleware(timeoutMs) {
       if (res.writableEnded || res.destroyed) suppressLateWrites(res);
     });
 
-    next();
+    requestSignal.run(req.signal, next);
   };
 }
 
