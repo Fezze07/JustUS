@@ -56,6 +56,7 @@ const {
   resetAuthRiskState,
   resetRateLimitState,
 } = require("../all_imports");
+const { logSecurity } = require("../core/logger");
 const { createApp } = require("../app");
 
 describe("auth routes", () => {
@@ -212,6 +213,84 @@ describe("auth routes", () => {
 
     expect(blocked.status).toBe(429);
     expect(blocked.body.error.code).toBe("SEC-BLOCK-002");
+  });
+
+  test("does not cache a pre-execution validation error under the idempotency key", async () => {
+    const app = createApp();
+    const idempotencyKey = "validation-then-success-1";
+
+    const invalid = await request(app)
+      .post("/api/v1/auth/login-attempt")
+      .set("X-Idempotency-Key", idempotencyKey)
+      .send({
+        email: "not-an-email",
+        deviceFingerprint: "device-fingerprint-invalid",
+      });
+
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error.code).toBe("API-VALIDATION-001");
+
+    // Validation runs before the response cache is installed, so the failed
+    // request must not consume the key.
+    const corrected = await request(app)
+      .post("/api/v1/auth/login-attempt")
+      .set("X-Idempotency-Key", idempotencyKey)
+      .send({
+        email: "corrected@example.com",
+        deviceFingerprint: "device-fingerprint-corrected",
+        reason: "invalid_credentials",
+      });
+
+    expect(corrected.status).toBe(200);
+    expect(corrected.body.success).toBe(true);
+    expect(corrected.body.failures).toBe(1);
+  });
+
+  test("replays a cached lockout response without counting another failure", async () => {
+    logSecurity.mockClear();
+    const app = createApp();
+    const payload = {
+      email: "lockout-replay@example.com",
+      deviceFingerprint: "device-fingerprint-lockout",
+      reason: "invalid_credentials",
+    };
+
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      const response = await request(app)
+        .post("/api/v1/auth/login-attempt")
+        .set("X-Idempotency-Key", `lockout-replay-${attempt}`)
+        .send(payload);
+      expect(response.status).toBe(200);
+    }
+
+    const blocked = await request(app)
+      .post("/api/v1/auth/login-attempt")
+      .set("X-Idempotency-Key", "lockout-replay-5")
+      .send(payload);
+
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe("SEC-BLOCK-002");
+
+    // Failures 3, 4 and 5 each logged a login anomaly.
+    expect(logSecurity).toHaveBeenCalledTimes(3);
+
+    const replay = await request(app)
+      .post("/api/v1/auth/login-attempt")
+      .set("X-Idempotency-Key", "lockout-replay-5")
+      .send(payload);
+
+    expect(replay.status).toBe(429);
+    expect(replay.body).toEqual(blocked.body);
+    expect(logSecurity).toHaveBeenCalledTimes(3);
+
+    // A fresh key is a new report: exactly one more strike is counted.
+    const next = await request(app)
+      .post("/api/v1/auth/login-attempt")
+      .set("X-Idempotency-Key", "lockout-replay-6")
+      .send(payload);
+
+    expect(next.status).toBe(429);
+    expect(logSecurity).toHaveBeenCalledTimes(4);
   });
 
   test("registers the installation id with the caller's session id", async () => {

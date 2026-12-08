@@ -112,8 +112,8 @@ router.post(
   "/login-attempt",
   ...chain(
     limited(loginRiskRateLimit),
-    withIdempotency("auth-login-attempt"),
-    validated({ body: loginAttemptSchema })
+    validated({ body: loginAttemptSchema }),
+    withIdempotency("auth-login-attempt")
   ),
   registerFailedLoginController
 );
