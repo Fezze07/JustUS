@@ -62,6 +62,22 @@ describe("timeoutMiddleware", () => {
     expect(mockLogAppError.mock.calls[0][0].code).toBe("API-TIMEOUT-001");
   });
 
+  test("a manually caught late error is not logged a second time", async () => {
+    const app = makeApp(async (_req, _res, next) => {
+      await sleep(150);
+      next(new Error("late failure"));
+    });
+
+    const response = await request(app).get("/slow");
+
+    expect(response.status).toBe(504);
+
+    await sleep(200);
+
+    expect(mockLogAppError).toHaveBeenCalledTimes(1);
+    expect(mockLogAppError.mock.calls[0][0].code).toBe("API-TIMEOUT-001");
+  });
+
   test("a controller finishing before the timeout keeps its response", async () => {
     const app = makeApp(
       asyncHandler(async (_req, res) => {

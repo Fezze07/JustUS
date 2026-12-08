@@ -20,18 +20,11 @@ const BODY_PARSER_ERROR_CODES = new Map([
 ]);
 
 async function errorHandler(err, req, res, _next) {
-  let appError;
-  if (err instanceof AppError) {
-    appError = err;
-  } else if (BODY_PARSER_ERROR_CODES.has(err?.type)) {
-    appError = AppError.from(err, BODY_PARSER_ERROR_CODES.get(err.type));
-  } else {
-    let errorKey = "SYS_FAIL_001";
-    if (err.name === "TimeoutError" || err.message?.toLowerCase().includes("timeout")) {
-      errorKey = "SYS_TIMEOUT_001";
-    }
-    appError = AppError.from(err, errorKey);
-  }
+  const appError = toAppError(err);
+
+  // A timed-out request has already been answered and logged; a late error from
+  // a controller that catches manually must not log or respond again.
+  if (req.timedOut && appError.code !== AppError.CODES.API_TIMEOUT_001.code) return;
 
   // Respond before awaiting the log: a controller finishing during the await
   // must not win the race and answer a request that already timed out.
@@ -43,6 +36,22 @@ async function errorHandler(err, req, res, _next) {
   // Error logging must not inherit the request's aborted signal, or a timeout
   // would abort its own log write.
   await requestSignal.exit(() => recordErrorLog(appError, req));
+}
+
+/**
+ * Converts any thrown value into an AppError.
+ * @param {unknown} err - The thrown value.
+ * @returns {AppError} The formatted error.
+ */
+function toAppError(err) {
+  if (err instanceof AppError) return err;
+  if (BODY_PARSER_ERROR_CODES.has(err?.type)) {
+    return AppError.from(err, BODY_PARSER_ERROR_CODES.get(err.type));
+  }
+  const errorKey = err.name === "TimeoutError" || err.message?.toLowerCase().includes("timeout")
+    ? "SYS_TIMEOUT_001"
+    : "SYS_FAIL_001";
+  return AppError.from(err, errorKey);
 }
 
 /**
