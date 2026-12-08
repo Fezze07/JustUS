@@ -83,7 +83,12 @@ class _FavoritesScreenState extends State<FavoritesScreen> with TabScreenMixin {
                                 const SizedBox(height: 16),
                                 Text(
                                   context.loc.drive_noFavorites,
-                                  style: Theme.of(context).textTheme.titleLarge,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleLarge
+                                      ?.copyWith(
+                                        color: context.palette.contentSecondary,
+                                      ),
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
@@ -92,7 +97,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> with TabScreenMixin {
                                       .textTheme
                                       .bodyMedium
                                       ?.copyWith(
-                                        color: context.palette.neutralText,
+                                        color: context.palette.contentSecondary,
                                       ),
                                   textAlign: TextAlign.center,
                                 ),

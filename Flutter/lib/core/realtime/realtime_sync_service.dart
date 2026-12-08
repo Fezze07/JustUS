@@ -37,8 +37,21 @@ class RealtimeSyncService {
     _partnershipHandler = RefetchRealtimeHandler(
       session: _session,
       isRelevant: _session.isRelevantPartnership,
+      onEvent: (payload) {
+        if (!_isPartnershipMetadataOnlyUpdate(payload)) {
+          _pendingFullPartnershipRefresh = true;
+        }
+      },
       refetch: () async {
+        final fullRefresh = _pendingFullPartnershipRefresh ||
+            _session.mode != RealtimeSyncMode.paired;
+        _pendingFullPartnershipRefresh = false;
+
         BaseRepository.clearPartnershipCache();
+        if (!fullRefresh) {
+          await _profileState.refreshFromRealtime();
+          return;
+        }
         if (_session.mode == RealtimeSyncMode.unpaired) {
           await _authState.fetchInvitations();
         }
@@ -133,6 +146,18 @@ class RealtimeSyncService {
 
   bool _started = false;
   bool _disposed = false;
+  bool _pendingFullPartnershipRefresh = false;
+
+  bool _isPartnershipMetadataOnlyUpdate(sb.PostgresChangePayload payload) {
+    if (_session.mode != RealtimeSyncMode.paired) return false;
+    if (_partnerState.cancellation != null) return false;
+    if (payload.eventType != sb.PostgresChangeEvent.update) return false;
+    final newStatus = payload.newRecord['status']?.toString().toLowerCase();
+    if (newStatus != 'accepted') return false;
+    final oldStatus = payload.oldRecord['status']?.toString().toLowerCase();
+    if (oldStatus != null && oldStatus != 'accepted') return false;
+    return true;
+  }
 
   void suppress() {
     AnsiLogger.realtime('suppress() - pausing event processing');
@@ -193,6 +218,7 @@ class RealtimeSyncService {
     }
 
     _session.configGeneration++;
+    _pendingFullPartnershipRefresh = false;
     _gameHandler.clear();
     _moodHandler.clear();
     _partnershipHandler.clear();

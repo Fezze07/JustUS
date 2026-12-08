@@ -22,12 +22,15 @@ class RefetchRealtimeHandler extends RealtimeHandler
     required super.session,
     required bool Function(sb.PostgresChangePayload payload) isRelevant,
     required Future<void> Function() refetch,
+    void Function(sb.PostgresChangePayload payload)? onEvent,
     this.debounce = const Duration(milliseconds: 150),
   })  : _isRelevant = isRelevant,
-        _refetch = refetch;
+        _refetch = refetch,
+        _onEvent = onEvent;
 
   final bool Function(sb.PostgresChangePayload) _isRelevant;
   final Future<void> Function() _refetch;
+  final void Function(sb.PostgresChangePayload)? _onEvent;
 
   /// Quiet window before the single refetch runs (trailing edge).
   @override
@@ -37,7 +40,10 @@ class RefetchRealtimeHandler extends RealtimeHandler
   bool isRelevant(sb.PostgresChangePayload payload) => _isRelevant(payload);
 
   @override
-  void onNewEvent(sb.PostgresChangePayload payload) => schedule();
+  void onNewEvent(sb.PostgresChangePayload payload) {
+    _onEvent?.call(payload);
+    schedule();
+  }
 
   @override
   Future<void> flush() => _refetch();

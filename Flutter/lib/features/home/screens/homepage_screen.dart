@@ -501,7 +501,7 @@ class _HomepageScreenState extends State<HomepageScreen>
                   context.loc.bucket_emptyCategory,
                   style: TextStyle(
                     fontSize: 14,
-                    color: context.palette.homeOutlineVariant,
+                    color: context.palette.contentSecondary,
                   ),
                 ),
               )

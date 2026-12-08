@@ -113,7 +113,8 @@ class _GameScreenState extends State<GameScreen>
                                     child: Text(
                                       context.loc.game_noMatches,
                                       style: VpWidgets.googleFont(
-                                        color: context.palette.contentDisabled,
+                                        color:
+                                            context.palette.contentSecondary,
                                         fontSize: 14,
                                       ),
                                     ),
@@ -341,7 +342,7 @@ class _GameScreenState extends State<GameScreen>
                           style: GoogleFonts.plusJakartaSans(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
-                              color: context.palette.contentPrimary),
+                              color: context.palette.contentSecondary),
                         ),
                         if (!state.allQuestionsCompleted) ...[
                           const SizedBox(height: 8),

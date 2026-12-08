@@ -252,17 +252,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            gradient: LinearGradient(colors: [
-                              context.palette.accentPink,
-                              context.palette.accentPurple
-                            ]),
-                            boxShadow: [
-                              VpWidgets.boxShadow(
-                                context,
-                                color: context.palette.accentPurple
-                                    .withValues(alpha: 0.6),
-                              ),
-                            ],
+                            color: context.palette.surfaceElevated,
+                            border: Border.all(color: context.palette.border),
                           ),
                           child: Text(profileData.$6,
                               style: const TextStyle(fontSize: 24)),

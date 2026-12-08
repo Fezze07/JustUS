@@ -352,18 +352,86 @@ void main() {
       verify(partnerState.refreshFromRealtime).called(1);
     });
 
-    test('a partnership event refreshes the shared profile values', () async {
+    test('a partnership metadata UPDATE refreshes only ProfileState', () async {
       await connect();
       clearInteractions(profileState);
+      clearInteractions(partnerState);
+      clearInteractions(authState);
 
       emit('partnerships', sb.PostgresChangeEvent.update, newRecord: {
         'id': 9001,
         'user_id_1': 42,
         'status': 'accepted',
         'couple_emojis': '💜',
+        'anniversary_date': '2025-02-14',
       });
       await Future<void>.delayed(_afterDebounce);
 
+      verify(profileState.refreshFromRealtime).called(1);
+      verifyNever(partnerState.refreshFromRealtime);
+      verifyNever(authState.refreshPartnershipFromRealtime);
+    });
+
+    test('an anniversary_date UPDATE uses the same metadata-only refresh path',
+        () async {
+      await connect();
+      clearInteractions(profileState);
+      clearInteractions(partnerState);
+      clearInteractions(authState);
+
+      emit('partnerships', sb.PostgresChangeEvent.update, newRecord: {
+        'id': 9001,
+        'user_id_1': 42,
+        'status': 'accepted',
+        'anniversary_date': '2024-10-12',
+      });
+      await Future<void>.delayed(_afterDebounce);
+
+      verify(profileState.refreshFromRealtime).called(1);
+      verifyNever(partnerState.refreshFromRealtime);
+      verifyNever(authState.refreshPartnershipFromRealtime);
+    });
+
+    test('a cancelled partnership UPDATE triggers the full refresh path',
+        () async {
+      await connect();
+      clearInteractions(profileState);
+      clearInteractions(partnerState);
+      clearInteractions(authState);
+
+      emit('partnerships', sb.PostgresChangeEvent.update, newRecord: {
+        'id': 9001,
+        'user_id_1': 42,
+        'status': 'cancelled',
+      });
+      await Future<void>.delayed(_afterDebounce);
+
+      verify(partnerState.refreshFromRealtime).called(1);
+      verify(authState.refreshPartnershipFromRealtime).called(1);
+      verify(profileState.refreshFromRealtime).called(1);
+    });
+
+    test('an unpaired partnership acceptance UPDATE triggers full refresh',
+        () async {
+      service.configure(userId: 42, partnerId: null, partnershipId: null);
+      await service.refreshChannel();
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await pumpEventQueue();
+      clearInteractions(profileState);
+      clearInteractions(partnerState);
+      clearInteractions(authState);
+
+      emit('partnerships', sb.PostgresChangeEvent.update, newRecord: {
+        'id': 9001,
+        'user_id_1': 42,
+        'user_id_2': 77,
+        'status': 'accepted',
+      });
+      await Future<void>.delayed(_afterDebounce);
+
+      verify(authState.fetchInvitations).called(1);
+      verify(partnerState.refreshFromRealtime).called(1);
+      verify(authState.refreshPartnershipFromRealtime).called(1);
       verify(profileState.refreshFromRealtime).called(1);
     });
   });
@@ -912,6 +980,11 @@ void main() {
 
       // The cancelled row is not in `v_active_partnership`, but the scope keeps
       // configuring the cancelled ids, so the subscription is not torn down.
+      when(() => partnerState.cancellation).thenReturn(PartnershipCancellation(
+        partnershipId: 9001,
+        partnerId: 77,
+        requestedByMe: false,
+      ));
       service.configure(userId: 42, partnerId: 77, partnershipId: 9001);
       await tester.pump(const Duration(seconds: 5));
 

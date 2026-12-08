@@ -154,13 +154,9 @@ class _BucketListScreenState extends State<BucketListScreen>
   Widget build(BuildContext context) {
     return VPScaffold(
       showAppBar: false,
-      floatingActionButton: FloatingActionButton(
-        tooltip: context.loc.bucket_add,
-        onPressed: _showAddDialog,
-        backgroundColor: context.palette.primary,
-        child: Icon(Icons.add, color: context.palette.onPrimary),
-      ),
-      body: SafeArea(
+      body: Stack(
+        children: [
+          SafeArea(
         child: Column(
           children: [
             // Header
@@ -269,6 +265,45 @@ class _BucketListScreenState extends State<BucketListScreen>
             ),
           ],
         ),
+      ),
+          Positioned(
+            // Keep clear of the floating nav, which is lifted by the inset.
+            bottom: 32 + MediaQuery.paddingOf(context).bottom,
+            right: 24,
+            child: Tooltip(
+              message: context.loc.bucket_add,
+              child: Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: context.palette.primary,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  boxShadow: [
+                    BoxShadow(
+                      color: context.palette.primary.withValues(alpha: 0.4),
+                      blurRadius: 16,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: _showAddDialog,
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    child: Center(
+                      child: Icon(
+                        Icons.add,
+                        color: context.palette.onPrimary,
+                        size: 32,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -460,7 +495,7 @@ class _BucketListScreenState extends State<BucketListScreen>
         text,
         textAlign: TextAlign.center,
         style: VpWidgets.googleFont(
-          color: context.palette.contentTertiary,
+          color: context.palette.contentSecondary,
           fontSize: 16,
         ),
       ),

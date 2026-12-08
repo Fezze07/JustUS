@@ -34,7 +34,7 @@ Future<void> _pump(
       value: state,
       child: MaterialApp(
         theme: AppTheme.dark,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: LanguageHelper.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: locale,
         home: BucketListScreen(tabIndex: 3, tabNotifier: TabIndexNotifier()),

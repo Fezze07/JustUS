@@ -164,7 +164,7 @@ class JustUsApp extends StatelessWidget {
               themeMode: data.themeMode,
               locale: data.locale,
               supportedLocales: AppLocalizations.supportedLocales,
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              localizationsDelegates: LanguageHelper.localizationsDelegates,
               localeResolutionCallback: LanguageHelper.localeResolutionCallback,
               theme: AppTheme.light,
               darkTheme: AppTheme.dark,

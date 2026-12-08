@@ -144,7 +144,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: theme,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: LanguageHelper.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           locale: const Locale('it'),
           navigatorKey: ErrorHandler.navigatorKey,

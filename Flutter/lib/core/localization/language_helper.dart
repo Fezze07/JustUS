@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -39,6 +40,12 @@ abstract final class LanguageHelper {
       nativeName: 'English',
       flagEmoji: '🇬🇧',
     ),
+  ];
+
+  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
+      <LocalizationsDelegate<dynamic>>[
+    AppLocalizations.delegate,
+    ...GlobalMaterialLocalizations.delegates,
   ];
 
   static List<Locale> get supportedLocales => supportedLanguages

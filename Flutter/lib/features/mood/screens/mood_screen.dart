@@ -102,7 +102,7 @@ class _MoodScreenState extends State<MoodScreen>
                         context.loc.mood_noneSet,
                         style: VpWidgets.googleFont(
                           fontSize: 14,
-                          color: context.palette.contentDisabled,
+                          color: context.palette.contentSecondary,
                           fontStyle: FontStyle.italic,
                         ),
                       ),
@@ -251,7 +251,7 @@ class _MoodScreenState extends State<MoodScreen>
                         context.loc.mood_noneSet,
                         style: VpWidgets.googleFont(
                           fontSize: 14,
-                          color: context.palette.contentDisabled,
+                          color: context.palette.contentSecondary,
                           fontStyle: FontStyle.italic,
                         ),
                       ),
@@ -368,7 +368,7 @@ class _MoodScreenState extends State<MoodScreen>
           context.loc.mood_noneSet,
           style: VpWidgets.googleFont(
             fontWeight: FontWeight.bold,
-            color: context.palette.contentPrimary,
+            color: context.palette.contentSecondary,
             fontSize: 16,
           ),
         );
@@ -378,7 +378,7 @@ class _MoodScreenState extends State<MoodScreen>
         context.loc.mood_noneSet,
         style: VpWidgets.googleFont(
           fontWeight: FontWeight.bold,
-          color: context.palette.contentPrimary,
+          color: context.palette.contentSecondary,
           fontSize: 16,
         ),
       );

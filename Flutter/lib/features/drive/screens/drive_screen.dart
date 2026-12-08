@@ -248,8 +248,7 @@ class _DriveScreenState extends State<DriveScreen>
                                       ? context.loc.drive_emptyTitle
                                       : context.loc.drive_noFilteredResults,
                                   style: GoogleFonts.plusJakartaSans(
-                                    color: context.palette.contentPrimary
-                                        .withValues(alpha: 0.5),
+                                    color: context.palette.contentSecondary,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),

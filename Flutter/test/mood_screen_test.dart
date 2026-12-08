@@ -121,7 +121,7 @@ Widget _shell(MoodState mood, AuthState auth) {
     ],
     child: MaterialApp(
       navigatorKey: ErrorHandler.navigatorKey,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: LanguageHelper.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       locale: const Locale('it'),
       home: const MainShell(),
@@ -188,7 +188,7 @@ void main() {
       ChangeNotifierProvider<MoodState>.value(
         value: state,
         child: MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: LanguageHelper.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           locale: const Locale('it'),
           home: MoodScreen(tabIndex: 2, tabNotifier: tabNotifier),
@@ -307,7 +307,7 @@ void main() {
         ChangeNotifierProvider<MoodState>.value(
           value: state,
           child: MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            localizationsDelegates: LanguageHelper.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             locale: locale,
             home: MoodScreen(

@@ -20,10 +20,23 @@ class AppButtonStyle {
   static OutlinedBorder get shape =>
       RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md));
 
-  static EdgeInsetsGeometry get padding =>
-      const EdgeInsets.symmetric(vertical: AppSpacing.md);
+  static EdgeInsetsGeometry get padding => const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      );
 
   static Size get minimumSize => const Size(0, AppDims.buttonMinHeight);
+
+  /// Shared [ButtonStyle] for primary filled actions (dialogs, date picker OK).
+  static ButtonStyle filledStyle(AppPalette palette) => FilledButton.styleFrom(
+        backgroundColor: palette.primary,
+        foregroundColor: foreground(palette),
+        disabledBackgroundColor: disabledBackground(palette.primary),
+        disabledForegroundColor: disabledForeground(palette),
+        padding: padding,
+        minimumSize: minimumSize,
+        shape: shape,
+      );
 
   /// Foreground of a filled button sitting on the brand violet.
   static Color foreground(AppPalette palette) => palette.onPrimary;
@@ -180,15 +193,20 @@ class AppTheme {
 
       // ── Buttons ─────────────────────────────────────────────────────────
       filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: palette.primary,
-          foregroundColor: AppButtonStyle.foreground(palette),
-          disabledBackgroundColor:
-              AppButtonStyle.disabledBackground(palette.primary),
-          disabledForegroundColor: AppButtonStyle.disabledForeground(palette),
-          padding: AppButtonStyle.padding,
-          minimumSize: AppButtonStyle.minimumSize,
-          shape: AppButtonStyle.shape,
+        style: AppButtonStyle.filledStyle(palette),
+      ),
+      datePickerTheme: DatePickerThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+        ),
+        confirmButtonStyle: AppButtonStyle.filledStyle(palette).copyWith(
+          minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg,
+              vertical: AppSpacing.sm,
+            ),
+          ),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(

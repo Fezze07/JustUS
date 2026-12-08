@@ -306,7 +306,7 @@ class _PartnerScreenState extends State<PartnerScreen>
                                 context.loc.partner_noPendingInvites,
                                 textAlign: TextAlign.center,
                                 style: VpWidgets.googleFont(
-                                  color: context.palette.contentTertiary,
+                                  color: context.palette.contentSecondary,
                                   fontSize: 12,
                                 ),
                               ),
