@@ -101,8 +101,8 @@ Channel name: `justus-sync-$userId-$generation` — the generation counter (`Rea
 | 4 | `bucket_items` | all | `BucketRealtimeHandler.handle` | **none** (immediate) | `BucketState.applyRealtimeEvent` (granular insert/update/delete) |
 | 5 | `game_questions` | all | `GameRealtimeHandler.handle` | **none** for insert/delete (immediate); 150 ms FIFO flush for update | `GameState.handleQuestionInsert/Delete` (immediate), `handleQuestionUpdate` (via `game_event_buffer.dart`) |
 | 6 | `game_answers` | all | `GameRealtimeHandler.handle` | 150 ms FIFO flush (burst preserved) | `GameState.handleAnswerInsert/Update/Delete` (via `game_event_buffer.dart`) |
-| 7 | `drive_items` | all | `RefetchRealtimeHandler.handle` | 150 ms | `DriveState.refreshFromRealtime` (full refetch) |
-| 8 | `drive_item_reactions` | all | `RefetchRealtimeHandler.handle` | 150 ms | `DriveState.refreshFromRealtime` (full refetch) |
+| 7 | `drive_items` | all | `RefetchRealtimeHandler.handle` | 150 ms | `DriveState.refreshFromRealtime` → `DriveSyncCoordinator.refreshFromRealtime` (full refetch) |
+| 8 | `drive_item_reactions` | all | `RefetchRealtimeHandler.handle` | 150 ms | `DriveState.refreshFromRealtime` → `DriveSyncCoordinator.refreshFromRealtime` (full refetch) |
 | 9 | `user_profiles` | all (update handled) | `RefetchRealtimeHandler.handle` | 150 ms | `ProfileState.loadProfile(force)` + `PartnerState.refreshFromRealtime` + `AuthState.refreshPartnershipFromRealtime` + `BaseRepository.clearPartnershipCache` |
 
 All bindings register with `event: sb.PostgresChangeEvent.all`, `schema: 'public'`, and **no logical filters**. Row relevance is decided post-delivery in Dart. In `unpaired` mode the channel has only the `partnerships` binding; the remaining eight are added in `paired` mode.
@@ -121,7 +121,7 @@ Every trailing-edge timer in the app is provided by one shared mixin, `TrailingE
 | Partnership | `RefetchRealtimeHandler` | 150 ms | partnership events | One full partnership refresh (including the cancellation read) + shared couple-emoji sync + cache clear. Order-insensitive (full refetch). |
 | Game (answers + question updates) | `GameEventBuffer` (`game_event_buffer.dart`) | 150 ms | multiple game events | Full burst is buffered **FIFO** and every event is applied in delivery order — nothing is dropped. |
 | Game (question insert/delete) | — | **none** | n/a | Immediate dispatch to `handleQuestionInsert/Delete` — explicitly bypasses the debounce "so events aren't dropped by debounce". |
-| Drive | `RefetchRealtimeHandler` | 150 ms | drive/reaction events | One full `DriveState.refreshFromRealtime()` — safer than granular, since it re-pulls the whole list. |
+| Drive | `RefetchRealtimeHandler` | 150 ms | drive/reaction events | One full `DriveState.refreshFromRealtime()` → `DriveSyncCoordinator.refreshFromRealtime()`, which re-pulls the whole list and rebuilds favorites. |
 | User profile | `RefetchRealtimeHandler` | 150 ms | `user_profiles` updates (self or partner row) | One refresh pass: partnership cache cleared, then `ProfileState.loadProfile(force: true)` + `PartnerState.refreshFromRealtime()` + `AuthState.refreshPartnershipFromRealtime()`. Full refetch, order-insensitive. |
 | Bucket | — | **none** | n/a | Immediate granular `applyRealtimeEvent` in commit order. |
 | Bucket cache write | `BucketState` (2 s) | 2 s | a burst of realtime mutations | One coalesced cache write (`flush()`); paused/dispose force an immediate flush at the current checkpoint epoch. |
@@ -187,7 +187,7 @@ All filters gate on the session ids (`RealtimeSyncSession.userId/partnerId/partn
 | `isRelevantMissYou` | → `isPartnershipRecord` | partnership_id match |
 | `isPartnershipRecord` | `partnershipId == null` → `false` (strict); else `eventPartnershipId == partnershipId`. Sparse DELETE payloads (REPLICA IDENTITY DEFAULT → only PK delivered, no `partnership_id`) are exempt | Used by bucket, missyou, game_questions, drive_items |
 | `isRelevantGame` | questions → partnership; answers → `user_id` self/partner | |
-| `isRelevantDrive` | drive_items → partnership; reactions → `item_id` in local `_driveItems` | Reaction events for items not in the local list are dropped (F-RT8) |
+| `isRelevantDrive` | drive_items → partnership; reactions → `item_id` in the local drive/favorites lists | Reaction events for items not in the local list are dropped (F-RT8) |
 
 ### Note on the strict fallback
 
@@ -354,9 +354,9 @@ finalDelay  = delayMs + jitter,  jitter = ±25%
 
 ### drive_items / drive_item_reactions
 
-- **Flow**: `isRelevantDrive` → dedup → 150 ms debounce → **full** `DriveState.refreshFromRealtime()`: re-fetch entire `v_drive_dashboard`, sort by `created_at`, rebuild favorites, `saveDriveItems` to cache, update `chk_drive_items`. The open detail item is derived from the same list by its selected id, so it follows a refresh (or disappears when its row is gone). (`RefetchRealtimeHandler` instance)
+- **Flow**: `isRelevantDrive` → dedup → 150 ms debounce → **full** `DriveState.refreshFromRealtime()` → `DriveSyncCoordinator.refreshFromRealtime()`: re-fetch entire `v_drive_dashboard`, sort by `created_at`, rebuild favorites, `saveDriveItems` to cache, update `chk_drive_items`. The open detail item is derived from the same list by its selected id, so it follows a refresh (or disappears when its row is gone). (`RefetchRealtimeHandler` instance)
 - Guarded by `_isSyncing` — concurrent refreshes are skipped, not queued.
-- **Deletion**: DELETE events arrive on the same channel (all events) → debounced full refetch → deleted items disappear from cache. Outside Realtime, `DriveState.syncDriveItems` detects deletions via a server row-count vs. cached-length comparison that triggers a full **replacing** refetch (storage doc F-SC7); a same-count swap (insert + delete between refreshes) is recovered only by Realtime/polling.
+- **Deletion**: DELETE events arrive on the same channel (all events) → debounced full refetch → deleted items disappear from cache. Outside Realtime, `DriveState.syncDriveItems` → `DriveSyncCoordinator.sync` detects deletions via a server row-count vs. cached-length comparison that triggers a full **replacing** refetch (storage doc F-SC7); a same-count swap (insert + delete between refreshes) is recovered only by Realtime/polling.
 
 ---
 
@@ -408,7 +408,7 @@ The Realtime layer interacts with the partnership-scoped checkpoint keys (`chk_m
 
 ### R-1: Checkpoint write-back vs. concurrent Realtime refresh (LOW)
 
-Every refresh writes a checkpoint computed from *its own* SELECT snapshot (`fetchTimeline` → `_updateMoodsCheckpoint`, `refreshFromRealtime` → `_updateDriveCheckpointFromItems`, etc.). A fast refresh completing **after** a slower one that observed newer data would regress the checkpoint. Guarded since 4.11 (F-RT10 resolved): `CheckpointMixin.saveMaxTimestampCheckpoint(…, writerToken:, currentToken:)` skips the write when the writer's token was superseded, so an older-observed snapshot can no longer land after a newer one. Because `checkpoint == null → hasChanges → true` and `serverDate.isAfter(checkpoint)` triggers refetch, any residual corner only causes a **redundant refetch**, never data loss. Net: self-healing; wasted round-trips prevented at the write.
+Every refresh writes a checkpoint computed from *its own* SELECT snapshot (`fetchTimeline` → `_updateMoodsCheckpoint`, `DriveSyncCoordinator.refreshFromRealtime` → `_saveDriveCheckpointFromProbe`, etc.). A fast refresh completing **after** a slower one that observed newer data would regress the checkpoint. Guarded since 4.11 (F-RT10 resolved): `CheckpointMixin.saveMaxTimestampCheckpoint(…, writerToken:, currentToken:)` skips the write when the writer's token was superseded, so an older-observed snapshot can no longer land after a newer one. Because `checkpoint == null → hasChanges → true` and `serverDate.isAfter(checkpoint)` triggers refetch, any residual corner only causes a **redundant refetch**, never data loss. Net: self-healing; wasted round-trips prevented at the write.
 
 ### R-2: Checkpoint covering undelivered events (LOW)
 
@@ -502,7 +502,7 @@ _(F-RT4 bucket/refresh race, F-RT5 miss-you idempotency, F-RT6 `game_answers` de
 ## Notes
 
 - **Single channel caps 9 tables**: all bindings share one WebSocket channel. A failure of one table's filter (e.g. malformed payload) is isolated per-callback, but a channel-level failure drops all nine simultaneously (designed). Binding order is preserved: the facade builds the `RealtimeTableBinding` list in table order and the connection iterates it when building the channel.
-- **Mutations are fire-and-forget from the UI**: `submitAnswer`, `addBucketItem`, `toggleDone`, `uploadDriveItemToR2`, `deleteItem`, `addReaction` are not awaited by the screen; state reconciliation relies on Realtime echoes + periodic refetches. Bucket's done toggle and drive's delete/favorite mutate optimistically and roll back when the write fails (`bucket_state.dart:157-188`, `drive_state.dart`); mood implements an in-memory-only optimistic update with full rollback (`mood_state.dart:233-282`).
+- **Mutations are fire-and-forget from the UI**: `submitAnswer`, `addBucketItem`, `toggleDone`, `uploadDriveItemToR2`, `deleteItem`, `addReaction` are not awaited by the screen; state reconciliation relies on Realtime echoes + periodic refetches. Bucket's done toggle and drive's delete/favorite mutate optimistically and roll back when the write fails (`bucket_state.dart:157-188`, `drive_mutation_coordinator.dart`); mood implements an in-memory-only optimistic update with full rollback (`mood_state.dart:233-282`).
 - **Realtime echo self-loop is handled**: the app receives its **own** mutations back on the channel. Bucket uses `_knownIds`; game uses `isOwnInsert`; mood uses the `changedUserId == self` no-op; drive/missyou use full refetch/idempotent increment. No duplicates arise from the self-echo path.
 - **`notifyListeners()` is frame-coalesced** (`base_state.dart:20-29`): bursts of state writes during realtime refreshes produce a single rebuild per frame — this is UI coalescing, not event coalescing. The state schedules the frame that delivers the notification, so a realtime write that lands while the screen is idle is still drawn.
 - **Realtime is the fast path, not the source of truth**: every consumer eventually re-fetches from the server (refresh handlers, polling, checkpoint-gated init). The system is eventually consistent by construction; per-event losslessness is not guaranteed in general, but game-answer bursts are lossless via the FIFO buffer, mood bursts refresh every distinct changed user, bucket events apply in-order without snapshot clobbering (F-RT4), and checkpoint writes never regress under concurrent refreshes (F-RT10).

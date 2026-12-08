@@ -122,7 +122,7 @@ All ten providers are created **eagerly at startup**, regardless of which screen
 | MoodState | moods | BaseState |
 | BucketState | bucket list | BaseState |
 | GameState | couple game | BaseState |
-| DriveState | shared drive | BaseState |
+| DriveState | shared drive | BaseState (facade over the drive sync/favorites/mutation coordinators) |
 | ProfileState | own/partner profile + shared couple emoji | BaseState |
 
 ### BaseState (`lib/shared/utils/state/base_state.dart`)

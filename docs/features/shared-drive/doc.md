@@ -52,7 +52,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
    - [drive_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart): UI rendering for the memories grid, category filters over the loaded items (All, Photos, Videos, Audio, PDF, Likes), a visible Show more control for additional 30-item pages, FAB upload trigger, pull-to-refresh, and upload progress banner. There is no selection mode and no header action.
    - [drive_item_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_item_screen.dart): Full-screen viewer supporting interactive zoom for images (`InteractiveViewer`), video playback from the cached local file (`VideoPlayerController.file`), audio playback from the cached local file (`AudioPlayer.setSourceDeviceFile`), PDF rendering from the cached local file (`pdfx` `PdfView` with page swipe and pinch zoom), the shared emoji picker for reactions, and favorite toggling.
    - [favorites_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/favorites_screen.dart): Independently paged view of media items marked as favorite by the current user.
-   - [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart): State manager handling 30-item drive and favorites pages, incremental sync, cache loading, optimistic deletions/favorites, reactions, and R2 upload triggers.
+   - [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart): UI-facing state facade for the gallery/favorites screens (messages, selection, upload flag); it delegates to [drive_sync_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_sync_coordinator.dart) (30-item drive paging, incremental sync, cache + checkpoints, media eviction), [drive_favorites_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_favorites_coordinator.dart) (independent favorites paging/cache/probe) and [drive_mutation_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_mutation_coordinator.dart) (optimistic deletions/favorites, reactions, R2 upload triggers).
    - [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart): Interacts with `v_drive_dashboard` through explicit, deterministically ordered pages, plus `MediaService`.
    - [media_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart): Orchestrates MIME validation, pre-compression size checks, media compression, presigned URL acquisition, direct HTTP PUT to Cloudflare R2, thumbnail generation/upload for image and video items, and backend upload completion.
    - [compression_service.dart](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart): Performs image compression (~80% quality JPEG), video compression (MediumQuality), video first-frame extraction, and low-res thumbnail generation (~320 px JPEG).
@@ -174,14 +174,14 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
    - Partner's `RefetchRealtimeHandler.handle` catches the event, debounces for 150 ms, and calls `DriveState.refreshFromRealtime()`, which resets the gallery to its bounded first page.
 
 7. **Gallery UI Update**
-   - File: [drive_state.dart:185-190](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart#L185-L190)
-   - `DriveState` prepends newly created `DriveItem` to the loaded gallery page, updates any loaded favorites page, persists the loaded pages to `StorageService.saveDriveItems()`, and notifies UI listeners.
+   - File: [drive_mutation_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_mutation_coordinator.dart)
+   - `DriveState.addFileItemR2` delegates to `DriveMutationCoordinator.upload`, which prepends the newly created `DriveItem` to the loaded gallery page, persists the page to `StorageService.saveDriveItems()`, invalidates the change probe and lets the facade notify UI listeners. Loaded favorites are reconciled by the next sync/refresh.
 
 ---
 
 ## Item Deletion Flow
 
-- Files: [drive_repository.dart:88-113](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L88-L113), [drive_state.dart:263-283](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart#L263-L283), [media.controller.js](file:///f:/JustUS/Backend/features/media/media.controller.js).
+- Files: [drive_repository.dart:88-113](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L88-L113), [drive_mutation_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_mutation_coordinator.dart), [media.controller.js](file:///f:/JustUS/Backend/features/media/media.controller.js).
 ```
 DriveScreen context menu → DriveState.deleteItem(id) (optimistic removal + cache rewrite)
   → DriveRepository.deleteDriveItem(id) → ApiService.deleteMediaItem(id)
@@ -197,7 +197,7 @@ DriveScreen context menu → DriveState.deleteItem(id) (optimistic removal + cac
         owner prefix; failures logged, never block the response; orphaned objects are
         reclaimed by retentionJob sweepStaleOrphanObjects (24 h cutoff, which also
         references metadata.thumbnail keys)
-  → Success → DriveState sets `message` to `drive_deleted` and returns `true`, so `DriveItemScreen` drains it with `showPendingMessage()` and only then pops the confirm dialog and itself; failure → `false`, the local list is restored, and the screen stays open with the error toast (drive_state.dart:326-347)
+  → Success → the facade sets `message` to `drive_deleted` and returns `true`, so `DriveItemScreen` drains it with `showPendingMessage()` and only then pops the confirm dialog and itself; failure → `false`, `DriveMutationCoordinator.delete` restores both list snapshots, and the screen stays open with the error toast (drive_mutation_coordinator.dart)
 ```
 - The detail screen's item is derived from the grid list by the selected id; if the row disappears while the screen is open (for example a partner delete arriving through the realtime refresh), the body renders the deleted state instead of a spinner.
 - Obsolete direct SQL deletion (`sbClient.from('drive_items').delete()`) was replaced by this backend endpoint so R2 cleanup can never leave a dangling row (row delete is the transactional step; R2 is a best-effort side effect).
@@ -261,7 +261,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 - Files: [media_cache_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_cache_service.dart), [media_cache_manager.dart:1-22](file:///f:/JustUS/Flutter/lib/core/media/media_cache_manager.dart#L1-L22)
 - `MediaCacheService` is the application-wide entry point: `getFile` returns a local `File` (downloading on a miss), `getCachedFile` checks the cache without downloading, `acquire`/`release` pin an entry while a consumer needs it, `invalidate` drops one entry and `clear` empties the stores. Cache keys are stable R2 keys with an optional `#v=<version>` suffix for updated content; `cacheKeyFor()` normalizes bare keys and resolved media URLs to that key, so widgets and `getFile()` share one entry and one in-flight download (deduplicated by `flutter_cache_manager`). `invalidate()` bumps a per-key generation, so a download already in flight when the entry is removed cannot repopulate it: the late result is discarded and fetched again. Invalidation of a pinned entry is deferred until its last `release`. `clear()` bumps a separate global generation instead: a `getFile()` download running during a logout, wipe or partnership-change clear deletes its late write and fails without re-fetching, so the previous account's media cannot reappear.
-- `DriveState` keeps the cache aligned with the item list: a successful delete drops that item's original and thumbnail, and a realtime or full refresh evicts the media of every item that disappeared (a partner-side delete). Because a refresh only fetches its first page, the eviction check pages through the whole drive first and skips eviction if a page fails; still-present media is untouched.
+- The drive coordinators keep the cache aligned with the item list: a successful delete drops that item's original and thumbnail (`DriveMutationCoordinator.delete`), and a realtime or full refresh evicts the media of every item that disappeared (a partner-side delete, `DriveSyncCoordinator._evictDeletedMedia`). Because a refresh only fetches its first page, the eviction check pages through the whole drive first and skips eviction if a page fails; still-present media is untouched.
 - Full-screen playback also goes through the cache: video uses `MediaCacheService().getFile(item.content)` and plays the returned local file with `VideoPlayerController.file`, so the first open downloads the complete original once and later opens reuse it without a network request. Audio follows the same path: `MediaCacheService().getFile(item.content)` feeds `AudioPlayer.setSourceDeviceFile`, so playback and seeking use the cached file. PDFs also follow it: `MediaCacheService().getFile(item.content)` feeds `PdfDocument.openFile` and the `pdfx` viewer renders that local file, closing the document and disposing its controller on exit. All three hold an `acquire` pin until the detail screen is disposed, so cleanup cannot delete the file mid-view.
 - Export (`MediaExportService`, [media_export_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_export_service.dart)) reuses the same entry point: it reads the local file from `MediaCacheService().getFile`, so a cached item is saved with no network request and a miss downloads once, then hands the bytes to `FilePicker.saveFile` (the native save dialog). The entry stays pinned for the duration of the export. The saved copy uses the item's `original_name` as the base name but takes its extension from the stored object (`DriveItem.fileName`), because compression can change the container (`.mov` -> `.mp4`, `.png` -> `.jpg`); the MIME type is inferred from that same name, so filename, MIME type and contents agree. The app bar exposes it for every type — photo, video, audio and PDF — through the "Save to device" action; a cancelled dialog saves nothing, and success/failure is reported as a localized snackbar.
 - Under it, Flutter uses a custom `CacheManager` (`MediaCacheManager`) for gallery grid images:
@@ -286,16 +286,16 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 - Why both signals: `updated_at > checkpoint` sees inserts/updates but is blind to deletions, so the row count is what catches them.
 - Reaction changes are real item changes: `touch_public_drive_items_from_reaction` updates the parent `drive_items` row on every reaction insert, emoji change and delete, so the existing `set_public_drive_items_updated_at` trigger moves `max_updated_at` and a reaction made while the app was closed is picked up by the next cold start.
 - `DriveRepository.fetchChangeProbe()` calls it. If the function is missing on the server (`PGRST202`) it falls back to the historical pair (`select(updated_at) … limit 1` + `count()` on the view) so a not-yet-migrated database degrades to two requests instead of never revalidating.
-- `DriveState` memoizes the probe for 10 s (`_probeTtl`) and shares it between the change gate and `syncDriveItems`, so one revalidation cycle costs **one** round trip. The memoized value is dropped on every local cache write (upload, delete, favorite, reaction) and in `clear()` (logout / partnership switch), so it can never leak across users.
+- `DriveSyncCoordinator` memoizes the probe for 10 s (`probeTtl`) and shares it between the change gate and `sync`, so one revalidation cycle costs **one** round trip. The memoized value is dropped on every local cache write (upload, delete, favorite, reaction) and in `clear()` (logout / partnership switch), so it can never leak across users.
 
 ### Sync Pipeline
 
-- File: [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart) & [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart)
+- Files: [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart) & [drive_sync_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_sync_coordinator.dart) & [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart)
 - **Checkpoint Key**: `CacheService.kDriveItems` (`chk_drive_items`).
 - **Execution Flow**:
-  1. `DriveState.initialLoad()` invokes `loadWithChangeDetection()`.
-  2. Checks `_hasDriveChanges()` with the single-round-trip probe. A newer timestamp triggers sync. A server count above the loaded count only enables Show more; it is not a deletion. A full refresh is reserved for a count lower than the loaded count or lower than the previously observed server total. A failed probe is treated as "cache still valid" so an unreachable server does not trigger a refetch on every visit.
-  3. `syncDriveItems()` reuses the memoized probe. An initial load or required refresh fetches the first page; `loadMore()` requests the next 30-item range, de-duplicates by id, and caches the loaded pages. Cold starts continue from the cached length.
+  1. `DriveState.initialLoad()` invokes `loadWithChangeDetection()`, wiring its three callbacks to `DriveSyncCoordinator` (`loadFromCache`, `hasChanges`, `sync`).
+  2. Checks `DriveSyncCoordinator.hasChanges()` with the single-round-trip probe. A newer timestamp triggers sync. A server count above the loaded count only enables Show more; it is not a deletion. A full refresh is reserved for a count lower than the loaded count or lower than the previously observed server total. A failed probe is treated as "cache still valid" so an unreachable server does not trigger a refetch on every visit.
+  3. `DriveState.syncDriveItems()` → `DriveSyncCoordinator.sync()` reuses the memoized probe. An initial load or required refresh fetches the first page; `loadMore()` requests the next 30-item range, de-duplicates by id, and caches the loaded pages. Cold starts continue from the cached length.
   4. Normal incremental sync queries `v_drive_dashboard` with `updated_at >= lastSyncTimestamp` in explicit 30-item pages. Completed pages merge by id, update loaded favorites, persist the cache, and advance the checkpoint. If ten pages are full, the state reloads page one but preserves the old checkpoint, so unseen changes are retried rather than skipped.
   5. Realtime refresh also reloads page one, intentionally returning the gallery to its newest bounded page.
 
@@ -313,17 +313,17 @@ Favorites and emoji reactions are architecturally decoupled from media object st
   - If `isFavorite == true`: Inserts row into `public.favorites`.
   - If `isFavorite == false`: Deletes row matching `user_id` and `item_id`.
 - View Integration: `v_drive_dashboard` performs a `LEFT JOIN favorites` returning `is_favorite` (1 or 0) tailored to the calling user.
-- State Management: `DriveState` performs optimistic toggling and `FavoritesScreen` reads its own 30-item pages from `v_drive_dashboard`; favorites are not derived from the currently loaded drive pages.
+- State Management: `DriveMutationCoordinator` performs optimistic toggling while `FavoritesScreen` reads its own 30-item pages from `v_drive_dashboard` (paged by `DriveFavoritesCoordinator`); favorites are not derived from the currently loaded drive pages.
 
 ### Emoji Reactions Subsystem
 
 - Table: `public.drive_item_reactions` (`id`, `item_id`, `user_id`, `emoji_id`).
-- Reaction Picker: `DriveItemScreen._showReactionPicker()` opens the shared `EmojiPickerSheet` (title `drive_reactTooltip`, the previous eight reaction emojis passed as `recentEmojis` so they stay first in the grid, any valid single emoji accepted) and hands the pick to `DriveState.addReaction`.
+- Reaction Picker: `DriveItemScreen._showReactionPicker()` opens the shared `EmojiPickerSheet` (title `drive_reactTooltip`, the previous eight reaction emojis passed as `recentEmojis` so they stay first in the grid, any valid single emoji accepted) and hands the pick to `DriveState.addReaction`, which delegates to `DriveMutationCoordinator.addReaction`.
 - Add Reaction Execution: `DriveRepository.addReaction(itemId, emojiChar)` ([drive_repository.dart:224-245](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L224-L245)).
   - Calls PostgreSQL RPC `emoji_get_or_create(p_emoji_char)` to resolve `emoji_id`.
   - Upserts into `public.drive_item_reactions` on `(user_id, item_id)`, so a new emoji replaces the caller's previous reaction instead of raising `23505`.
   - Fires partner push notification `notifyPartnerOnce('reactionAdded')`.
-- State Management: `DriveState.addReaction` replaces the emoji the caller sent earlier in the current session before adding the new one; the next refresh reconciles the list with `v_drive_dashboard`.
+- State Management: `DriveMutationCoordinator.addReaction` replaces the emoji the caller sent earlier in the current session before adding the new one; the next refresh reconciles the list with `v_drive_dashboard`.
 - Sync Cursor: the `AFTER INSERT OR UPDATE OR DELETE` trigger `touch_public_drive_items_from_reaction` calls `touch_drive_item_from_reaction()`, which updates the parent `drive_items.updated_at`; insert, emoji change and delete all count as drive item changes for the probe and the incremental query.
 - View Integration: `v_drive_dashboard` aggregates reactions into a JSONB array of emoji strings returned with each drive item payload.
 

@@ -16,6 +16,13 @@ class DriveChangeProbe {
   const DriveChangeProbe({this.maxUpdatedAt, this.itemCount});
 }
 
+/// Newest-first ordering shared by the drive and favorites lists: `created_at`
+/// descending, then `id` descending as a deterministic tie-breaker.
+int compareDriveItems(DriveItem a, DriveItem b) {
+  final byCreated = b.createdAt.compareTo(a.createdAt);
+  return byCreated != 0 ? byCreated : b.id.compareTo(a.id);
+}
+
 class DriveItem {
   final int id;
   final String type;
