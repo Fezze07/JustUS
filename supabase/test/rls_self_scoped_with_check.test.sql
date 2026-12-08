@@ -82,10 +82,25 @@ INSERT INTO public.drive_items (id, type, name, partnership_id) VALUES
   (9011, 'image', 'pending-photo.png',  9002),
   (9012, 'image', 'cancelled-photo.png', 9003);
 
-INSERT INTO public.game_questions (id, partnership_id, question_code, user_id_a, user_id_b) VALUES
-  (9040, 9001, 'game_q_accepted',  9001, 9002),
-  (9041, 9002, 'game_q_pending',   9001, 9003),
-  (9043, 9001, 'game_q_accepted2', 9001, 9002);
+INSERT INTO public.game_questions (id, partnership_id, question_code, user_id_a, user_id_b, status) VALUES
+  (9040, 9001, 'game_q_accepted',  9001, 9002, 'both_answered'),
+  (9041, 9002, 'game_q_pending',   9001, 9003, 'pending'),
+  (9043, 9001, 'game_q_accepted2', 9001, 9002, 'pending');
+
+-- The partial unique index allows only one active question per partnership:
+-- 9043 is active for 9001, so a second active row must be rejected.
+DO $$
+DECLARE
+  v_state text;
+BEGIN
+  v_state := pg_temp.rls_try($q$
+    INSERT INTO public.game_questions (id, partnership_id, question_code, user_id_a, user_id_b)
+    VALUES (9044, 9001, 'game_q_accepted2', 9001, 9002)$q$);
+  IF v_state IS DISTINCT FROM '23505' THEN
+    RAISE EXCEPTION 'fixture check failed: a second active game question for partnership 9001 gave %, expected 23505',
+      coalesce(v_state, 'no error (the insert was allowed)');
+  END IF;
+END $$;
 
 -- The wording lives in the bank now, so the codes above are seeded there too.
 INSERT INTO public.game_question_bank (question_code, locale, text) VALUES

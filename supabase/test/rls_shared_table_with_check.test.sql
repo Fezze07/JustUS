@@ -91,10 +91,10 @@ INSERT INTO public.missyou (id, partnership_id) VALUES
   (9031, 9002),
   (9032, 9003);
 
-INSERT INTO public.game_questions (id, partnership_id, question_code, user_id_a, user_id_b) VALUES
-  (9040, 9001, 'game_q_accepted', 9001, 9002),
-  (9041, 9002, 'game_q_pending',  9001, 9003),
-  (9042, 9003, 'game_q_cancelled', 9001, 9004);
+INSERT INTO public.game_questions (id, partnership_id, question_code, user_id_a, user_id_b, status) VALUES
+  (9040, 9001, 'game_q_accepted',  9001, 9002, 'both_answered'),
+  (9041, 9002, 'game_q_pending',   9001, 9003, 'pending'),
+  (9042, 9003, 'game_q_cancelled', 9001, 9004, 'pending');
 
 -- The wording lives in the bank now, so the codes above are seeded there too.
 INSERT INTO public.game_question_bank (question_code, locale, text) VALUES
@@ -171,6 +171,16 @@ BEGIN
      OR (SELECT count(*) FROM public.missyou        WHERE id = 9112) <> 1
      OR (SELECT count(*) FROM public.game_questions WHERE id = 9113) <> 1 THEN
     RAISE EXCEPTION 'A failed: a row inserted into the accepted partnership is not readable back';
+  END IF;
+
+  -- The partial unique index allows only one active question per partnership:
+  -- 9113 is active for 9001, so a second active row must be rejected.
+  v_state := pg_temp.rls_try($q$
+    INSERT INTO public.game_questions (id, partnership_id, question_code, user_id_a, user_id_b)
+    VALUES (9114, 9001, 'game_q_accepted_new', 9001, 9002)$q$);
+  IF v_state IS DISTINCT FROM '23505' THEN
+    RAISE EXCEPTION 'A failed: a second active game question gave %, expected 23505',
+      coalesce(v_state, 'no error (the insert was allowed)');
   END IF;
 
   UPDATE public.drive_items    SET name = 'renamed.png'     WHERE id = 9010;
