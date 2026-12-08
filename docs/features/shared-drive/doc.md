@@ -250,7 +250,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 - **Upload URL Lifetime**: **300 seconds (5 minutes)** (`MEDIA_UPLOAD_URL_EXPIRES_SECONDS` in [env.js:38](file:///f:/JustUS/Backend/config/env.js#L38)).
 - **Download URL Lifetime**: **300 seconds (5 minutes)** (`MEDIA_DOWNLOAD_URL_EXPIRES_SECONDS` in [env.js:39](file:///f:/JustUS/Backend/config/env.js#L39)).
 - **Signed Download Route**: `GET /api/v1/media/file?filename=...`
-  - Requires `Authorization: Bearer <token>` **and** `X-Device-Fingerprint`: the auth middleware hashes the header and compares it with `session_bindings.device_fingerprint_hash`, rejecting a missing or mismatched value with `AUTH_FAIL_006` (401) once the session is bound. The Flutter client sends both headers on every protected media request via `ApiService.authHeaders`.
+  - Requires `Authorization: Bearer <token>` **and** `X-Device-Fingerprint`: the auth middleware hashes the header and compares it with `session_bindings.device_fingerprint_hash`, rejecting a missing or mismatched value with `AUTH_FAIL_006` (401) once the session is bound. The Flutter client sends both headers on the request to this JustUS endpoint via `ApiService.authHeaders`; the `302` to R2 is followed without them (see `_R2FileService` below).
   - Validates caller authentication.
   - Only accepts exact 3-segment keys rooted at `uploads/{partnershipId}/` or `profile/{userId}/` (positive integer ID, no nested paths); a key outside those formats is rejected with `AUTH-FAIL-004` before any DB lookup or signing.
   - For `uploads/` keys, resolves `drive_items` by `name = filename` **or** `metadata->>thumbnail = filename` (never `user_profiles`), confirms `drive_items.partnership_id` matches the key's partnership ID, and verifies the caller is a member of that accepted partnership (`isPartnershipMember()`).
@@ -270,7 +270,8 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
   - **Custom File Service (`_R2FileService`)**:
     - Intercepts image URLs in `CachedNetworkImage` (passed `MediaCacheService().manager`).
     - If URL starts with an R2 storage key pattern (`uploads/`, `profile/`), it exchanges the key for a fresh protected URL by calling `MediaService.getDownloadUrl(url)`.
-    - The download request carries `ApiService.authHeaders` (`Authorization` + `X-Device-Fingerprint`), including when the widget itself supplied no headers.
+    - The request to `GET /api/v1/media/file` carries `ApiService.authHeaders` (`Authorization` + `X-Device-Fingerprint`), including when the widget itself supplied no headers.
+    - Automatic redirects are disabled and the backend's `302` is followed explicitly with a second request to the signed R2 URL. That second request carries **no** JustUS auth headers, so the Bearer token and device fingerprint never reach Cloudflare R2; Dart would otherwise forward custom headers such as `X-Device-Fingerprint` across the redirect (only `Authorization` is stripped automatically). A directly signed URL passed in is likewise fetched without auth headers.
     - Streams and caches the binary image file locally on device disk under cache key `justus_media_cache`.
     - Subsequent gallery renders load the image directly from local disk cache without contacting backend or Cloudflare R2, bypassing signed URL expiration issues for cached items.
 

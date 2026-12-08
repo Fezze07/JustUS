@@ -1,4 +1,5 @@
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:http/http.dart' as http;
 import 'package:justus/all_imports.dart';
 
 /// Custom CacheManager for R2 media files.
@@ -58,26 +59,62 @@ class _MediaCacheInfoRepository extends JsonCacheInfoRepository {
 
 /// Custom FileService: if the "URL" is an R2 filename (starts with "uploads/"),
 /// exchange it for a fresh signed URL before downloading.
+///
+/// The backend answers the authenticated media request with a 302 to the signed
+/// R2 URL. That redirect is followed here with a fresh request that carries no
+/// backend authentication headers, so the Bearer token and device fingerprint
+/// never reach R2.
 class _R2FileService extends HttpFileService {
+  _R2FileService() : this._(http.Client());
+
+  _R2FileService._(http.Client client)
+      : _client = client,
+        super(httpClient: client);
+
+  final http.Client _client;
   final _media = MediaService();
+
+  static const int _redirect = 302;
 
   @override
   Future<FileServiceResponse> get(String url,
       {Map<String, String>? headers}) async {
-    // Path validation: Must be a bare R2 key (uploads/ | profile/)
-    // with a minimum length to be a valid R2 path (e.g., "uploads/1/a.jpg" = 14 chars)
-    final prefixes = ['uploads/', 'profile/'];
-    final isBareKey = !url.startsWith('http') &&
-        prefixes.any((p) => url.startsWith(p)) &&
-        url.length > 10;
-    if (isBareKey) {
-      final signedUrl = await _media.getDownloadUrl(url);
-      if (signedUrl != null) {
-        return super
-            .get(signedUrl, headers: {...?headers, ...ApiService.authHeaders});
-      }
+    final backendUrl =
+        _isBareKey(url) ? await _media.getDownloadUrl(url) : url;
+    if (backendUrl == null || !_isBackendMediaUrl(backendUrl)) {
+      // A directly signed R2 URL is already authorized and must not receive
+      // the JustUS Bearer token or device fingerprint.
+      return super.get(backendUrl ?? url);
     }
 
-    return super.get(url, headers: headers);
+    final request = http.Request('GET', Uri.parse(backendUrl))
+      ..followRedirects = false
+      ..headers.addAll({...?headers, ...ApiService.authHeaders});
+    final response = await _client.send(request);
+
+    final location = response.headers['location'];
+    if (response.statusCode != _redirect || location == null) {
+      return HttpGetResponse(response, request.url);
+    }
+
+    // Drain the redirect body before reusing the connection.
+    await response.stream.drain<void>();
+
+    final signedRequest = http.Request('GET', request.url.resolve(location));
+    final signedResponse = await _client.send(signedRequest);
+
+    return HttpGetResponse(signedResponse, signedRequest.url);
+  }
+
+  bool _isBareKey(String url) {
+    final prefixes = ['uploads/', 'profile/'];
+    return !url.startsWith('http') &&
+        prefixes.any((p) => url.startsWith(p)) &&
+        url.length > 10;
+  }
+
+  bool _isBackendMediaUrl(String url) {
+    final uri = Uri.tryParse(url);
+    return uri != null && uri.path == ApiRoutes.mediaFile;
   }
 }
