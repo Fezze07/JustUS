@@ -23,6 +23,8 @@ BEGIN
     RAISE EXCEPTION 'API-VALIDATION-003: User not authenticated or invalid ID';
   END IF;
 
+  PERFORM pg_advisory_xact_lock(hashtext('public.partnerships'), v_current_user_id);
+
   DELETE FROM public.partnerships
   WHERE (user_id_1 = v_current_user_id OR user_id_2 = v_current_user_id)
     AND status = 'pending'

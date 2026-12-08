@@ -32,7 +32,7 @@ Tests are colocated inside each stack (`Backend/test/`, `Flutter/test/`, and `su
 ├── scripts/                        # Automation Scripts
 │   ├── test-all.sh                 # Unified validation runner (`npm run validate`)
 │   ├── run-sql-tests.sh            # Supabase SQL test runner (uses psql + DB URL)
-│   ├── test-partnership-concurrency.sh  # Two-session acceptance serialization test (34.3)
+│   ├── test-partnership-concurrency.sh  # Two-session acceptance + request serialization test (34.3/34.4)
 │   ├── generate_pgdelta_manifest.js
 │   └── analyze_report.js
 └── .env.test                       # Committed test-specific environment variables
@@ -72,7 +72,7 @@ flutter test
 # Supabase SQL tests
 bash scripts/run-sql-tests.sh
 
-# Two-session partnership acceptance serialization (34.3)
+# Two-session partnership acceptance + request serialization (34.3/34.4)
 bash scripts/test-partnership-concurrency.sh
 ```
 
