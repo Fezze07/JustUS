@@ -95,8 +95,8 @@ Flutter UI (RegisterScreen)
 
 7. **Signup Confirmation Callback & Email Prefill** (25.6, see `docs/fixing-phase-log.md` § Item index)
    - When the user taps the confirmation link, Supabase emits a `signedIn` auth-state event (warm start: app still running) or restores a temporary session at startup (cold start: app relaunched by the deep link).
-   - `AuthState.init()` checks for a temporary Supabase session together with a pending signup email in storage. If found and the user is not yet locally logged in, `_completeSignupConfirmation()` runs: it revokes the temporary session via `signOut()`, clears the pending email from storage, stores the confirmed email in `_pendingLoginEmail`, and calls `setMessage(auth_emailConfirmed)` to queue a success toast.
-   - The `onAuthStateChange` stream listener also handles the warm-start path: a `signedIn` event while `!isLoggedIn && !_isSigningIn` triggers the same `_completeSignupConfirmation()` and then pops the navigator to root so `LoginScreen` is shown.
+   - `AuthState.init()` checks for a temporary Supabase session together with a pending signup email in storage. If found and the user is not yet locally logged in, `AuthSessionService.completeSignupConfirmation()` runs: it revokes the temporary session via `signOut()`, clears the pending email from storage and returns the confirmed email; `AuthState` stores it in `_pendingLoginEmail` and calls `setMessage(auth_emailConfirmed)` to queue a success toast.
+   - The `onAuthStateChange` stream listener also handles the warm-start path: a `signedIn` event while `!isLoggedIn && !_isSigningIn` triggers the same `completeSignupConfirmation()` + `_applySignupConfirmation()` and then pops the navigator to root so `LoginScreen` is shown.
    - `LoginScreen._LoginScreenState.initState` calls `consumePendingLoginEmail()`, which reads and clears `_pendingLoginEmail` in one shot. The email is set into `_emailController.text`; the password field remains empty. A subsequent `LoginScreen` mount finds no pending email and starts empty (one-shot guarantee).
    - The `auth_emailConfirmed` toast is delivered through the existing `AuthState.setMessage()` → `AuthMessageHost` → `ErrorHandler.showSnackBar()` pipeline.
 
@@ -160,7 +160,7 @@ Flutter UI (LoginScreen)
 
 2. **Pre-Login Risk Assessment**
    - File: [auth_state.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_state.dart#L479-L495) & [auth.controller.js](file:///f:/JustUS/Backend/features/auth/auth.controller.js#L57-L79)
-   - Before attempting authentication, Flutter requests `_checkLoginRisk(email)`.
+   - Before attempting authentication, `AuthSessionService.signIn` requests the login-risk check (`_checkLoginRisk(email)`).
    - Sends HTTP `POST /api/v1/auth/login-risk-check` with body `{ email, deviceFingerprint }`.
    - Backend rate-limiting middleware (`loginRiskRateLimit`) and `checkLoginRisk()` service check if the IP / Device / Email key is currently blocked.
    - If blocked, backend returns `429` with error key `SEC_BLOCK_002` ("Login temporarily blocked"). Flutter receives this and aborts authentication immediately.
@@ -173,7 +173,7 @@ Flutter UI (LoginScreen)
    - File: [auth_repository.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_repository.dart#L38-L40)
    - Invokes `sbClient.auth.signInWithPassword(email: email, password: password, captchaToken: captchaToken)`.
    - A Supabase `AuthException` (invalid credentials, unconfirmed email, etc.) is caught and rethrown as `AppError(authFailCred)`; the same applies when `res.user`/`res.session` are null. `authFailCred` is client-only and **not** in `requiresReauth`, so `ErrorHandler` shows a SnackBar on the form (no session-expiry dialog, no stack replacement). A transient `AuthRetryableFetchException` (offline, GoTrue 5xx/429) is caught **before** the generic `AuthException` and rethrown as `AppError.network()` (`LOCAL-NET-001`), so an outage is not presented as a wrong password.
-   - The two credential-failure branches call `AuthState._reportFailedLogin`, which posts `{ email, deviceFingerprint, reason }` (`invalid_credentials` / `no_user_data`) to `POST /api/v1/auth/login-attempt` — this is what feeds the strike engine. The retryable-network branch does **not** report, so an outage never advances the lockout. The report is **best-effort**: it swallows its own errors, so the wrong-password error is always the one the user sees. The device fingerprint is the same one the pre-login risk check uses, so both address the same strike key.
+   - The two credential-failure branches call `AuthSessionService`'s failed-login report (`_reportFailedLogin`), which posts `{ email, deviceFingerprint, reason }` (`invalid_credentials` / `no_user_data`) to `POST /api/v1/auth/login-attempt` — this is what feeds the strike engine. The retryable-network branch does **not** report, so an outage never advances the lockout. The report is **best-effort**: it swallows its own errors, so the wrong-password error is always the one the user sees. The device fingerprint is the same one the pre-login risk check uses, so both address the same strike key.
    - Returns a Supabase `AuthResponse` containing `res.user` and `res.session`.
 
 5. **Profile Resolution**
@@ -294,7 +294,7 @@ JustUS features a backend in-memory risk tracking service designed to prevent br
 ### Blocking & Evaluation Order
 
 - Pre-login check (`POST /api/v1/auth/login-risk-check`): Evaluates risk **before** credential verification. If `blocked` is true, throws `AppError(SEC_BLOCK_002)` with HTTP 429 status code.
-- Failure report (`POST /api/v1/auth/login-attempt`): Called by `AuthState._reportFailedLogin` when `signInWithPassword` fails with a credential error (`AuthException` other than `AuthRetryableFetchException`, or a null user/session). A transient `AuthRetryableFetchException` (offline, GoTrue 5xx/429) is not reported and surfaces as `LOCAL-NET-001`. The report increments the same key's counter and returns the new `failures` / `strikeLevel`; once the strike level schedules a lockout it answers `429 SEC_BLOCK_002` instead. The client treats that as a normal (ignored) result, since the credential error is what matters.
+- Failure report (`POST /api/v1/auth/login-attempt`): Called by `AuthSessionService`'s failed-login report when `signInWithPassword` fails with a credential error (`AuthException` other than `AuthRetryableFetchException`, or a null user/session). A transient `AuthRetryableFetchException` (offline, GoTrue 5xx/429) is not reported and surfaces as `LOCAL-NET-001`. The report increments the same key's counter and returns the new `failures` / `strikeLevel`; once the strike level schedules a lockout it answers `429 SEC_BLOCK_002` instead. The client treats that as a normal (ignored) result, since the credential error is what matters.
 - Replay safety: the client sends an `X-Idempotency-Key` per report and the route runs `withIdempotency("auth-login-attempt")`, so a redelivered report (e.g. the 401-retry inside `ApiService._safeCall`) replays the cached response instead of counting the same failed login twice. The idempotency cache is in-memory and **per instance** (single-instance deployment; see `docs/backend/security/doc.md` §9). A successful login clears the counter through `clearFailedLogins()` in the session-bind handler.
 
 ### Request Validation & Abuse Controls
@@ -343,7 +343,7 @@ During the reverse-engineering analysis, the following structural bugs, security
 
 ## Edge Cases
 
-1. **Network Disconnection During Session Sync**: If Supabase Auth succeeds but the subsequent call to `_syncBackendSession()` fails due to network loss, `AuthState` retains the Supabase session locally and `bindingSecret` is not retrieved. The next signed backend request triggers `ApiService` recovery (re-invoking `_syncBackendSession` via `onMissingBindingSecret`, deduplicated in-flight with a 30s cooldown); if connectivity has returned it signs normally, otherwise it fails closed with `AppError(LOCAL-BINDING-001)` and the user can retry. It is never sent unsigned.
+1. **Network Disconnection During Session Sync**: If Supabase Auth succeeds but the subsequent `AuthSessionService.syncBackendSession()` call fails due to network loss, the Supabase session is retained locally and `bindingSecret` is not retrieved. The next signed backend request triggers `ApiService` recovery (re-invoking the same session bind via `onMissingBindingSecret`, deduplicated in-flight with a 30s cooldown); if connectivity has returned it signs normally, otherwise it fails closed with `AppError(LOCAL-BINDING-001)` and the user can retry. It is never sent unsigned.
 2. **Session Sync Response Lost After the Backend Rotated the Secret**: `/auth/session-bind` always writes a fresh `bindingSecret`, so a client that times out (8 s splash cap, 10 s `ApiService` cap) keeps the previous one. The next signed request is rejected `SEC-AUTH-002`; `ApiService._safeCall` identifies the rejection as a stale binding (not an expired token), re-binds and retries once. Self-healing: a cold restart is no longer required.
 3. **Database Trigger Latency/Failure**: If Supabase Auth creates an `auth.users` row but the PostgreSQL `user_create_from_auth()` trigger fails or experiences delay, `fetchProfileByAuthId` returns null, triggering `AppError(DB_NOT_FOUND_001)` and halting login despite valid Supabase credentials.
 
@@ -360,7 +360,8 @@ During the reverse-engineering analysis, the following structural bugs, security
 ### Flutter Frontend
 - [login_screen.dart](file:///f:/JustUS/Flutter/lib/features/auth/screens/login_screen.dart): UI rendering for login form, input controllers, submit triggers.
 - [register_screen.dart](file:///f:/JustUS/Flutter/lib/features/auth/screens/register_screen.dart): UI rendering for registration form and email confirmation modal.
-- [auth_state.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_state.dart): State management methods `login()`, `register()`, `resetPassword()`, `_checkLoginRisk()`, `_reportFailedLogin()`, `_syncBackendSession()`, `setLoginData()`.
+- [auth_state.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_state.dart): UI-facing facade with `login()`, `register()`, `resetPassword()`, `setLoginData()`, `logout()` and the observable auth state.
+- [auth_session_service.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_session_service.dart): auth/session collaborator with `signIn()`, `signUp()`, `changePassword()`, `updatePasswordWithoutCurrent()`, `syncBackendSession()`, `completeSignupConfirmation()` and the captcha/login-risk/failed-login reporting.
 - [auth_repository.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_repository.dart): API wrapper methods `signInWithPassword()`, `signUp()`, `resetPasswordForEmail()`, `checkLoginRisk()`, `reportFailedLogin()`.
 - [captcha_service.dart](file:///f:/JustUS/Flutter/lib/features/auth/captcha_service.dart): Turnstile Managed-mode challenge inside a dialog, `getCaptchaToken()`.
 - [validators.dart](file:///f:/JustUS/Flutter/lib/shared/utils/ui/validators.dart): Client input validation regex methods `validateEmail()`, `validatePassword()`, `validateRequired()`.
@@ -387,7 +388,7 @@ During the reverse-engineering analysis, the following structural bugs, security
 | Supabase Auth Registration | **IMPLEMENTED** | `signUp()` with metadata & redirect |
 | PostgreSQL Profile Trigger | **IMPLEMENTED** | `user_create_from_auth()` trigger |
 | Login Risk Pre-Check | **IMPLEMENTED** | `checkLoginRiskController` & `/login-risk-check` |
-| Progressive Strike Engine | **IMPLEMENTED** | `AuthState._reportFailedLogin` → `POST /login-attempt` on every credential failure; counters are per-process (see Known Issues) |
+| Progressive Strike Engine | **IMPLEMENTED** | `AuthSessionService` reports every credential failure to `POST /login-attempt`; counters are per-process (see Known Issues) |
 | Backend Session Sync & Binding | **IMPLEMENTED** | `syncSessionController` & `auth_sessions` |
 | FCM Installation ID Registration | **IMPLEMENTED** | `updateInstallationId` |
 | Post-Login Navigation Routing | **IMPLEMENTED** | Routes to `MainShell` if partnered, else `PartnerScreen` |

@@ -127,7 +127,7 @@ Every trailing-edge timer in the app is provided by one shared mixin, `TrailingE
 | Bucket cache write | `BucketState` (2 s) | 2 s | a burst of realtime mutations | One coalesced cache write (`flush()`); paused/dispose force an immediate flush at the current checkpoint epoch. |
 | MissYou | — | **none** | n/a | Immediate `addMissYou()` / `refreshFromRealtime()`. |
 | Lifecycle resume | `RealtimeSyncConnection` | 300 ms | app-resume bursts (task switcher) | One reconnect + full `_refreshAll`, only after `paused`/`hidden`/`detached` tore the channel down; `inactive -> resumed` (system pickers) does nothing. |
-| Locale sync | `AuthState` | 500 ms | app-resume bursts | One `_syncDeviceLocale()` (backend device token `locale` field). |
+| Locale sync | `AuthState` | 500 ms | app-resume bursts | One `InstallationRegistrar.syncLocale()` (backend device token `locale` field). |
 
 ---
 

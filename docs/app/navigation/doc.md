@@ -75,8 +75,8 @@ Observations:
 
 ### Failed session restoration behavior (reconstruction)
 
-- `init()` (auth_state.dart:80-179): identity storage reads parallelized; `_accessToken` is seeded from the Supabase session. If the session is null but leftover local identity (username/user/partner ids) exists -> `logout()` (auth_state.dart:139). Then `isLoggedIn == false` -> splash routes to `LoginScreen`. (Reachable, correct.)
-- If session exists but username missing -> `fetchProfileByAuthId`; on **network failure** `user` stays null (auth_state.dart:122), but `isLoggedIn` remains **true** (marker seeded from the session). Splash then calls `fetchPartnership()` (likely also failing) -> `partner null` -> `PartnerScreen`. The user lands on partnering UI with no visible session data until `loadProfile` catches up.
+- `init()` (auth_state.dart): identity storage reads parallelized; `_accessToken` is seeded from the Supabase session. If the session is null but leftover local identity (username/user/partner ids) exists -> `logout()`. Then `isLoggedIn == false` -> splash routes to `LoginScreen`. (Reachable, correct.)
+- If session exists but username missing -> `fetchProfileByAuthId`; on **network failure** `user` stays null, but `isLoggedIn` remains **true** (marker seeded from the session). Splash then calls `fetchPartnership()` (likely also failing) -> `partner null` -> `PartnerScreen`. The user lands on partnering UI with no visible session data until `loadProfile` catches up.
 - The 401/refresh-failure path never reaches the splash (see Authentication-driven navigation).
 
 ---
@@ -94,7 +94,7 @@ The destination decision ("MainShell vs PartnerScreen vs LoginScreen") is centra
 | PartnerScreen existing-partner card tap | partner != null | MainShell via `pushReplacementNamed` | partner_screen.dart |
 | RegisterScreen onPressed | register() success | confirm-email dialog -> pop,pop -> Login (email verification mandatory) | register_screen.dart |
 
-Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _accessToken!.isNotEmpty` (auth_state.dart:82) and `AuthState.hasPartner => _partnerId != null` (auth_state.dart:83). Requirement: **an authenticated user without partnership goes to `PartnerScreen`; with partnership goes to `MainShell`.** This holds on every site only if the underlying data succeeded.
+Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _accessToken!.isNotEmpty` and `AuthState.hasPartner => _partnerId != null` (both `auth_state.dart`). Requirement: **an authenticated user without partnership goes to `PartnerScreen`; with partnership goes to `MainShell`.** This holds on every site only if the underlying data succeeded.
 
 **Covered at runtime**: a partnership that stops being active (cancellation requested, accepted and deleted, or otherwise removed) makes `AuthState.hasPartner` false. `MainShell` redirects only while the user is still authenticated (`isLoggedIn && !hasPartner`) and revalidates both flags inside its post-frame callback, so a redirect scheduled before logout cannot fire; it replaces the stack with `PartnerScreen` through `ErrorHandler.navigatorKey`. `PartnerState` also teleports when a known cancellation resolves to no partner, which covers pushed routes where the shell is offstage. Forward one-shot decisions remain as described above.
 
@@ -117,7 +117,7 @@ Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _
 `register_screen.dart`:
 
 - Footer -> `Navigator.pop(context)` back to Login (line 34).
-- On successful `register(...)` (`register_screen.dart:97-130`): always shows the non-dismissible "confirm your email" `VPDialog`; OK pops the dialog then pops **the register route** ("Torna al login", line 118-119) -> back to `LoginScreen`. Email verification is mandatory by product decision: `AuthState.register()` never auto-logs-in; if Supabase returns a session anyway, the session is immediately revoked via `signOut()`, so the verify-email -> login path can never be bypassed (`auth_state.dart:344-401`).
+- On successful `register(...)` (`register_screen.dart:97-130`): always shows the non-dismissible "confirm your email" `VPDialog`; OK pops the dialog then pops **the register route** ("Torna al login", line 118-119) -> back to `LoginScreen`. Email verification is mandatory by product decision: `AuthState.register()` never auto-logs-in; if Supabase returns a session anyway, the session is immediately revoked via `signOut()` in `AuthSessionService.signUp()`, so the verify-email -> login path can never be bypassed.
 
 ---
 
@@ -206,7 +206,7 @@ Implemented in `MainShellState`:
 
 Two mechanisms:
 
-1. **Session expiry via `ApiService` (auth-driven, navigates):** on 401 after a failed refresh, `ApiService._safeCall` calls `ApiService.onSessionExpired?.call()` (api_service.dart:230). `AuthState.init` registers that callback as `() => logout()` (auth_state.dart:81-86). `logout()` clears storage/caches/state (auth_state.dart:535-550) but does **not** navigate itself. The resulting `GenericError(code: 401)` — carrying `AppError(authFail001)` in `details` (api_service.dart:232-233) — then propagates through `BaseState.handleResult`/`runSafe` -> `ErrorHandler.handle`:
+1. **Session expiry via `ApiService` (auth-driven, navigates):** on 401 after a failed refresh, `ApiService._safeCall` calls `ApiService.onSessionExpired?.call()` (api_service.dart:230). `AuthState.init` registers that callback as `() => logout()` (auth_state.dart). `logout()` clears storage/caches/state but does **not** navigate itself. The resulting `GenericError(code: 401)` — carrying `AppError(authFail001)` in `details` (api_service.dart:232-233) — then propagates through `BaseState.handleResult`/`runSafe` -> `ErrorHandler.handle`:
    - `toAppError` resolves the `details` `AppError(authFail001)` -> `AppError(code: "AUTH-FAIL-001")` (error_handler.dart:72-84),
    - `ErrorCodes.requiresReauth("AUTH-FAIL-001") == true` (error_codes.dart),
    - -> **reauth dialog** (error_handler.dart:145-146) -> OK -> `pushNamedAndRemoveUntil('/login', (r)=>false)` (error_handler.dart:249-273).

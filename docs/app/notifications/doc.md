@@ -74,7 +74,7 @@ Receiver device (FCM delivery):
 
 - `Firebase.initializeApp` runs only on Android/iOS/web (`main.dart:54-67`). On Linux `DefaultFirebaseOptions.currentPlatform` throws `UnsupportedError` (`firebase_options.dart:32-35`).
 - `supportsFcm` is `defaultTargetPlatform == android || ios || kIsWeb` (`installation_id_service.dart`).
-- The backend treats a device as deliverable only when it has an `installation_id` and `device.device_type` is `android`, `ios`, or `web` — or missing entirely (`isDeliverableDevice`, `notification.service.js:39-45`). Desktop devices are never registered at all: `_registerInstallationId()` skips them client-side (`auth_state.dart`), and the backend rejects the empty string returned by unsupported platforms via `min(16)` (`auth.schemas.js`).
+- The backend treats a device as deliverable only when it has an `installation_id` and `device.device_type` is `android`, `ios`, or `web` — or missing entirely (`isDeliverableDevice`, `notification.service.js:39-45`). Desktop devices are never registered at all: `InstallationRegistrar.register()` skips them client-side, and the backend rejects the empty string returned by unsupported platforms via `min(16)` (`auth.schemas.js`).
 
 **Desktop note**: Windows/macOS/Linux never receive remote push notifications by design. `flutter_local_notifications` Windows/Linux/Darwin settings exist but no code path ever calls `showNotification` on those platforms.
 
@@ -132,12 +132,12 @@ NotificationService().showRemoteMessage(message, isBackground: true)
 
 | Trigger | Location | Guard | Notes |
 |---|---|---|---|
-| App startup with a session | `auth_state.dart` | `_registerInstallationId()` | Skips desktop entirely |
-| Successful login | `auth_state.dart` | `_registerInstallationId()` | Same guard as startup; skips desktop |
-| FID change | `auth_state.dart` | `installationId.isNotEmpty && isLoggedIn && !_isLoggingOut` | Re-registers the new FID; events emitted during logout are dropped |
-| App resume / locale change | `auth_state.dart` | `_registerInstallationId(locale:)` | Debounced 500 ms; sends the app locale, not the system locale |
+| App startup with a session | `installation_registrar.dart` | `register()` | Skips desktop entirely |
+| Successful login | `installation_registrar.dart` | `register()` | Same guard as startup; skips desktop |
+| FID change | `installation_registrar.dart` | `installationId.isNotEmpty && isLoggedIn && !isLoggingOut` | Re-registers the new FID; events emitted during logout are dropped |
+| App resume / locale change | `installation_registrar.dart` | `register(locale:)` via `syncLocale()` | Debounced 500 ms; sends the app locale, not the system locale |
 | Notification toggle | `profile_screen.dart` | `syncNotificationPreference()` | Stores the pref locally, then re-registers so the backend mirrors it. The `onRegistered` event produced by that explicit FID lookup is deduplicated; calls are single-flight, and a second tap while one registration is pending re-sends the latest stored value after it settles |
-| **Logout** | `auth_state.dart` (`_revokeInstallationId()`) | `isLoggedIn && installationId.isNotEmpty` | Waits for an in-flight registration, then deletes the row; `onRegistered` events are dropped while `_isLoggingOut` |
+| **Logout** | `installation_registrar.dart` (`revokeCurrent()`) | `isLoggedIn && installationId.isNotEmpty` | Waits for an in-flight registration, then deletes the row; `onRegistered` events are dropped while the logout is running |
 
 ### Backend upsert — `POST /api/v1/auth/installation-id`
 
@@ -159,7 +159,7 @@ assertDbSuccess(await adminSupabase.from("user_devices").upsert(
 
 - `installation_id` is `UNIQUE` — if an installation id is registered by a different user, the `user_id` of the existing row is overwritten (a device transfer reassigns ownership).
 - `device_type` is inferred from `x-client-user-agent`/`user-agent` when the body omits it.
-- `notificationsEnabled` is optional (`auth.schemas.js`); the repository always sends the current device preference. When a legacy client omits it, the column is left untouched, so an upsert never flips a disabled device back on. Because the body carries an absolute value, replaying the same registration is idempotent; `AuthState.syncNotificationPreference()` serializes toggle-driven registrations so two rapid taps cannot land out of order.
+- `notificationsEnabled` is optional (`auth.schemas.js`); the repository always sends the current device preference. When a legacy client omits it, the column is left untouched, so an upsert never flips a disabled device back on. Because the body carries an absolute value, replaying the same registration is idempotent; `AuthState.syncNotificationPreference()` (delegating to `InstallationRegistrar`) serializes toggle-driven registrations so two rapid taps cannot land out of order.
 - Route chain: `authenticated()` → `limited(authRateLimit)` → `signed("auth-installation-id")` → `validated({body})` (`auth.routes.js`).
 
 `authRateLimit`: `{ipMax: 20, userMax: 10, window: 60_000 ms}`.
@@ -182,7 +182,7 @@ await adminSupabase
 - **Row delete, not a flag**: `user_devices` has no `is_active`/`revoked_at` column and `fetchUserDevices` reads every row for the user, so removing the row is the deactivation. The `logs_api_access` / `logs_api_errors` / `logs_security_events` FKs are `ON DELETE SET NULL`, so audit rows survive the delete.
 - **Scoped by `user_id`**: `installation_id` is `UNIQUE`, so an unscoped delete could drop a row another account has already re-registered on this device.
 - Idempotent — a missing row answers `200 { success: true }`; a DB failure raises `500 DB-WRITE-001`.
-- Client side: `AuthRepository.revokeInstallationId()` → `ApiService.revokeInstallationId()`, called by `AuthState._revokeInstallationId()` as step 0 of `logout()`, while the JWT/binding secret still exist. It is best-effort (5 s cap, errors swallowed) and its `401` path deliberately does not fire `ApiService.onSessionExpired`, which would re-enter `logout()`. `logout()` first lets any registration already in flight settle (bounded by the same timeout) and drops `onRegistered` events while `_isLoggingOut`, so the FCM `register()` that resolves the FID for the revoke cannot re-upsert the row it is about to delete.
+- Client side: `AuthRepository.revokeInstallationId()` → `ApiService.revokeInstallationId()`, called by `InstallationRegistrar.revokeCurrent()` as step 0 of `logout()`, while the JWT/binding secret still exist. It is best-effort (5 s cap, errors swallowed) and its `401` path deliberately does not fire `ApiService.onSessionExpired`, which would re-enter `logout()`. `logout()` first lets any registration already in flight settle (bounded by the same timeout) and drops `onRegistered` events while the logout is running, so the FCM `register()` that resolves the FID for the revoke cannot re-upsert the row it is about to delete.
 - Unrevoked stale rows (e.g. offline logout, session expiration, or a password-change revoke-all that could not land) converge through the periodic retention job (`sweepStaleUserDevices` in `retentionJob.js`). Every registration records the session that created it (`user_devices.session_id`, from `req.auth.claims.session_id`), so the sweep first runs the `device_purge_dead_sessions()` RPC to delete rows whose session is gone from `auth.sessions` or past its `not_after` — those cases die at the next sweep run instead of waiting out the window — then the age purge (`updated_at` older than `USER_DEVICE_RETENTION_DAYS = 30`) as the fallback for sessionless registrations and for app kills before `signOut()`.
 - The local FCM registration is **not** deleted (`FirebaseMessaging.deleteToken()` is never called): with no row the backend has nothing to target, and the next login re-registers the same FID via the upsert.
 
@@ -204,7 +204,7 @@ await adminSupabase
 - **Keeps the caller's own row**: the `installation_id` in the body is the one to keep, so the device changing the password does not lose its pushes.
 - **The delete is durable**: the registration route is `authenticated()`, and the other devices' Supabase sessions were already revoked by `signOut(scope: others)`, so a deleted device cannot re-register — its requests answer `401`.
 - Idempotent and fail-safe: nothing to delete answers `200 { success: true }`; a DB failure raises `500 DB-WRITE-001`.
-- Client side: `AuthRepository.revokeOtherInstallations()` → `ApiService.revokeOtherInstallations()`, called by `AuthState._revokeOtherInstallations()` (`auth_state.dart`) immediately after `_revokeOtherSessions()` on both password writes (`changePassword`, `updatePasswordNew`). Best-effort like the logout revoke: 5 s cap, errors swallowed, `401` does not re-enter the teardown, and an empty installation id skips the call — the retention sweep above is the backstop (session-linked prune at the next run, 30-day age purge as fallback).
+- Client side: `AuthRepository.revokeOtherInstallations()` → `ApiService.revokeOtherInstallations()`, called by `InstallationRegistrar.revokeOtherInstallations()` immediately after `revokeOtherSessions()` on both password writes (`changePassword`, `updatePasswordNew`). Best-effort like the logout revoke: 5 s cap, errors swallowed, `401` does not re-enter the teardown, and an empty installation id skips the call — the retention sweep above is the backstop (session-linked prune at the next run, 30-day age purge as fallback).
 
 ---
 
@@ -490,7 +490,7 @@ Findings use the `F-PN` prefix (Push Notifications); navigation findings use `F-
 | FID acquisition (Android/iOS) | IMPLEMENTED |
 | FID acquisition (web) | PARTIALLY IMPLEMENTED (FID retrieval depends on missing SW; rendering absent — F-PN2) |
 | FID registration at startup (`init`) | IMPLEMENTED (gated on `supportsFcm`) |
-| FID registration at login | IMPLEMENTED (same `_registerInstallationId()` guard; `auth.schemas.js` also rejects the empty string via `min(16)`) |
+| FID registration at login | IMPLEMENTED (same `InstallationRegistrar.register()` guard; `auth.schemas.js` also rejects the empty string via `min(16)`) |
 | FID change re-registration | IMPLEMENTED (`onRegistered`) |
 | Locale sync on resume / language change | IMPLEMENTED |
 | Notification toggle enforcement in background/killed state | IMPLEMENTED (`user_devices.notifications_enabled`, default `true`; `fetchUserDevices` filters it, toggle re-registers via `syncNotificationPreference()`) |
@@ -542,7 +542,7 @@ The `sendNotificationController` is mocked in `Backend/test/notify.routes.test.j
 
 `Flutter/test/notification_service_test.dart` covers `resolveNotificationContent`: an unknown `notificationKey` uses the server `title`/`body`, and falls back to `(title: 'JustUS', body: '')` only when the server text is absent.
 
-`Flutter/test/notification_preference_sync_test.dart` covers the toggle sync: a second `syncNotificationPreference()` while the first registration is in flight does not start a concurrent request, and once it settles one final registration is sent with the latest stored value (`[false, true]`, max one request in flight). It also verifies that the `onRegistered` event emitted during explicit FID lookup produces no duplicate request, while a later independent FID change still registers.
+`Flutter/test/notification_preference_sync_test.dart` covers the toggle sync at the `AuthState` level, and `Flutter/test/installation_registrar_test.dart` covers the same guards on the extracted collaborator (registration guards, locale dedupe, single-flight toggle sync, bounded revoke): a second `syncNotificationPreference()` while the first registration is in flight does not start a concurrent request, and once it settles one final registration is sent with the latest stored value (`[false, true]`, max one request in flight). It also verifies that the `onRegistered` event emitted during explicit FID lookup produces no duplicate request, while a later independent FID change still registers.
 
 **Not covered**: real-platform FID acquisition, permission flows, foreground/background rendering, stable-ID hashing, tap/launch detection, iOS foreground presentation (code-reviewed, not device-verified), and web behavior (F-PN2). `onNotificationTap`, `showRemoteMessage` rendering and `_notificationId` have no test.
 

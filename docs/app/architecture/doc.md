@@ -91,7 +91,7 @@ All ten providers are created **eagerly at startup**, regardless of which screen
 ### What blocks navigation
 
 - `AuthState.init()` and `PartnerState.fetchPartnership()` are awaited by the splash; navigation cannot happen until both complete (the `init()` await is capped at 8 s).
-- Inside `init()`, several **backend network calls are awaited**: session bind (`/auth/session-bind` -> binding secret) and FCM installation-id registration. Their failures are **caught and only logged** - they do not block navigation. If the session bind fails, no binding secret is saved; the next signed request (installation-id, media) triggers `ApiService` to re-run it (`onMissingBindingSecret` -> `AuthState._syncBackendSession`) before giving up. If recovery still fails, the request fails closed with a typed `AppError` (`LOCAL-BINDING-001`) surfaced through `ErrorHandler` - it is never sent unsigned.
+- Inside `init()`, several **backend network calls are awaited**: session bind (`/auth/session-bind` -> binding secret) and FCM installation-id registration. Their failures are **caught and only logged** - they do not block navigation. If the session bind fails, no binding secret is saved; the next signed request (installation-id, media) triggers `ApiService` to re-run it (`onMissingBindingSecret` -> `AuthSessionService.syncBackendSession`) before giving up. If recovery still fails, the request fails closed with a typed `AppError` (`LOCAL-BINDING-001`) surfaced through `ErrorHandler` - it is never sent unsigned.
 - A session bind that *did* reach the backend but whose response was lost (the 8 s splash cap or the 10 s `ApiService` cap fired first) leaves the client holding the **previous** secret while the backend has already rotated it. The next signed call is rejected with `SEC-AUTH-002`; `ApiService._safeCall` treats that as a stale binding (not an expired token), re-runs the session bind and retries the call **once** with the new secret. A stale-secret state therefore self-heals instead of failing until the next cold start.
 - `PartnerState.fetchPartnership()` uses `runSafe()` (`showLoading: true`); a network failure is routed through `ErrorHandler` (snackbar/dialog) and leaves `partner == null`, so the splash navigates to `PartnerScreen` even when a partnership actually exists in the DB.
 
@@ -182,7 +182,7 @@ Every feature exposes `*Repository extends BaseRepository`:
 
 - Wraps `http.Client` in `LoggingHttpClient` (logs REST/RPC/Auth/Storage requests).
 - **Headers**: `Authorization: Bearer <supabase access token>` (from `Supabase.instance.client.auth.currentSession`), `X-Device-Fingerprint` (cached static within the process; primed at startup by `ApiService.primeDeviceFingerprint()`), `X-Client-User-Agent`, `X-Client-User-Agent-Hash`.
-- **HMAC request signing**: for signed endpoints it builds `X-Request-Timestamp`, `X-Request-Nonce` (UUID v4), and `X-Request-Signature` = HMAC-SHA256 over `METHOD.path.timestamp.nonce.bodyHash` using the **session binding secret**. If the secret is unavailable for a `requireSignature: true` authenticated call, it first attempts recovery by invoking `onMissingBindingSecret` (wired to `AuthState._syncBackendSession`, deduplicated in-flight + 30s cooldown); if recovery fails it throws a typed `AppError(code: 'LOCAL-BINDING-001')`, which `_safeCall` returns as `GenericError(details: AppError)` so `ErrorHandler` shows a retry-able message. Unsigned endpoints still carry a fresh timestamp + nonce (required by `freshNonce` routes) but never a signature when the secret is absent.
+- **HMAC request signing**: for signed endpoints it builds `X-Request-Timestamp`, `X-Request-Nonce` (UUID v4), and `X-Request-Signature` = HMAC-SHA256 over `METHOD.path.timestamp.nonce.bodyHash` using the **session binding secret**. If the secret is unavailable for a `requireSignature: true` authenticated call, it first attempts recovery by invoking `onMissingBindingSecret` (wired to `AuthSessionService.syncBackendSession`, deduplicated in-flight + 30s cooldown); if recovery fails it throws a typed `AppError(code: 'LOCAL-BINDING-001')`, which `_safeCall` returns as `GenericError(details: AppError)` so `ErrorHandler` shows a retry-able message. Unsigned endpoints still carry a fresh timestamp + nonce (required by `freshNonce` routes) but never a signature when the secret is absent.
 - **Stale-secret recovery** (`_isRejectedSignature`): a 401 whose body code is `SEC-AUTH-002` means the backend rotated the secret while the client kept the old one (the backend verifies the JWT *before* the signature, so the token is known good). `_safeCall` then re-runs the same recovery and retries once when the secret actually changed, instead of spending a token refresh on an unexpired token.
 - **Response handling** (`_safeCall`): default timeout 10s; 2xx -> decode via `compute()` isolate; 401 -> records the token used for the request, then `_tryRefreshToken(staleToken)` calls the Supabase SDK's `auth.refreshSession()` (the single refresh path; gotrue dedupes concurrent refreshes by refresh token). If the live session already holds a different token the refresh is skipped; otherwise the SDK session is refreshed and the original request is retried once. Refresh failure -> `onSessionExpired?.call()` (global callback -> `AuthState.logout()`) and `GenericError(401)`; the synthetic `"401"` code is in `ErrorCodes.requiresReauth`, so `ErrorHandler` opens the reauth dialog and redirects to `/login` (todo# 1.3). Non-2xx parses the `{error:{code,message,severity}}` envelope into `AppError`. A call issued *from* the teardown passes `notifySessionExpired: false` so a 401 cannot re-enter `logout()` — currently only `revokeInstallationId`.
 - **Static mutable state**: `ApiService.onSessionExpired`, `ApiService.onMissingBindingSecret`, `_cachedDeviceFingerprint`, `_cachedRequestBindingSecret`, `_bindingSecretRecovery`, `_lastBindingSecretSyncAttempt`.
@@ -340,7 +340,7 @@ Feature actions call `BaseRepository.notifyPartnerOnce(notificationKey, params)`
   - Static cached `appLoc` for non-widget code (e.g. background notifications); `setAppLocale`, `initFromSystemLocale`.
 - `LanguageProvider.loadSavedLocale()` runs **before `runApp`** - the correct locale is applied from the first frame. `setLocale` persists to `SharedPreferences`.
 - The `MaterialApp` is rebuilt via `Selector2<LanguageProvider, ThemeProvider, _AppThemeData>`; equality on `_AppThemeData` limits rebuilds to actual locale/theme changes.
-- Runtime locale changes also propagate to the backend installation id at every app resume (`AuthState.didChangeAppLifecycleState` -> debounced `_syncDeviceLocale`, only when FCM is supported).
+- Runtime locale changes also propagate to the backend installation id at every app resume (`AuthState.didChangeAppLifecycleState` -> debounced `InstallationRegistrar.syncLocale`, only when FCM is supported).
 
 ---
 
@@ -363,11 +363,13 @@ Feature actions call `BaseRepository.notifyPartnerOnce(notificationKey, params)`
 4. Supabase session check:
    - No session + leftover local identity -> `logout()` (clears cache).
    - Session present + username missing -> `fetchProfileByAuthId` + `setLoginData`.
-5. `_syncBackendSession()`: POST `/auth/session-bind` with the device fingerprint; stores the returned binding secret. Failures logged only. Also wired as `ApiService.onMissingBindingSecret`, so a signed request whose secret is missing - or was rejected as stale (`SEC-AUTH-002`) - re-runs it on demand.
-6. If logged in + FCM: `updateInstallationId(installationId, locale = app locale)` (backed by `AuthRepository.updateInstallationId`, which is signed). Failures logged only.
+5. `AuthSessionService.syncBackendSession()`: POST `/auth/session-bind` with the device fingerprint; stores the returned binding secret. Failures logged only. Also wired as `ApiService.onMissingBindingSecret`, so a signed request whose secret is missing - or was rejected as stale (`SEC-AUTH-002`) - re-runs it on demand.
+6. If logged in + FCM: `InstallationRegistrar.register()` -> `updateInstallationId(installationId, locale = app locale)` (backed by `AuthRepository.updateInstallationId`, which is signed). Failures logged only.
 7. Subscribes to `auth.onAuthStateChange` (`passwordRecovery` -> reset-password route; `signedOut` -> `logout()` when logged in; token refreshes are left to the SDK) and `InstallationIdService.onRegistered` (re-register installation id, except while `_isLoggingOut`).
 8. Registers `this` as `WidgetsBindingObserver` -> resumed -> debounced locale sync; `didChangeLocales` -> locale sync.
 9. Calls `notifyListeners()`.
+
+`AuthState` is the UI-facing facade: the work above lives in `AuthSessionService` (auth/session calls, captcha and login-risk mapping, signup confirmation), `InstallationRegistrar` (device registration, locale and notification-preference sync, installation/session revokes) and `PartnershipCoordinator` (pending invitations and the partnership RPCs).
 
 ---
 
@@ -404,8 +406,8 @@ Feature actions call `BaseRepository.notifyPartnerOnce(notificationKey, params)`
 Three components register as `WidgetsBindingObserver`:
 
 1. **AuthState** (`lib/features/auth/auth_state.dart`):
-   - `didChangeAppLifecycleState(resumed)` -> debounce 500ms -> `_syncDeviceLocale()` (updates the `locale` field in the backend installation id if changed; FCM-supported platforms only).
-   - `didChangeLocales(locales)` -> `_syncDeviceLocale(locales.first)` (immediate, no debounce).
+   - `didChangeAppLifecycleState(resumed)` -> debounce 500ms -> `InstallationRegistrar.syncLocale()` (updates the `locale` field in the backend installation id if changed; FCM-supported platforms only).
+   - `didChangeLocales(locales)` -> `InstallationRegistrar.syncLocale()` (immediate, no debounce).
    - Cleanup: `dispose()` removes observer and cancels locale-sync debounce timer.
 
 2. **RealtimeSyncConnection** (`lib/core/realtime/realtime_connection.dart`, registered via `RealtimeSyncService.start()`):
@@ -429,7 +431,7 @@ Three components register as `WidgetsBindingObserver`:
 
 **Impact**: Makes unit testing harder (state bleeds between tests unless manually cleared). The coupling between `StorageService` and `ApiService` via static mutation (`setCachedRequestBindingSecret`) creates a hidden bidirectional dependency.
 
-**Confidence**: HIGH (verified at auth_state.dart:179, api_service.dart:19-23, api_service.dart:46-55).
+**Confidence**: HIGH (verified at auth_state.dart, api_service.dart:19-23, api_service.dart:46-55).
 
 ### F6: Eager provider creation defeats lazy tab architecture
 
@@ -443,7 +445,7 @@ Three components register as `WidgetsBindingObserver`:
 
 ### F10: Token refresh race between `AuthState._accessToken` and `Supabase` session
 
-**Evidence**: `AuthState` maintains an in-memory `_accessToken` (auth_state.dart:61) used only by `isLoggedIn`; `ApiService._getHeaders()` reads the token from `Supabase.instance.client.auth.currentSession?.accessToken` (api_service.dart:125).
+**Evidence**: `AuthState` maintains an in-memory `_accessToken` (auth_state.dart) used only by `isLoggedIn`; `ApiService._getHeaders()` reads the token from `Supabase.instance.client.auth.currentSession?.accessToken` (api_service.dart:125).
 
 **What**: `AuthState.logout()` first revokes the installation id (network, best-effort), then calls `_authRepo.signOut()` (which clears the Supabase session), and only afterwards clears `_accessToken` and `StorageService`. But `ApiService._safeCall` reads from `Supabase.instance.client.auth.currentSession` directly - if the Supabase session is cleared asynchronously, a brief window exists where `ApiService` sees a stale session while `AuthState` thinks it is logged out.
 
@@ -478,6 +480,9 @@ Flutter test files live in `Flutter/test/` and use `mocktail`:
 | Test file | Coverage area |
 |---|---|
 | `api_service_test.dart` | API error handling: SocketException -> NetworkError, timeout -> NetworkError, generic exception handling, HTTP status code handling; token refresh + retry and the binding-secret paths (cached secret, pre-flight recovery, fail-closed `LOCAL-BINDING-001`, 30s recovery throttle, `SEC-AUTH-002` stale-secret re-bind + single retry); the signed `/partnership/cancel/accept` path, body and signature headers |
+| `auth_session_service_test.dart` | Extracted auth/session collaborator: credential-failure reporting and `AUTH-FAIL-CRED` mapping, retryable outages not feeding the strike engine, captcha requirement, missing-profile and already-confirmed-email failures, wrong current password during a change, and signup confirmation (email returned, temp session revoked, pending email cleared) |
+| `installation_registrar_test.dart` | Extracted device collaborator: registration guards (session, FCM support, empty id), locale sync dedupe, serialized notification-preference sync, in-flight lookup vs FID event, and bounded best-effort revokes |
+| `partnership_coordinator_test.dart` | Extracted partnership collaborator: sent/received invitation split, session guard, stale overlapping responses discarded, reset invalidation, partnership fetch fallback, and invite/accept/reject delegation |
 | `game_state_test.dart` | Game state behavior |
 | `invitation_tile_test.dart` | `InvitationTile` default/custom subtitles, pending and cancellation actions, button visibility per state |
 | `logging_restrictions_test.dart` | Logging restrictions |
@@ -498,7 +503,7 @@ Test helpers in `test_helpers/`: `mock_secure_storage.dart` and `mock_path_provi
 
 A source-scan test must **fail loudly rather than pass vacuously**: if it resolves no files, or accepts a fallback constant when a lookup misses, it reports success over nothing. The scan-based tests therefore share `test_helpers/source_scan.dart`, which resolves `lib/` at runtime, throws on an empty file list, strips comments and normalizes paths.
 
-**Not covered by tests**: `main()` bootstrap sequence, `AuthState.init()`'s broader session flow (the signup-confirmation branch is covered by `signup_confirmation_prefill_test.dart`), `NotificationService`, `CaptchaService`, `MainShell` lazy building, navigation flows. `ErrorHandler` is reached only through its toast path (in `version_update_test.dart`); its error and reauth dialogs are not covered. `StorageService`/`CacheService` and `BaseState` are covered — see `## Tests` in `docs/app/storage-and-caching/doc.md` and `## Implementation status` in `docs/app/state-management/doc.md` — and so is most of the realtime stack (`realtime_sync_service_test.dart` plus the per-handler files), whose remaining gaps (real WebSocket transport, the reconnect ladder, the polling fallback) are listed in `docs/app/realtime/doc.md`.
+**Not covered by tests**: `main()` bootstrap sequence, `AuthState.init()`'s broader session flow (the signup-confirmation branch is covered by `signup_confirmation_prefill_test.dart`, and the extracted collaborators by `auth_session_service_test.dart`, `installation_registrar_test.dart` and `partnership_coordinator_test.dart`), `NotificationService`, `CaptchaService`, `MainShell` lazy building, navigation flows. `ErrorHandler` is reached only through its toast path (in `version_update_test.dart`); its error and reauth dialogs are not covered. `StorageService`/`CacheService` and `BaseState` are covered — see `## Tests` in `docs/app/storage-and-caching/doc.md` and `## Implementation status` in `docs/app/state-management/doc.md` — and so is most of the realtime stack (`realtime_sync_service_test.dart` plus the per-handler files), whose remaining gaps (real WebSocket transport, the reconnect ladder, the polling fallback) are listed in `docs/app/realtime/doc.md`.
 
 ---
 
@@ -544,9 +549,9 @@ A source-scan test must **fail loudly rather than pass vacuously**: if it resolv
 
 ## Notes
 
-- **No dependency injection container.** All repos and services are constructed via `new` with optional constructor injection for testability. Production code always uses default constructors. This means, for example, every `PartnershipRepository()` instance (there are at least 3: one in `AuthState`, one in `PartnerState`, one in `ProfileState`) creates its own `ApiService` with a fresh `http.Client`.
+- **No dependency injection container.** All repos and services are constructed via `new` with optional constructor injection for testability. Production code always uses default constructors. This means, for example, every `PartnershipRepository()` instance (there are at least 3: one in `AuthState`'s `PartnershipCoordinator`, one in `PartnerState`, one in `ProfileState`) creates its own `ApiService` with a fresh `http.Client`.
 - **`all_imports.dart` barrel** is auto-generated via `tool/generate_imports.js` (pre-commit hook). It exports 100+ files. While this simplifies imports, it means every file transitively depends on every other file, making the dependency graph circular at the package level.
 - **No offline queue.** Network failures during user actions (e.g. send miss-you, add bucket item) are not retried. The user must attempt again manually.
 - **`BaseState.loadWithChangeDetection`** fires `fetchFromNetwork` as `unawaited` with `.catchError`, so network failures during background refresh are silently logged via `ErrorHandler.handle` (which may show a snackbar). This means users occasionally see snackbar errors from invisible background refresh failures.
-- **`AuthState._emailRedirectTo`** returns a server callback URL for web/desktop and `justus://auth/callback` for mobile deep links. The `/auth/callback` endpoint renders a static HTML page (`templates/callbackPage.js`), not a deep link handler.
+- **`AuthSessionService.emailRedirectTo`** returns a server callback URL for web/desktop and `justus://auth/callback` for mobile deep links. The `/auth/callback` endpoint renders a static HTML page (`templates/callbackPage.js`), not a deep link handler.
 - **Platform support**: Android, iOS, macOS, Windows, Web. No Linux. FCM is Android/iOS/Web only; macOS and Windows use device fingerprint as the token. Desktop notifications are handled by `flutter_local_notifications` (Windows/Linux support in that package).

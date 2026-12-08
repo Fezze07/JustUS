@@ -25,16 +25,16 @@ Key architectural boundaries:
 The change-password flow is implemented end to end, client → Supabase Auth (no backend route is involved):
 
 1. `ChangePasswordScreen` validates required/format/confirmation locally, then calls `AuthState.changePassword(currentPassword:, newPassword:)` with a loading state on the `VPButton`.
-2. `AuthState.changePassword` ([auth_state.dart:458-536](file:///f:/JustUS/Flutter/lib/features/auth/auth_state.dart#L458-L536)) re-authenticates the current password with `signInWithPassword` (fresh Turnstile token included) before changing anything. A wrong current password (`AuthException`, including `AuthApiException`) maps to `ErrorCodes.authFailCurrent` and sets `auth_currentPasswordIncorrect` on `AuthState` instead of opening the generic reauth dialog; a transient `AuthRetryableFetchException` (offline, GoTrue 5xx/429) is caught first, surfaces as `AppError.network()` (`LOCAL-NET-001`) and returns `ChangePasswordResult.failure`, not the wrong-password result. The success case likewise sets `auth_passwordUpdated`. Both messages reach the user through the global `AuthMessageHost` listener, so the screen only pops on success.
+2. `AuthState.changePassword` re-authenticates the current password through `AuthSessionService.changePassword`, which calls `signInWithPassword` (fresh Turnstile token included) before changing anything. A wrong current password (`AuthException`, including `AuthApiException`) maps to `ErrorCodes.authFailCurrent` and sets `auth_currentPasswordIncorrect` on `AuthState` instead of opening the generic reauth dialog; a transient `AuthRetryableFetchException` (offline, GoTrue 5xx/429) is caught first, surfaces as `AppError.network()` (`LOCAL-NET-001`) and returns `ChangePasswordResult.failure`, not the wrong-password result. The success case likewise sets `auth_passwordUpdated`. Both messages reach the user through the global `AuthMessageHost` listener, so the screen only pops on success.
 3. On success it calls `AuthRepository.changePassword` ([auth_repository.dart:96-104](file:///f:/JustUS/Flutter/lib/features/auth/auth_repository.dart#L96-L104)) → `sbClient.auth.updateUser(UserAttributes(password: …))`.
 4. The write is followed by the other-session revoke (see below).
 5. Failures are surfaced by `ErrorHandler`; success shows a localized snackbar and pops the screen.
 
-The recovery flow (`ResetPasswordScreen` → `AuthState.updatePasswordNew` ([auth_state.dart:429-448](file:///f:/JustUS/Flutter/lib/features/auth/auth_state.dart#L429-L448)) → `AuthRepository.updatePasswordWithoutCurrent` ([auth_repository.dart:71-78](file:///f:/JustUS/Flutter/lib/features/auth/auth_repository.dart#L71-L78))) writes the password without a current-password check and performs the same revokes.
+The recovery flow (`ResetPasswordScreen` → `AuthState.updatePasswordNew` → `AuthSessionService.updatePasswordWithoutCurrent` → `AuthRepository.updatePasswordWithoutCurrent` ([auth_repository.dart:71-78](file:///f:/JustUS/Flutter/lib/features/auth/auth_repository.dart#L71-L78))) writes the password without a current-password check and performs the same revokes.
 
 ### Other-Session Revocation
 
-Both password writes end with `AuthState._revokeOtherSessions()` ([auth_state.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_state.dart)), which calls `AuthRepository.revokeOtherSessions()` ([auth_repository.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_repository.dart)) → `sbClient.auth.signOut(scope: SignOutScope.others)`, immediately followed by `AuthState._revokeOtherInstallations()` ([auth_state.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_state.dart)) → `AuthRepository.revokeOtherInstallations()` ([auth_repository.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_repository.dart)) → `POST /api/v1/auth/installation-id-revoke-all`.
+Both password writes end with `InstallationRegistrar.revokeOtherSessions()` ([installation_registrar.dart](file:///f:/JustUS/Flutter/lib/features/auth/installation_registrar.dart)), which calls `AuthRepository.revokeOtherSessions()` ([auth_repository.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_repository.dart)) → `sbClient.auth.signOut(scope: SignOutScope.others)`, immediately followed by `InstallationRegistrar.revokeOtherInstallations()` → `AuthRepository.revokeOtherInstallations()` → `POST /api/v1/auth/installation-id-revoke-all`.
 
 - **Why `others`, not `global`**: `SignOutScope.others` revokes every session of the account **except the one the request is issued with**, so the device that changed the password stays logged in and the SDK fires no `signedOut` event (the teardown in [Logout](#logout) is not triggered). `global` would have logged the current device out as well.
 - **What it kills**: Supabase issues `DELETE FROM auth.sessions WHERE id != <current>`, so both the other refresh tokens *and* their already-issued access tokens stop working. GoTrue resolves the JWT's `session_id` on every request, so a deleted session is rejected at once (`session_not_found`) rather than at token expiry — the backend turns that into `AUTH-FAIL-001` (`401`), which is the app's normal "session gone" path.
@@ -146,7 +146,7 @@ The registration is removed again when the account logs out, so a device that is
 - **Hard delete, not a deactivation flag**: `user_devices` has no `is_active`/`revoked_at` column and notification targeting reads every row for the user, so removing the row *is* the deactivation. Audit rows survive: `logs_api_access`, `logs_api_errors` and `logs_security_events` reference `user_devices(id)` `ON DELETE SET NULL`, so the delete nulls the pointer instead of cascading.
 - **Scoped to the caller**: because `installation_id` is `UNIQUE`, an unscoped delete could remove a row another account has already re-registered on this device. The `user_id` predicate makes a late logout harmless.
 - Idempotent — revoking an already-removed installation id answers `200 { success: true }`; a DB failure raises `500 DB-WRITE-001`.
-- Client side: `AuthRepository.revokeInstallationId()` → `ApiService.revokeInstallationId()`, issued by `AuthState._revokeInstallationId()` (see [Logout](#logout)).
+- Client side: `AuthRepository.revokeInstallationId()` → `ApiService.revokeInstallationId()`, issued by `InstallationRegistrar.revokeCurrent()` (see [Logout](#logout)).
 
 ---
 
@@ -156,7 +156,7 @@ The logout protocol performs a multi-layer tear-down of local credentials, stora
 
 ### Execution Sequence
 
-Logout is initiated by `LogoutUtils.performLogout(context)` ([logout_utils.dart:37-47](file:///f:/JustUS/Flutter/lib/shared/utils/auth/logout_utils.dart#L37-L47)), which delegates to `AuthState.logout()` ([auth_state.dart:824-853](file:///f:/JustUS/Flutter/lib/features/auth/auth_state.dart#L824-L853)):
+Logout is initiated by `LogoutUtils.performLogout(context)` ([logout_utils.dart:37-47](file:///f:/JustUS/Flutter/lib/shared/utils/auth/logout_utils.dart#L37-L47)), which delegates to `AuthState.logout()` ([auth_state.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_state.dart)):
 
 ```
 Logout Initiated (Profile / Partner Screen)
@@ -190,9 +190,9 @@ Logout Initiated (Profile / Partner Screen)
 
 #### Why the revoke runs first
 
-`AuthState._revokeInstallationId()` ([auth_state.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_state.dart)) is the only network step of the teardown, so it has to run while the JWT, the HMAC binding secret and the device fingerprint are still in storage — the route is `authenticated()` + `signed()`. It is strictly best-effort and cannot affect the local logout:
+`InstallationRegistrar.revokeCurrent()` ([installation_registrar.dart](file:///f:/JustUS/Flutter/lib/features/auth/installation_registrar.dart)) is the only network step of the teardown, so it has to run while the JWT, the HMAC binding secret and the device fingerprint are still in storage — the route is `authenticated()` + `signed()`. It is strictly best-effort and cannot affect the local logout:
 
-`logout()` first waits (bounded by the same timeout) for any registration already in flight, so its upsert lands before the delete, and it sets `_isLoggingOut` before that wait so no new registration can start. The `register()` inside `getInstallationId()` emits an `onRegistered` event; that event is dropped by the same flag instead of recreating the row.
+`logout()` first waits (bounded by the same timeout) for any registration already in flight (`InstallationRegistrar.waitForPendingRegistrations()`), so its upsert lands before the delete, and it sets the logout flag before that wait so no new registration can start. The `register()` inside `getInstallationId()` emits an `onRegistered` event; that event is dropped by the same flag instead of recreating the row.
 
 | Failure | Behavior |
 |---|---|
@@ -320,7 +320,7 @@ Two keys deliberately **survive** logout: `app_language_code` and the theme mode
 
 ## Notification Cleanup
 
-- **Backend Row**: `logout()` deletes this device's row from `user_devices` via `POST /api/v1/auth/installation-id-revoke` (`AuthState._revokeInstallationId()`), scoped to the logged-out `user_id`. Once the row is gone the backend has no installation id to target for that account, so server-initiated pushes stop arriving on the device.
+- **Backend Row**: `logout()` deletes this device's row from `user_devices` via `POST /api/v1/auth/installation-id-revoke` (`InstallationRegistrar.revokeCurrent()`), scoped to the logged-out `user_id`. Once the row is gone the backend has no installation id to target for that account, so server-initiated pushes stop arriving on the device.
 - **Local FCM Registration**: `logout()` still does **not** call `FirebaseMessaging.instance.deleteToken()`; the FCM registration itself stays valid on the device. That is harmless for targeting — with no `user_devices` row nothing is sent — and it keeps the next login cheap, since the same FID is re-registered by the upsert. The installation id is re-registered at app start, at login, and when `InstallationIdService.onRegistered` emits, except during the logout teardown, where those events are ignored.
 - **Best-Effort**: an offline (or already-expired-session) logout skips the revoke and leaves the row behind. The cleanup then converges server-side without the client: the row still carries the `session_id` of the session it registered, and `sweepStaleUserDevices` prunes rows whose session is gone or lapsed at its next run (see [Logout](#logout)). An app killed before `signOut()` is the one case that outlives both the revoke and the session prune — that session is still alive, so the row waits for the 30-day age purge.
 
@@ -329,7 +329,7 @@ Two keys deliberately **survive** logout: `app_language_code` and the theme mode
 ## Error Handling
 
 - **Logout Exceptions**: `AuthState.logout()` executes cleanup steps (`revokeInstallationId()`, `signOut()`, `clearAll()`, `clearHeadersCache()`) sequentially without throwing errors if individual sub-tasks encounter network or storage issues, ensuring local logout completion. The revoke is additionally bounded by a 5 s timeout, and the wait for an in-flight registration is bounded by the same timeout.
-- **Password Write Exceptions**: `AuthState._revokeOtherSessions()` swallows every error (and is bounded by a 5 s timeout), so the result reported for the change itself is never influenced by the revoke. The `updateUser` failures above it are what turn into `ChangePasswordResult.failure` / `false` — and in that case no revoke is attempted at all, since the password was not written.
+- **Password Write Exceptions**: `InstallationRegistrar.revokeOtherSessions()` swallows every error (and is bounded by a 5 s timeout), so the result reported for the change itself is never influenced by the revoke. The `updateUser` failures above it are what turn into `ChangePasswordResult.failure` / `false` — and in that case no revoke is attempted at all, since the password was not written.
 
 ---
 
@@ -350,7 +350,9 @@ Two keys deliberately **survive** logout: `app_language_code` and the theme mode
 - [reset_password_screen.dart](file:///f:/JustUS/Flutter/lib/features/auth/screens/reset_password_screen.dart): Post-recovery password form (`AuthState.updatePasswordNew`).
 - [installation_id_service.dart](file:///f:/JustUS/Flutter/lib/features/auth/installation_id_service.dart): Platform installation id resolution `getInstallationId()`, `getDeviceFingerprint()`.
 - [logout_utils.dart](file:///f:/JustUS/Flutter/lib/shared/utils/auth/logout_utils.dart): Logout dialog and `performLogout()` helper.
-- [auth_state.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_state.dart): `logout()`, `_revokeInstallationId()`, `_revokeOtherSessions()`, `_revokeOtherInstallations()`, `updateInstallationId()`.
+- [auth_state.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_state.dart): `logout()`, `setLoginData()`, `updatePasswordNew()`, `changePassword()`.
+- [installation_registrar.dart](file:///f:/JustUS/Flutter/lib/features/auth/installation_registrar.dart): `revokeCurrent()`, `revokeOtherSessions()`, `revokeOtherInstallations()`, `register()`, `waitForPendingRegistrations()`.
+- [auth_session_service.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_session_service.dart): `changePassword()`, `updatePasswordWithoutCurrent()`, `signOutQuietly()`.
 - [auth_repository.dart](file:///f:/JustUS/Flutter/lib/features/auth/auth_repository.dart): `updateInstallationId()`, `revokeInstallationId()`, `revokeOtherSessions()`, `revokeOtherInstallations()`.
 - [storage_service.dart](file:///f:/JustUS/Flutter/lib/core/local_storage/storage_service.dart): Storage purge `clearAll()`, `clearAppCache()`.
 - [cache_service.dart](file:///f:/JustUS/Flutter/lib/core/local_storage/cache_service.dart): Checkpoint cache purge `clearAll()`.
@@ -383,7 +385,7 @@ Two keys deliberately **survive** logout: `app_language_code` and the theme mode
 | Local Storage Purge on Logout | **IMPLEMENTED** | Clears `FlutterSecureStorage` and `SharedPreferences` |
 | Realtime Teardown on Logout | **IMPLEMENTED** | Unsubscribes WebSocket channel via `RealtimeSyncScope` |
 | In-Memory State Provider Cleanup | **IMPLEMENTED** | `onClearFeatureStates` hook wired in `RealtimeSyncScope` resets the seven provider singletons, including `PartnerState`; `logout()` also empties both invitation lists |
-| Installation ID Unregistration | **IMPLEMENTED** | `AuthState._revokeInstallationId()` → `POST /api/v1/auth/installation-id-revoke` (best-effort, 5 s cap) |
-| Other-Device Push Registration Revocation on Password Write | **IMPLEMENTED** | `AuthState._revokeOtherInstallations()` → `POST /api/v1/auth/installation-id-revoke-all` (best-effort, 5 s cap) |
+| Installation ID Unregistration | **IMPLEMENTED** | `InstallationRegistrar.revokeCurrent()` → `POST /api/v1/auth/installation-id-revoke` (best-effort, 5 s cap) |
+| Other-Device Push Registration Revocation on Password Write | **IMPLEMENTED** | `InstallationRegistrar.revokeOtherInstallations()` → `POST /api/v1/auth/installation-id-revoke-all` (best-effort, 5 s cap) |
 | Stale Registration Cleanup (dead-session + age) | **IMPLEMENTED** | `sweepStaleUserDevices` → `device_purge_dead_sessions()` RPC (rows whose session is gone/lapsed die at the next run) + `USER_DEVICE_RETENTION_DAYS = 30` age purge as fallback |
 | Account Wipe (Debug Data Erase) | **IMPLEMENTED** | `debug_wipe_couple_data` procedure |
