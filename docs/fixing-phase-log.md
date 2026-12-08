@@ -45,6 +45,7 @@
 | 31 | Mood, Bucket List & Drive | 31.1–31.3 | All fixed. Shorter Italian Bucket List title, valid server-timestamped first-mood entries, and cache/probe-backed Favorites revalidation |
 | 32 | Authentication & screen-flow test fidelity | 32.1–32.7 | All fixed. Production login/navigation, logout teardown/UI, realtime-scope wiring and authenticated profile/partner screen flows are exercised |
 | 33 | Lifecycle, realtime & async test determinism | 33.1–33.7 | All fixed. Real app/bootstrap and binding entry points; Completer gates replace timing, polling and microtask-counting delays |
+| 34 | Backend test infrastructure & suite gates | 34.1–34.9 | All fixed. Fail-closed Supabase mocks, serialized partnership requests and acceptances, the automated CI gate, AuthState/DriveState responsibility decomposition, and corrected SQL test fixtures and role switching |
 | 35 | Drive user-facing features and improvements | 35.1–35.4 | All fixed. Audio/PDF filters, an in-app cached PDF viewer, and confirmed profile-photo cropping |
 | 36 | Upload pipeline optimization | 36.1–36.3 | All fixed. Validated batch presigning, resilient single-request media uploads, and upload-ID correlation through notification delivery |
 | 37 | Unified media caching infrastructure | 37.1–37.8 | All fixed. Protected media uses one cache, with in-use-safe eviction, race-safe invalidation/clears, local playback and cached export |
@@ -337,6 +338,15 @@
 | 33.5 | Replace GameState polling loops with completion gates | Fixed (repository `Completer` operations replace polling) | 2026-12-06 |
 | 33.6 | Replace PartnerState started-flag polling with a Completer | Fixed (`started` Completer coordinates request start) | 2026-12-06 |
 | 33.7 | Await signup confirmation event handling | Fixed (repository/listener completion replaces microtask counting) | 2026-12-07 |
+| 34.1 | Make unconfigured Supabase mock operations fail closed | Fixed (`MOCK-SUPABASE-UNCONFIGURED` rejects unconfigured terminals) | 2026-12-08 |
+| 34.2 | Check both partnership participants before accepting an invitation | Fixed (both-participant conflict check plus direct-UPDATE trigger guard) | 2026-12-08 |
+| 34.3 | Serialize partnership acceptance against concurrent requests | Fixed (ordered transaction-scoped per-member advisory locks) | 2026-12-08 |
+| 34.4 | Serialize outgoing partnership-request creation | Fixed (per-sender transaction-scoped advisory lock) | 2026-12-08 |
+| 34.5 | Restore an automated test gate and reconcile the archived 8.8 reference | Fixed (Backend and Flutter CI jobs; opt-in SQL gate and corrected log reference) | 2026-12-08 |
+| 34.6 | Decompose AuthState's unrelated responsibilities | Fixed (`AuthSessionService`, `InstallationRegistrar`, `PartnershipCoordinator`) | 2026-12-08 |
+| 34.7 | Separate DriveState synchronization from media and favorite mutations | Fixed (three focused coordinators preserve the shared write queue) | 2026-12-08 |
+| 34.8 | Reconcile SQL fixtures with the one-active-game-question index | Fixed (inactive duplicate fixtures plus a negative uniqueness assertion) | 2026-12-08 |
+| 34.9 | Fix the missing role switch in rls_user_isolation section E | Fixed (authenticated role restored; fixture counts scoped) | 2026-12-08 |
 | 35.1 | Add audio and PDF filters to Drive | Fixed (dedicated audio/PDF filter chips) | 2026-12-06 |
 | 35.2 | Implement an in-app PDF viewer for Drive | Fixed (`pdfx` renders protected cached PDFs) | 2026-12-06 |
 | 35.3 | Integrate PDF viewing with the unified media cache | Fixed (PDFs open through `MediaCacheService`) | 2026-12-06 |
