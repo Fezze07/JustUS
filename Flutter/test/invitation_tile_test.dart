@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:justus/all_imports.dart';
@@ -37,7 +37,8 @@ void main() {
   testWidgets('default sent tile keeps the waiting copy and the cancel action',
       (tester) async {
     await tester.pumpWidget(
-      _host(InvitationTile(invite: _invite(received: false), isReceived: false)),
+      _host(
+          InvitationTile(invite: _invite(received: false), isReceived: false)),
     );
 
     expect(find.text('Alex'), findsOneWidget);

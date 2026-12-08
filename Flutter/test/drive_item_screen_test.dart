@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:audioplayers_platform_interface/audioplayers_platform_interface.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdfx/pdfx.dart';
@@ -112,8 +112,8 @@ void _mockPdfChannel({Completer<void>? openGate, bool failOpen = false}) {
 
 /// Yields to the real async event loop, then drains the fake zone.
 Future<void> _yieldToRealAsync(WidgetTester tester) async {
-  await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 2)));
+  await tester
+      .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
   await tester.pump();
 }
 
@@ -248,7 +248,8 @@ void main() {
     final state = DriveState(repository: _FakeDriveRepository([item]));
 
     await tester.runAsync(() async {
-      await MediaCacheService().manager
+      await MediaCacheService()
+          .manager
           .putFile(item.content, Uint8List.fromList([1, 2, 3]));
       await StorageService.saveDriveItems([item]);
       await CacheService.saveCheckpoint(
@@ -288,7 +289,8 @@ void main() {
     final state = DriveState(repository: repo);
 
     await tester.runAsync(() async {
-      await MediaCacheService().manager
+      await MediaCacheService()
+          .manager
           .putFile(item.content, Uint8List.fromList([1, 2, 3]));
       await StorageService.saveDriveItems([item]);
       await CacheService.saveCheckpoint(
@@ -450,7 +452,8 @@ void main() {
     final state = DriveState(repository: _FakeDriveRepository([item]));
 
     await tester.runAsync(() async {
-      await MediaCacheService().manager
+      await MediaCacheService()
+          .manager
           .putFile(item.content, Uint8List.fromList([1, 2, 3]));
       await StorageService.saveDriveItems([item]);
       await CacheService.saveCheckpoint(
@@ -475,8 +478,8 @@ void main() {
     await _pumpUntil(tester, () => find.byType(Image).evaluate().isNotEmpty,
         reason: 'the rendered PDF page image must be displayed');
 
-    final cached =
-        await tester.runAsync(() => MediaCacheService().getCachedFile(item.content));
+    final cached = await tester
+        .runAsync(() => MediaCacheService().getCachedFile(item.content));
     expect(cached, isNotNull);
     final openCall = _pdfCalls
         .lastWhere((call) => call.method == 'open.document.file')
@@ -498,15 +501,15 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('a PDF shows loading until the document is open',
-      (tester) async {
+  testWidgets('a PDF shows loading until the document is open', (tester) async {
     final gate = Completer<void>();
     _mockPdfChannel(openGate: gate);
 
     final item = _fileItem(7, 'slow.pdf');
     final state = DriveState(repository: _FakeDriveRepository([item]));
     await tester.runAsync(() async {
-      await MediaCacheService().manager
+      await MediaCacheService()
+          .manager
           .putFile(item.content, Uint8List.fromList([1, 2, 3]));
       await StorageService.saveDriveItems([item]);
       await CacheService.saveCheckpoint(
@@ -527,8 +530,8 @@ void main() {
         ),
       ),
     );
-    await _pumpUntil(
-        tester, () => _pdfCalls.any((call) => call.method == 'open.document.file'));
+    await _pumpUntil(tester,
+        () => _pdfCalls.any((call) => call.method == 'open.document.file'));
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.byType(PdfView), findsNothing);
 
@@ -548,7 +551,8 @@ void main() {
     final item = _fileItem(8, 'broken.pdf');
     final state = DriveState(repository: _FakeDriveRepository([item]));
     await tester.runAsync(() async {
-      await MediaCacheService().manager
+      await MediaCacheService()
+          .manager
           .putFile(item.content, Uint8List.fromList([1, 2, 3]));
       await StorageService.saveDriveItems([item]);
       await CacheService.saveCheckpoint(
@@ -614,8 +618,10 @@ void main() {
     );
     await _pumpUntil(
         tester,
-        () =>
-            find.text(LanguageHelper.appLoc.drive_pdfError).evaluate().isNotEmpty);
+        () => find
+            .text(LanguageHelper.appLoc.drive_pdfError)
+            .evaluate()
+            .isNotEmpty);
 
     expect(find.text(LanguageHelper.appLoc.drive_pdfError), findsOneWidget);
     expect(find.byType(PdfView), findsNothing);
@@ -673,13 +679,18 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
     });
-    await _pumpUntil(tester,
-        () => find.text(LanguageHelper.appLoc.drive_exportComplete).evaluate().isNotEmpty);
+    await _pumpUntil(
+        tester,
+        () => find
+            .text(LanguageHelper.appLoc.drive_exportComplete)
+            .evaluate()
+            .isNotEmpty);
 
     expect(picker.fileName, 'My Document.pdf');
     expect(picker.mimeType, 'application/pdf');
     expect(picker.bytes, bytes);
-    expect(find.text(LanguageHelper.appLoc.drive_exportComplete), findsOneWidget);
+    expect(
+        find.text(LanguageHelper.appLoc.drive_exportComplete), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
   });

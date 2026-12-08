@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -187,8 +187,8 @@ void main() {
 
     // `logout()` clears the disk-backed media cache: start it on the root zone
     // so the cache singleton is not created inside the fake-async zone.
-    await tester.runAsync(
-        () => auth.logout().timeout(const Duration(seconds: 10)));
+    await tester
+        .runAsync(() => auth.logout().timeout(const Duration(seconds: 10)));
     await tester.pump();
 
     expect(auth.sentInvitations, isEmpty);

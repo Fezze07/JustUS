@@ -4,7 +4,7 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
@@ -120,8 +120,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                               if (!context.mounted) return;
 
                               if (success) {
-                                final routeName =
-                                    await AuthNavigationUtils.determinePostAuthRouteName(context);
+                                final routeName = await AuthNavigationUtils
+                                    .determinePostAuthRouteName(context);
                                 if (!context.mounted) return;
 
                                 unawaited(Navigator.pushReplacementNamed(

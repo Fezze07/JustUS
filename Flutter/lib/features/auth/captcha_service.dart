@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:cloudflare_turnstile/cloudflare_turnstile.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'package:justus/all_imports.dart';

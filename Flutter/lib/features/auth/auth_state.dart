@@ -7,7 +7,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 
 import 'package:justus/all_imports.dart';
@@ -219,8 +219,7 @@ class AuthState extends BaseState
         }
       } else if (event == AuthChangeEvent.signedOut) {
         if (isLoggedIn && !_isLoggingOut) {
-          AnsiLogger.auth(
-              'Remote signedOut event received. Forcing logout.',
+          AnsiLogger.auth('Remote signedOut event received. Forcing logout.',
               tag: 'AuthState');
           await logout();
         }
@@ -407,7 +406,8 @@ class AuthState extends BaseState
         }
 
         // Step 2: Fetch public.users + user_profiles by auth_id (UUID)
-        final profileResult = await _userRepo.fetchProfileByAuthId(res.user!.id);
+        final profileResult =
+            await _userRepo.fetchProfileByAuthId(res.user!.id);
 
         final user = profileResult.valueOrNull;
         if (user == null) {
@@ -943,8 +943,7 @@ class AuthState extends BaseState
       try {
         await _authRepo.signOut();
       } catch (e) {
-        AnsiLogger.error(
-            'SignOut after signup confirmation failed: $e',
+        AnsiLogger.error('SignOut after signup confirmation failed: $e',
             tag: 'AuthState');
       }
     }

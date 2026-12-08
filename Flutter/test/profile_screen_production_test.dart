@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
@@ -88,8 +88,8 @@ Future<void> _pumpUntil(
 }) async {
   final stopwatch = Stopwatch()..start();
   while (!done() && stopwatch.elapsed < timeout) {
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 2)));
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
     await tester.pump(const Duration(milliseconds: 50));
   }
   expect(done(), isTrue, reason: 'condition not met within $timeout');
@@ -309,8 +309,8 @@ void main() {
     );
     // Give a channel replacement, if the failure path wrongly scheduled one,
     // the chance to land before asserting.
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump();
 
     expect(userRepo.wipeCalls, 1);
@@ -319,7 +319,8 @@ void main() {
     expect(profile.userProfile?.id, 1,
         reason: 'a failed wipe must keep the loaded profile');
     expect(supabase.removedChannels.length, removalsBefore,
-        reason: 'a failed wipe resumes processing without replacing the channel');
+        reason:
+            'a failed wipe resumes processing without replacing the channel');
 
     // Let the error snackbar timer expire so the test leaves no pending timers.
     await tester.pump(const Duration(seconds: 5));

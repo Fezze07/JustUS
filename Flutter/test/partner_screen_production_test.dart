@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -45,7 +45,8 @@ class _RecordingPartnershipRepository extends PartnershipRepository {
   Future<ResultWrapper<List<PartnershipInvitation>>>
       getPendingInvitations() async {
     invitationFetches += 1;
-    return const Success<List<PartnershipInvitation>>(<PartnershipInvitation>[]);
+    return const Success<List<PartnershipInvitation>>(
+        <PartnershipInvitation>[]);
   }
 }
 
@@ -85,8 +86,8 @@ Future<void> _pumpUntil(
 }) async {
   final stopwatch = Stopwatch()..start();
   while (!done() && stopwatch.elapsed < timeout) {
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 2)));
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
     await tester.pump();
   }
   expect(done(), isTrue, reason: 'condition not met within $timeout');
@@ -188,7 +189,8 @@ void main() {
     expect(find.text('Collega un partner'), findsNothing);
   });
 
-  testWidgets('a signed-out session issues no private request and keeps no '
+  testWidgets(
+      'a signed-out session issues no private request and keeps no '
       'authenticated residue', (tester) async {
     final partnershipRepo = _RecordingPartnershipRepository();
     final userRepo = _RecordingUserRepository();

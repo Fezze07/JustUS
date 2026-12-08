@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -205,10 +205,10 @@ void main() {
     });
     addTearDown(subscription.cancel);
 
-    repo.authChanges.add(
-        const sb.AuthState(sb.AuthChangeEvent.tokenRefreshed, null));
-    repo.authChanges.add(
-        const sb.AuthState(sb.AuthChangeEvent.signedOut, null));
+    repo.authChanges
+        .add(const sb.AuthState(sb.AuthChangeEvent.tokenRefreshed, null));
+    repo.authChanges
+        .add(const sb.AuthState(sb.AuthChangeEvent.signedOut, null));
     await delivered.future;
 
     expect(authState.consumePendingLoginEmail(), isNull);
@@ -254,7 +254,8 @@ void main() {
     );
     await tester.pump(); // initState + post-frame listeners connect
 
-    final fields = tester.widgetList<TextField>(find.byType(TextField)).toList();
+    final fields =
+        tester.widgetList<TextField>(find.byType(TextField)).toList();
     expect(fields[0].controller?.text, 'anna@example.com',
         reason: 'Email field should be prefilled from confirmed signup');
     expect(fields[1].controller?.text, isEmpty,

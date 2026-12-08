@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Brightness-aware semantic colors, registered on [AppTheme.dark] and
 /// [AppTheme.light] as a [ThemeExtension].
@@ -74,7 +74,8 @@ class AppPalette extends ThemeExtension<AppPalette> {
 
   /// Violet-Punk, dark first. Unchanged from the shipped dark theme.
   static const AppPalette dark = AppPalette(
-    brightness: Brightness.dark,    contentPrimary: Color(0xFFFFFFFF),
+    brightness: Brightness.dark,
+    contentPrimary: Color(0xFFFFFFFF),
     contentSecondary: Color(0xB3FFFFFF),
     contentTertiary: Color(0x8AFFFFFF),
     contentFaint: Color(0x99FFFFFF),
@@ -437,17 +438,14 @@ class AppPalette extends ThemeExtension<AppPalette> {
       shadowStrong: shadowStrong ?? this.shadowStrong,
       shadowToast: shadowToast ?? this.shadowToast,
       homeSurface: homeSurface ?? this.homeSurface,
-      homeSurfaceContainer:
-          homeSurfaceContainer ?? this.homeSurfaceContainer,
+      homeSurfaceContainer: homeSurfaceContainer ?? this.homeSurfaceContainer,
       homeOnSurface: homeOnSurface ?? this.homeOnSurface,
-      homeOnSurfaceVariant:
-          homeOnSurfaceVariant ?? this.homeOnSurfaceVariant,
+      homeOnSurfaceVariant: homeOnSurfaceVariant ?? this.homeOnSurfaceVariant,
       homeOutline: homeOutline ?? this.homeOutline,
       homeOutlineVariant: homeOutlineVariant ?? this.homeOutlineVariant,
       homeGlass: homeGlass ?? this.homeGlass,
       homePrimary: homePrimary ?? this.homePrimary,
-      homePrimaryContainer:
-          homePrimaryContainer ?? this.homePrimaryContainer,
+      homePrimaryContainer: homePrimaryContainer ?? this.homePrimaryContainer,
       homeSecondary: homeSecondary ?? this.homeSecondary,
       homeBlob: homeBlob ?? this.homeBlob,
       neutralMuted: neutralMuted ?? this.neutralMuted,
@@ -501,17 +499,14 @@ class AppPalette extends ThemeExtension<AppPalette> {
       shadowStrong: c(shadowStrong, other.shadowStrong),
       shadowToast: c(shadowToast, other.shadowToast),
       homeSurface: c(homeSurface, other.homeSurface),
-      homeSurfaceContainer:
-          c(homeSurfaceContainer, other.homeSurfaceContainer),
+      homeSurfaceContainer: c(homeSurfaceContainer, other.homeSurfaceContainer),
       homeOnSurface: c(homeOnSurface, other.homeOnSurface),
-      homeOnSurfaceVariant:
-          c(homeOnSurfaceVariant, other.homeOnSurfaceVariant),
+      homeOnSurfaceVariant: c(homeOnSurfaceVariant, other.homeOnSurfaceVariant),
       homeOutline: c(homeOutline, other.homeOutline),
       homeOutlineVariant: c(homeOutlineVariant, other.homeOutlineVariant),
       homeGlass: c(homeGlass, other.homeGlass),
       homePrimary: c(homePrimary, other.homePrimary),
-      homePrimaryContainer:
-          c(homePrimaryContainer, other.homePrimaryContainer),
+      homePrimaryContainer: c(homePrimaryContainer, other.homePrimaryContainer),
       homeSecondary: c(homeSecondary, other.homeSecondary),
       homeBlob: c(homeBlob, other.homeBlob),
       neutralMuted: c(neutralMuted, other.neutralMuted),

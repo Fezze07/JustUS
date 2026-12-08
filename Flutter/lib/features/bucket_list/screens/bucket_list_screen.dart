@@ -4,7 +4,7 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:justus/all_imports.dart';
@@ -41,9 +41,7 @@ class _CategoryPill extends StatelessWidget {
               : context.palette.surface,
           borderRadius: BorderRadius.circular(AppRadius.pill),
           border: Border.all(
-            color: selected
-                ? color
-                : color.withValues(alpha: 0.28),
+            color: selected ? color : color.withValues(alpha: 0.28),
             width: selected ? 1.5 : 1.0,
           ),
         ),
@@ -116,10 +114,12 @@ class _BucketListScreenState extends State<BucketListScreen>
                 runSpacing: AppSpacing.sm,
                 children: BucketCategory.items
                     .map((cat) => _CategoryPill(
-                          label: BucketCategory.localizedLabel(cat, context.loc),
+                          label:
+                              BucketCategory.localizedLabel(cat, context.loc),
                           color: BucketCategory.colorFor(context, cat),
                           selected: selectedAddCategory == cat,
-                          onTap: () => setState(() => selectedAddCategory = cat),
+                          onTap: () =>
+                              setState(() => selectedAddCategory = cat),
                         ))
                     .toList(),
               ),
@@ -178,8 +178,8 @@ class _BucketListScreenState extends State<BucketListScreen>
                     .map((cat) => Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: _CategoryPill(
-                            label: BucketCategory.localizedLabel(
-                                cat, context.loc),
+                            label:
+                                BucketCategory.localizedLabel(cat, context.loc),
                             color: cat == BucketCategory.all
                                 ? context.palette.primary
                                 : BucketCategory.colorFor(context, cat),
@@ -200,7 +200,8 @@ class _BucketListScreenState extends State<BucketListScreen>
                 onRefresh: () => loadData(force: true),
                 color: context.palette.primary,
                 backgroundColor: context.palette.canvas,
-                child: Selector<BucketState, (List<BucketItem>, bool, bool, bool)>(
+                child:
+                    Selector<BucketState, (List<BucketItem>, bool, bool, bool)>(
                   selector: (_, s) =>
                       (s.items, s.isLoading, s.hasMore, s.isLoadingMore),
                   builder: (context, bucketData, child) {

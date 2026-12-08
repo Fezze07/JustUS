@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:justus/all_imports.dart';
@@ -25,7 +25,8 @@ Widget _host({required bool imagesOnly}) {
 }
 
 void main() {
-  testWidgets('the default picker sheet keeps all five sources', (tester) async {
+  testWidgets('the default picker sheet keeps all five sources',
+      (tester) async {
     await tester.pumpWidget(_host(imagesOnly: false));
 
     await tester.tap(find.text('open'));

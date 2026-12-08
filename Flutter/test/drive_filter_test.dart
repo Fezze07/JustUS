@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:provider/provider.dart';
@@ -235,7 +235,8 @@ void main() {
         find.text('Nessun elemento corrisponde a questo filtro'), findsNothing);
   });
 
-  testWidgets('no drive tile receives a special border or glow', (tester) async {
+  testWidgets('no drive tile receives a special border or glow',
+      (tester) async {
     await _pumpDrive(tester, [
       _item(1, 'image'),
       _item(2, 'image'),

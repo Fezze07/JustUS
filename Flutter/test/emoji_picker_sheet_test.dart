@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:justus/all_imports.dart';
 
@@ -33,8 +33,7 @@ Future<void> _openPicker(
 }
 
 void main() {
-  testWidgets('returns the tapped emoji through its callback',
-      (tester) async {
+  testWidgets('returns the tapped emoji through its callback', (tester) async {
     String? selected;
 
     await _openPicker(

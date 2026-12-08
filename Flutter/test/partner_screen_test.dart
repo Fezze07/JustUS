@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -243,19 +243,18 @@ void main() {
   //   2. revertCancellation internal fetch        getPartnership[1] + getCancellation[1]
   //   3. screen success fetch                     getPartnership[2] + getCancellation[2]
   // -------------------------------------------------------------------------
-  testWidgets(
-      'requested by me shows the waiting card, restore and logout only',
+  testWidgets('requested by me shows the waiting card, restore and logout only',
       (tester) async {
     final repository = _FakePartnerRepository(
       partnershipResponses: [
-        _emptyPartnership(),       // 1 — initState
-        _partnershipWithAlex(),    // 2 — revert internal
-        _partnershipWithAlex(),    // 3 — screen success fetch
+        _emptyPartnership(), // 1 — initState
+        _partnershipWithAlex(), // 2 — revert internal
+        _partnershipWithAlex(), // 3 — screen success fetch
       ],
       cancellationResponses: [
-        _cancellationByMe(),       // 1 — initState
-        null,                      // 2 — revert internal
-        null,                      // 3 — screen success fetch
+        _cancellationByMe(), // 1 — initState
+        null, // 2 — revert internal
+        null, // 3 — screen success fetch
       ],
     );
     final state = PartnerState(repository: repository);
@@ -293,14 +292,14 @@ void main() {
       (tester) async {
     final repository = _FakePartnerRepository(
       partnershipResponses: [
-        _emptyPartnership(),       // 1 — initState
-        _partnershipWithAlex(),    // 2 — revert internal
-        _partnershipWithAlex(),    // 3 — screen success fetch
+        _emptyPartnership(), // 1 — initState
+        _partnershipWithAlex(), // 2 — revert internal
+        _partnershipWithAlex(), // 3 — screen success fetch
       ],
       cancellationResponses: [
-        _cancellationByPartner(),  // 1 — initState
-        null,                      // 2 — revert internal
-        null,                      // 3 — screen success fetch
+        _cancellationByPartner(), // 1 — initState
+        null, // 2 — revert internal
+        null, // 3 — screen success fetch
       ],
     );
     final state = PartnerState(repository: repository);
@@ -338,16 +337,16 @@ void main() {
       (tester) async {
     final repository = _FakePartnerRepository(
       partnershipResponses: [
-        _emptyPartnership(),   // 1 — initState
-        _emptyPartnership(),   // 2 — accept internal (partnership ended)
-        _emptyPartnership(),   // 3 — screen success fetch
-        _emptyPartnership(),   // 4 — new PartnerScreen initState (teleport)
+        _emptyPartnership(), // 1 — initState
+        _emptyPartnership(), // 2 — accept internal (partnership ended)
+        _emptyPartnership(), // 3 — screen success fetch
+        _emptyPartnership(), // 4 — new PartnerScreen initState (teleport)
       ],
       cancellationResponses: [
-        _cancellationByPartner(),  // 1 — initState
-        null,                      // 2 — accept internal
-        null,                      // 3 — screen success fetch
-        null,                      // 4 — new PartnerScreen initState (teleport)
+        _cancellationByPartner(), // 1 — initState
+        null, // 2 — accept internal
+        null, // 3 — screen success fetch
+        null, // 4 — new PartnerScreen initState (teleport)
       ],
     );
     final state = PartnerState(repository: repository);
@@ -395,15 +394,15 @@ void main() {
       (tester) async {
     final repository = _FakePartnerRepository(
       partnershipResponses: [
-        _emptyPartnership(),   // 1 — initState
-        _emptyPartnership(),   // 3 — error path fetchPartnership (ended)
-        _emptyPartnership(),   // 4 — screen success fetch
+        _emptyPartnership(), // 1 — initState
+        _emptyPartnership(), // 3 — error path fetchPartnership (ended)
+        _emptyPartnership(), // 4 — screen success fetch
       ],
       cancellationResponses: [
-        _cancellationByPartner(),  // 1 — initState
-        null,                      // 2 — error path fetchCancellation
-        null,                      // 3 — error path fetchPartnership
-        null,                      // 4 — screen success fetch
+        _cancellationByPartner(), // 1 — initState
+        null, // 2 — error path fetchCancellation
+        null, // 3 — error path fetchPartnership
+        null, // 4 — screen success fetch
       ],
       acceptResult: const GenericError<Map<String, dynamic>>(
         details: AppError(code: ErrorCodes.apiTimeout001, message: 'Timeout'),
@@ -444,19 +443,19 @@ void main() {
       (tester) async {
     final repository = _FakePartnerRepository(
       partnershipResponses: [
-        _emptyPartnership(),   // 1 — initState
-        _emptyPartnership(),   // 3 — error path fetchPartnership
-        _emptyPartnership(),   // 4 — screen else fetch
+        _emptyPartnership(), // 1 — initState
+        _emptyPartnership(), // 3 — error path fetchPartnership
+        _emptyPartnership(), // 4 — screen else fetch
       ],
       cancellationResponses: [
-        _cancellationByPartner(),  // 1 — initState
-        _cancellationByPartner(),  // 2 — error path fetchCancellation
-        _cancellationByPartner(),  // 3 — error path fetchPartnership
-        _cancellationByPartner(),  // 4 — screen else fetch
+        _cancellationByPartner(), // 1 — initState
+        _cancellationByPartner(), // 2 — error path fetchCancellation
+        _cancellationByPartner(), // 3 — error path fetchPartnership
+        _cancellationByPartner(), // 4 — screen else fetch
       ],
       acceptResult: const GenericError<Map<String, dynamic>>(
-        details: AppError(
-            code: ErrorCodes.apiValidation014, message: 'Expired'),
+        details:
+            AppError(code: ErrorCodes.apiValidation014, message: 'Expired'),
       ),
     );
     final state = PartnerState(repository: repository);

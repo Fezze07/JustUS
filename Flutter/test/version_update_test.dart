@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -235,7 +235,8 @@ void main() {
       mockClient = MockHttpClient();
     });
 
-    test('checkAppVersion hits the versioned route and returns the parsed '
+    test(
+        'checkAppVersion hits the versioned route and returns the parsed '
         'model', () async {
       when(() => mockClient.get(any(), headers: any(named: 'headers')))
           .thenAnswer((_) async => http.Response(
@@ -281,7 +282,8 @@ void main() {
   });
 
   group('checkVersion: up-to-date branch', () {
-    testWidgets('a local build equal to the server build shows no dialog and '
+    testWidgets(
+        'a local build equal to the server build shows no dialog and '
         'answers a manual check with the up-to-date toast', (tester) async {
       await pumpCheck(
         tester,
@@ -331,7 +333,8 @@ void main() {
       expect(find.text('App is up to date!'), findsNothing);
     });
 
-    testWidgets('an unparseable local build number reads as 0, which is '
+    testWidgets(
+        'an unparseable local build number reads as 0, which is '
         'mandatory against any positive min_build', (tester) async {
       await pumpCheck(
         tester,
@@ -348,7 +351,8 @@ void main() {
     });
   });
 
-  group('checkVersion: force-update truth table '
+  group(
+      'checkVersion: force-update truth table '
       '(mandatory = forceUpdate || localBuild < minBuild)', () {
     final cases = <({
       String name,
@@ -425,7 +429,8 @@ void main() {
 
         expect(find.byType(VPDialog), findsOneWidget);
         expect(find.text('Update now'), findsOneWidget);
-        expect(find.text('Later'), row.mandatory ? findsNothing : findsOneWidget,
+        expect(
+            find.text('Later'), row.mandatory ? findsNothing : findsOneWidget,
             reason: 'the dismiss action exists only for an optional update');
       });
     }
@@ -473,7 +478,8 @@ void main() {
       expect(find.byType(VPDialog), findsOneWidget);
     });
 
-    testWidgets('an optional update is dismissed by the barrier, by "Later" '
+    testWidgets(
+        'an optional update is dismissed by the barrier, by "Later" '
         'and by a back gesture', (tester) async {
       await pumpCheck(
         tester,
@@ -512,7 +518,8 @@ void main() {
       expect(repo.checkAppVersionCalls, 3);
     });
 
-    testWidgets('"Update now" launches the APK url and closes an optional '
+    testWidgets(
+        '"Update now" launches the APK url and closes an optional '
         'dialog', (tester) async {
       await pumpCheck(
         tester,
@@ -528,7 +535,8 @@ void main() {
       expect(find.byType(VPDialog), findsNothing);
     });
 
-    testWidgets('"Update now" launches the APK url but keeps a mandatory '
+    testWidgets(
+        '"Update now" launches the APK url but keeps a mandatory '
         'dialog up', (tester) async {
       await pumpCheck(
         tester,
@@ -563,7 +571,8 @@ void main() {
       await runCheck(tester);
 
       expect(find.byType(VPDialog), findsOneWidget);
-      expect(find.text('A new version of JustUS is available.'), findsOneWidget);
+      expect(
+          find.text('A new version of JustUS is available.'), findsOneWidget);
       expect(find.text('What\u2019s new:'), findsNothing);
     });
 
@@ -598,7 +607,8 @@ void main() {
       expect(find.byType(VPDialog), findsOneWidget);
     });
 
-    testWidgets('a dismissed optional dialog clears the guard so the next '
+    testWidgets(
+        'a dismissed optional dialog clears the guard so the next '
         'check runs', (tester) async {
       await pumpCheck(
         tester,
@@ -650,7 +660,8 @@ void main() {
   });
 
   group('call sites', () {
-    test('home runs the automatic check from a post-frame callback, with no '
+    test(
+        'home runs the automatic check from a post-frame callback, with no '
         'gesture and no toast', () {
       final file = File('lib/features/home/screens/homepage_screen.dart');
       expect(file.existsSync(), isTrue);
@@ -668,8 +679,7 @@ void main() {
           reason: 'the automatic check is not a manual request');
     });
 
-    test('the profile manual check asks for feedback and stays reachable',
-        () {
+    test('the profile manual check asks for feedback and stays reachable', () {
       final file = File('lib/features/settings/screens/profile_screen.dart');
       expect(file.existsSync(), isTrue);
 
