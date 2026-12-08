@@ -113,6 +113,7 @@ The repository includes an isolated test setup for both backend and Flutter code
   ```bash
   npm run validate          # bash ./scripts/test-all.sh (`npm test` at the root delegates to it)
   ```
+- Automated gate: `.github/workflows/validate.yml` runs the Backend and Flutter suites on every push to `main`/`dev` and every pull request to `main`. The Supabase SQL job is opt-in: set the repository variable `SQL_TESTS_ENABLED` to `true` and provide a `SUPABASE_DB_URL` secret pointing at a disposable test database.
 - Duplication scan only:
   ```bash
   npm run scan:duplicates

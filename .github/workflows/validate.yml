@@ -1,0 +1,75 @@
+name: Validate
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (lint + tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Backend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run madge:circular
+
+  flutter:
+    name: Flutter (analyze + tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: touch .env
+      - run: flutter pub get
+      - name: Reject hardcoded UI strings
+        run: |
+          HARDCODED=$(grep -rnE \
+            "(title|subtitle|hintText|labelText|label|tooltip|semanticLabel|helperText|errorText|counterText|content|text|heading|actionLabel|buttonText|prefixText|suffixText):[[:space:]]*['\"][A-Za-z]|Text\([[:space:]]*['\"][A-Za-z]" \
+            lib/features/ --include="*.dart" 2>/dev/null \
+            | grep -v "context\.loc\." \
+            | grep -v "AppLocalizations\." || true)
+          if [ -n "$HARDCODED" ]; then
+            echo "Hardcoded UI strings that should use context.loc:"
+            echo "$HARDCODED"
+            exit 1
+          fi
+      - run: flutter analyze
+      - run: flutter test
+
+  sql:
+    name: Supabase SQL (opt-in)
+    if: ${{ vars.SQL_TESTS_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Run SQL tests
+        env:
+          SQL_REQUIRED: "1"
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: bash scripts/run-sql-tests.sh

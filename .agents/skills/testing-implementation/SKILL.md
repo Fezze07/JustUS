@@ -55,6 +55,8 @@ npm run validate
 - **Duplication scan**: `npm run scan:duplicates` (`jscpd`) + `node scripts/analyze_report.js`.
 - **Supabase SQL**: `bash scripts/run-sql-tests.sh` (skips cleanly if no DB URL or `psql` is available; set `SQL_REQUIRED=1` to fail when unconfigured).
 
+The CI gate in `.github/workflows/validate.yml` runs the Backend and Flutter phases on pushes to `main`/`dev` and pull requests to `main`. Its SQL job is opt-in: enable the `SQL_TESTS_ENABLED` repository variable and provide a `SUPABASE_DB_URL` secret.
+
 Logs are written to `Backend/test/logs/` and removed on success unless `KEEP_LOGS=1`.
 
 ### 2. Running Suites Individually
