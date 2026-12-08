@@ -44,6 +44,8 @@
 | 30 | Games | 30.1–30.3 | All fixed. Cold-start empty state, played-question exclusion, and a distinct all-questions-completed state |
 | 31 | Mood, Bucket List & Drive | 31.1–31.3 | All fixed. Shorter Italian Bucket List title, valid server-timestamped first-mood entries, and cache/probe-backed Favorites revalidation |
 | 32 | Authentication & screen-flow test fidelity | 32.1–32.7 | All fixed. Production login/navigation, logout teardown/UI, realtime-scope wiring and authenticated profile/partner screen flows are exercised |
+| 33 | Lifecycle, realtime & async test determinism | 33.1–33.7 | All fixed. Real app/bootstrap and binding entry points; Completer gates replace timing, polling and microtask-counting delays |
+| 35 | Drive user-facing features and improvements | 35.1–35.4 | All fixed. Audio/PDF filters, an in-app cached PDF viewer, and confirmed profile-photo cropping |
 | 36 | Upload pipeline optimization | 36.1–36.3 | All fixed. Validated batch presigning, resilient single-request media uploads, and upload-ID correlation through notification delivery |
 | 37 | Unified media caching infrastructure | 37.1–37.8 | All fixed. Protected media uses one cache, with in-use-safe eviction, race-safe invalidation/clears, local playback and cached export |
 
@@ -328,6 +330,17 @@
 | 32.5 | Start reset coverage from an authenticated AuthState | Fixed (real in-memory session exercises authenticated logout) | 2026-12-04 |
 | 32.6 | Exercise PartnerScreen startup with production feature states | Fixed (production states and screen-owned startup loads) | 2026-12-04 |
 | 32.7 | Exercise ProfileScreen lifecycle and actions with production state | Fixed (production state, RealtimeSyncScope and screen actions) | 2026-12-04 |
+| 33.1 | Let MoodScreen load its own initial mood | Fixed (real app bootstrap loads `MoodState`) | 2026-12-05 |
+| 33.2 | Dispatch Bucket lifecycle changes through Flutter's binding | Fixed (binding-dispatched pause/resume lifecycle) | 2026-12-06 |
+| 33.3 | Test MoodRealtimeHandler through its registered entry point | Fixed (`handler.handle()` drives production-shaped payloads) | 2026-12-06 |
+| 33.4 | Replace BaseState timing delays with completion signals | Fixed (`Completer` gates replace wall-clock waits) | 2026-12-06 |
+| 33.5 | Replace GameState polling loops with completion gates | Fixed (repository `Completer` operations replace polling) | 2026-12-06 |
+| 33.6 | Replace PartnerState started-flag polling with a Completer | Fixed (`started` Completer coordinates request start) | 2026-12-06 |
+| 33.7 | Await signup confirmation event handling | Fixed (repository/listener completion replaces microtask counting) | 2026-12-07 |
+| 35.1 | Add audio and PDF filters to Drive | Fixed (dedicated audio/PDF filter chips) | 2026-12-06 |
+| 35.2 | Implement an in-app PDF viewer for Drive | Fixed (`pdfx` renders protected cached PDFs) | 2026-12-06 |
+| 35.3 | Integrate PDF viewing with the unified media cache | Fixed (PDFs open through `MediaCacheService`) | 2026-12-06 |
+| 35.4 | Add an interactive profile photo crop and confirmation screen | Fixed (shared `PhotoCropScreen` confirms before upload) | 2026-12-07 |
 | 36.1 | Introduce a generic batch presigned upload endpoint | Fixed (shared batch presigning with descriptor validation) | 2026-12-04 |
 | 36.2 | Migrate all media uploads to the generic batch endpoint | Fixed (single batch request; thumbnail failures isolated) | 2026-12-04 |
 | 36.3 | Add correlated per-stage logging to Drive uploads | Fixed (upload IDs correlated through notification delivery) | 2026-12-04 |
