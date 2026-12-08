@@ -96,7 +96,7 @@
 - **Acceptance**: Both suites run past the fixture and section A; a duplicate active question for one partnership still raises `23505`.
 
 ### 34.9 Fix the missing role switch in rls_user_isolation section E (🟢 LOW)
-- [ ] **Status**: 🔴 OPEN — Confirmed against the remote: after `RESET ROLE` at line 217 the session runs as `postgres` (`rolbypassrls = true`), but section E only sets `request.jwt.claims` and never `SET LOCAL ROLE authenticated`, so the direct `public.users`/`public.user_profiles` reads bypass RLS and the "pending sender row is directly readable" assertion fails.
+- [x] **Status**: ✅ FIXED (2026-12-08, on `dev`) — Section E now re-enters `authenticated` after the `RESET ROLE` block, so the `public.users`/`public.user_profiles` probes and the `v_active_partnership` check run under RLS instead of as the bypassing owner. Also scoped the absolute `count(*) = 4` checks in sections G and J to the fixture ids (9001–9004), because the linked project already holds real users; the repo's other SQL tests use the same fixture-scoped pattern. · **Verification**: `npx supabase@3.4.0 db query --remote --yes --file supabase/test/rls_user_isolation.test.sql` → failed at E before the fix (`E failed: pending sender users row is directly readable`) and now passes end-to-end; the G/J count scoping was required to complete the run on the non-empty linked project (users count was 6, not 4). · **Residual**: none; the suite rolls back.
 - **Sources**: live SQL test run and `pg_roles`.
 - **Files**: `supabase/test/rls_user_isolation.test.sql:217-237`.
 - **Defect**: The section intends to prove a pending counterpart is invisible to the caller, but it executes as the bypassing owner role, so it always sees the row.

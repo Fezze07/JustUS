@@ -222,6 +222,7 @@ UPDATE public.partnerships
 -- ---------------------------------------------------------------------------
 -- E. the pending counterpart grants no direct full-row read access
 -- ---------------------------------------------------------------------------
+SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims TO '{"sub":"00000000-0000-0000-0000-000000000001"}';
 DO $$
 BEGIN
@@ -375,11 +376,11 @@ BEGIN
        IS DISTINCT FROM 'Bob' THEN
     RAISE EXCEPTION 'G failed: the target profile row was modified';
   END IF;
-  IF (SELECT count(*) FROM public.users) <> 4 THEN
-    RAISE EXCEPTION 'G failed: the users row count changed (a write leaked through)';
+  IF (SELECT count(*) FROM public.users WHERE id IN (9001, 9002, 9003, 9004)) <> 4 THEN
+    RAISE EXCEPTION 'G failed: the fixture users row count changed (a write leaked through)';
   END IF;
-  IF (SELECT count(*) FROM public.user_profiles) <> 4 THEN
-    RAISE EXCEPTION 'G failed: the user_profiles row count changed (a write leaked through)';
+  IF (SELECT count(*) FROM public.user_profiles WHERE user_id IN (9001, 9002, 9003, 9004)) <> 4 THEN
+    RAISE EXCEPTION 'G failed: the fixture user_profiles row count changed (a write leaked through)';
   END IF;
   IF (SELECT count(*) FROM public.users WHERE email = 'forged@rls-test.local') <> 0
      OR (SELECT count(*) FROM public.user_profiles WHERE partnership_code = 'FORGE1') <> 0 THEN
@@ -541,8 +542,9 @@ BEGIN
   IF (SELECT count(*) FROM public.user_profiles WHERE user_id IN (9001, 9002, 9003, 9004)) <> 4 THEN
     RAISE EXCEPTION 'J failed: service_role lost access to user_profiles';
   END IF;
-  IF (SELECT count(*) FROM public.users) <> 4 THEN
-    RAISE EXCEPTION 'J failed: service_role must see every users row, not just the fixtures';
+  IF (SELECT count(*) FROM public.users) < 4 THEN
+    RAISE EXCEPTION 'J failed: service_role sees % users rows, expected at least the 4 fixtures',
+      (SELECT count(*) FROM public.users);
   END IF;
   -- A write through the bypass, so "it can read" is not mistaken for "it can act".
   INSERT INTO public.users (id, auth_id, email)
