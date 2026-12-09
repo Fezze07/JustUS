@@ -233,6 +233,24 @@ describe("notify routes", () => {
     expect(sendNotificationController).toHaveBeenCalledTimes(2);
   });
 
+  test("allows the answer reminder again after its 30-minute cooldown", async () => {
+    const app = createApp();
+    let now = 1_000_000;
+    jest.spyOn(Date, "now").mockImplementation(() => now);
+    const send = () =>
+      request(app)
+        .post("/api/v1/notify/partner")
+        .set("Authorization", "Bearer fake-token")
+        .set("x-test-profile-id", "3502")
+        .send(validPayload({ notificationKey: "answerReminder" }));
+
+    expect((await send()).status).toBe(200);
+    expect((await send()).status).toBe(429);
+
+    now += 30 * 60_000 + 1;
+    expect((await send()).status).toBe(200);
+  });
+
   // notify.send is createIpUserRateLimit({ ipMax: 30, userMax: 12 }): the user
   // rule is exercised above, the IP rule was not exercised at all. It is pinned
   // here because it is the constraint that caps how many requests this whole

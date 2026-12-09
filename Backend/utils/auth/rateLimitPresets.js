@@ -5,7 +5,7 @@ function createIpUserRateLimit({ name, message, ipMax, userMax, windowMs = DEFAU
     { name: "ip", windowMs, max: ipMax, key: ipKey },
   ];
   if (userMax != null && userMax > 0) {
-    rules.push({ name: "user", windowMs: DEFAULT_WINDOW_MS, max: userMax, key: userKey });
+    rules.push({ name: "user", windowMs, max: userMax, key: userKey });
   }
   return createCompositeRateLimit({ name, message, rules });
 }
