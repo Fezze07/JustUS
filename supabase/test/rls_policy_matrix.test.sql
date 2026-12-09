@@ -32,7 +32,10 @@
 --      SELECT-only grants, and service_role/postgres keep full write access;
 --   10. game_questions, missyou, moods and emojis are read-only for clients:
 --       one SELECT policy each, authenticated keeps SELECT only, anon holds no
---       privilege, and service_role/postgres keep the full write set.
+--       privilege, and service_role/postgres keep the full write set;
+--   11. every identity-dependent policy targets `authenticated` only, so anon
+--       is denied by the absence of an applicable policy rather than by the
+--       predicate alone (todo 39.4).
 -- =============================================================================
 
 BEGIN;
@@ -482,6 +485,70 @@ BEGIN
   END IF;
 END $$;
 
+-- ---------------------------------------------------------------------------
+-- 11: identity-dependent policies target authenticated only.
+--
+--     These predicates already require a session, but a TO PUBLIC target also
+--     evaluates them for anon. Each listed policy must exist exactly once and
+--     target authenticated with no PUBLIC/anon entry. The public catalogs
+--     (roles, emojis, game_question_bank) are deliberately excluded.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  r        record;
+  v_count  int;
+  v_roles  text;
+  v_bad    text := '';
+BEGIN
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('bucket_items',        'bucket_items_partnership_access'),
+      ('drive_item_reactions', 'drive_item_reactions_delete_own'),
+      ('drive_item_reactions', 'drive_item_reactions_manage_own'),
+      ('drive_item_reactions', 'drive_item_reactions_related_select'),
+      ('drive_item_reactions', 'drive_item_reactions_update_own'),
+      ('favorites',           'favorites_own'),
+      ('game_answers',        'game_answers_delete_own'),
+      ('game_answers',        'game_answers_manage_own'),
+      ('game_answers',        'game_answers_related_select'),
+      ('game_answers',        'game_answers_update_own'),
+      ('logs_notifications',  'notifications_select_own'),
+      ('user_profiles',       'profiles_insert_self'),
+      ('user_profiles',       'profiles_update_self'),
+      ('user_roles',          'Users can view their own roles'),
+      ('users',               'users_insert_self'),
+      ('users',               'users_update_self')
+    ) AS t(tbl, pol)
+  LOOP
+    SELECT count(*) INTO v_count
+    FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = r.tbl AND policyname = r.pol;
+
+    IF v_count <> 1 THEN
+      v_bad := v_bad || r.tbl || '/' || r.pol || ' has ' || v_count || ' policies, ';
+      CONTINUE;
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1
+      FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = r.tbl AND policyname = r.pol
+        AND roles::text LIKE '%authenticated%'
+        AND roles::text NOT LIKE '%anon%'
+        AND roles::text NOT LIKE '%public%'
+    ) THEN
+      SELECT roles::text INTO v_roles
+      FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = r.tbl AND policyname = r.pol;
+      v_bad := v_bad || r.tbl || '/' || r.pol || ' targets ' || v_roles || ', ';
+    END IF;
+  END LOOP;
+
+  IF v_bad <> '' THEN
+    RAISE EXCEPTION '11 failed: identity-dependent policies not scoped to authenticated: %', v_bad;
+  END IF;
+END $$;
+
 ROLLBACK;
 
-SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only)' AS result;
+SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only, 11 identity policies authenticated-only)' AS result;

@@ -20,7 +20,7 @@ CREATE TRIGGER set_public_user_profiles_updated_at
 
 CREATE POLICY "profiles_insert_self" ON "public"."user_profiles"
   FOR INSERT
-  TO PUBLIC
+  TO "authenticated"
   WITH CHECK ((user_id = public.user_current_id()));
 
 CREATE POLICY "profiles_select_self_or_partner" ON "public"."user_profiles"
@@ -30,7 +30,7 @@ CREATE POLICY "profiles_select_self_or_partner" ON "public"."user_profiles"
 
 CREATE POLICY "profiles_update_self" ON "public"."user_profiles"
   FOR UPDATE
-  TO PUBLIC
+  TO "authenticated"
   USING ((user_id = public.user_current_id()))
   WITH CHECK ((user_id = public.user_current_id()));
 

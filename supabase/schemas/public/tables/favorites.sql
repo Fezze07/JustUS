@@ -14,7 +14,7 @@ CREATE INDEX idx_favorites_item_id ON public.favorites USING btree (item_id);
 
 CREATE POLICY "favorites_own" ON "public"."favorites"
   FOR ALL
-  TO PUBLIC
+  TO "authenticated"
   USING ((user_id = public.user_current_id()))
   WITH CHECK ((user_id = public.user_current_id()) AND (EXISTS ( SELECT 1
    FROM public.drive_items

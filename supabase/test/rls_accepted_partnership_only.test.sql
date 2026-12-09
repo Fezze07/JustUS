@@ -324,7 +324,8 @@ END $$;
 -- Unauthenticated (anon) must see nothing. drive_items has no client privilege
 -- since 39.2, and game_questions/missyou/moods have none since 39.3, so direct
 -- reads and the security_invoker v_drive_dashboard raise 42501 instead of
--- returning 0 rows.
+-- returning 0 rows. Tables whose policies now target authenticated only
+-- (bucket_items, game_answers, drive_item_reactions) return 0 rows.
 RESET ROLE;
 RESET request.jwt.claims;
 SET LOCAL ROLE anon;
@@ -346,17 +347,13 @@ BEGIN
     RAISE EXCEPTION 'anon failed: bucket_items visible';
   END IF;
 
-  -- game_answers is still TO PUBLIC (39.4 scopes it), but its SELECT policy
-  -- subqueries game_questions, which anon can no longer read.
-  v_state := NULL;
-  BEGIN
-    PERFORM count(*) FROM public.game_answers;
-  EXCEPTION WHEN OTHERS THEN
-    v_state := SQLSTATE;
-  END;
-  IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'anon failed: game_answers read gave %, expected 42501',
-      coalesce(v_state, 'no error (the read was allowed)');
+  -- game_answers now targets authenticated (39.4), so anon has no applicable
+  -- policy and reads zero rows instead of evaluating the parent subquery.
+  IF (SELECT count(*) FROM public.game_answers)    <> 0 THEN
+    RAISE EXCEPTION 'anon failed: game_answers visible';
+  END IF;
+  IF (SELECT count(*) FROM public.drive_item_reactions) <> 0 THEN
+    RAISE EXCEPTION 'anon failed: drive_item_reactions visible';
   END IF;
 
   -- missyou, game_questions and moods are read-only for authenticated and have

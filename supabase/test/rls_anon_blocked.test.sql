@@ -173,7 +173,9 @@ BEGIN
       ('public.user_profiles',         'Alice'),
       ('public.partnerships',          NULL),
       ('public.bucket_items',          'anon-sweep-bucket'),
+      ('public.game_answers',          NULL),
       ('public.favorites',             NULL),
+      ('public.drive_item_reactions',  NULL),
       ('public.user_roles',            NULL),
       ('public.logs_notifications',    'anon-sweep')
     ) AS t(tbl, marker)
@@ -187,8 +189,8 @@ BEGIN
     END IF;
   END LOOP;
 
-  IF v_checked <> 7 THEN
-    RAISE EXCEPTION 'A failed: the sweep only covered % table(s); expected 7', v_checked;
+  IF v_checked <> 9 THEN
+    RAISE EXCEPTION 'A failed: the sweep only covered % table(s); expected 9', v_checked;
   END IF;
 END $$;
 
@@ -266,14 +268,6 @@ BEGIN
     RAISE EXCEPTION 'A3 failed: anon delete on drive_items gave %, expected 42501',
       coalesce(v_state, 'no error (the delete was allowed)');
   END IF;
-
-  -- drive_item_reactions_related_select is TO PUBLIC and subqueries drive_items,
-  -- so anon reads fail with 42501 until 39.4 scopes its policy to authenticated.
-  v_state := pg_temp.rls_try($q$SELECT count(*) FROM public.drive_item_reactions$q$);
-  IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'A3 failed: anon select from drive_item_reactions gave %, expected 42501',
-      coalesce(v_state, 'no error (the read was allowed)');
-  END IF;
 END $$;
 
 -- ---------------------------------------------------------------------------
@@ -313,14 +307,6 @@ BEGIN
         v_table, coalesce(v_state, 'no error (the delete was allowed)');
     END IF;
   END LOOP;
-
-  -- game_answers is still a PUBLIC policy (39.4 scopes it), but its SELECT
-  -- policy subqueries game_questions, which anon can no longer read.
-  v_state := pg_temp.rls_try('SELECT count(*) FROM public.game_answers');
-  IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'A4 failed: anon select from game_answers gave %, expected 42501',
-      coalesce(v_state, 'no error (the read was allowed)');
-  END IF;
 END $$;
 
 -- ---------------------------------------------------------------------------
@@ -442,4 +428,4 @@ END $$;
 
 ROLLBACK;
 
-SELECT 'rls-anon-blocked: passed (pre-flight, A 7 seeded tables read empty, A2 user_devices backend-only, A3 drive_items read-only, A4 game_questions/missyou/moods/emojis read-only, B views blocked, C roles readable, D writes denied, E-post)' AS result;
+SELECT 'rls-anon-blocked: passed (pre-flight, A 9 seeded tables read empty, A2 user_devices backend-only, A3 drive_items read-only, A4 game_questions/missyou/moods/emojis read-only, B views blocked, C roles readable, D writes denied, E-post)' AS result;

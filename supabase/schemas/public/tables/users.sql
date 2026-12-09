@@ -27,7 +27,7 @@ CREATE TRIGGER guard_public_users_identity
 
 CREATE POLICY "users_insert_self" ON "public"."users"
   FOR INSERT
-  TO PUBLIC
+  TO "authenticated"
   WITH CHECK ((( SELECT auth.uid() AS uid) = auth_id));
 
 CREATE POLICY "users_insert_service_role" ON "public"."users"
@@ -42,7 +42,7 @@ CREATE POLICY "users_select_self" ON "public"."users"
 
 CREATE POLICY "users_update_self" ON "public"."users"
   FOR UPDATE
-  TO PUBLIC
+  TO "authenticated"
   USING ((id = public.user_current_id()))
   WITH CHECK ((id = public.user_current_id()));
 

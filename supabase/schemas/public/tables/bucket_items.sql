@@ -27,7 +27,7 @@ CREATE TRIGGER set_public_bucket_items_updated_at
 
 CREATE POLICY "bucket_items_partnership_access" ON "public"."bucket_items"
   FOR ALL
-  TO PUBLIC
+  TO "authenticated"
   USING (public.partnership_is_member(partnership_id))
   WITH CHECK (public.partnership_is_member(partnership_id));
 

@@ -19,15 +19,15 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 | `partnerships` | **ENABLED** | Members (`user_1` or `user_2`) | Denied (Default) | Members (`user_1` or `user_2`) | Members (`user_1` or `user_2`), `pending` only | `authenticated` |
 | `moods` | **ENABLED** | Self or Partner | Denied (no client grant; `SECURITY DEFINER` `mood_set`) | Denied (no client grant; `SECURITY DEFINER` `mood_set`) | Denied (no client grant; `SECURITY DEFINER` `mood_set`) | `authenticated` (read) |
 | `missyou` | **ENABLED** | Partnership Members | Denied (no client grant; `SECURITY DEFINER` `missyou_send`) | Denied (no client grant) | Denied (no client grant) | `authenticated` (read) |
-| `bucket_items` | **ENABLED** | Partnership Members | Partnership Members | Partnership Members | Partnership Members | `PUBLIC` |
+| `bucket_items` | **ENABLED** | Partnership Members | Partnership Members | Partnership Members | Partnership Members | `authenticated` |
 | `game_questions` | **ENABLED** | Partnership Members | Denied (no client grant; `SECURITY DEFINER` `game_get_or_create_question`) | Denied (no client grant; `game_update_question_status`) | Denied (no client grant) | `authenticated` (read) |
-| `game_answers` | **ENABLED** | Partnership Members | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | `PUBLIC` |
+| `game_answers` | **ENABLED** | Partnership Members | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | `authenticated` |
 | `game_question_bank` | **ENABLED** | Public (`true`) | Denied (Default) | Denied (Default) | Denied (Default) | `PUBLIC` |
 | `drive_items` | **ENABLED** | Partnership Members (`partnership_is_member(partnership_id)`) | Denied (no client grant; backend `service_role`) | Denied (no client grant; backend `service_role`) | Denied (no client grant; backend `service_role`) | `authenticated` (read) / `service_role` (write) |
-| `drive_item_reactions` | **ENABLED** | Partnership Members | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | `PUBLIC` |
-| `favorites` | **ENABLED** | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | `PUBLIC` |
+| `drive_item_reactions` | **ENABLED** | Partnership Members | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | `authenticated` |
+| `favorites` | **ENABLED** | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | `authenticated` |
 | `user_devices` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | Backend-only (`service_role`; no `anon`/`authenticated` grants) |
-| `user_roles` | **ENABLED** | Self (`user_id = user_current_id()`) | Denied (Default) | Denied (Default) | Denied (Default) | `PUBLIC` |
+| `user_roles` | **ENABLED** | Self (`user_id = user_current_id()`) | Denied (Default) | Denied (Default) | Denied (Default) | `authenticated` |
 | `roles` | **ENABLED** | Public (`true`) | Denied (Default) | Denied (Default) | Denied (Default) | `PUBLIC` |
 | `emojis` | **ENABLED** | Public (`true`) | Denied (no client grant; `SECURITY DEFINER` `emoji_get_or_create`) | Denied (no client grant) | Denied (no client grant) | `authenticated` (read) |
 | `session_bindings` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | `authenticated` (Bypassed by `service_role`) |
@@ -36,7 +36,7 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 | `logs_api_errors` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | `authenticated` (Bypassed by `service_role`) |
 | `logs_security_events` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | `authenticated` (Bypassed by `service_role`) |
 | `logs_auth_failures` | **ENABLED** | Service Role Only | Service Role Only | Service Role Only | Service Role Only | `service_role` |
-| `logs_notifications` | **ENABLED** | Self (`user_id = user_current_id()`) | Denied (Default) | Denied (Default) | Denied (Default) | `PUBLIC` |
+| `logs_notifications` | **ENABLED** | Self (`user_id = user_current_id()`) | Denied (Default) | Denied (Default) | Denied (Default) | `authenticated` |
 
 ---
 
@@ -47,17 +47,17 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 #### `users`
 - **Policies:**
   - `users_select_self` (SELECT): `TO authenticated USING (auth_id = (SELECT auth.uid()))`
-  - `users_insert_self` (INSERT): `WITH CHECK ((SELECT auth.uid()) = auth_id)`
-  - `users_insert_service_role` (INSERT): `TO service_role WITH CHECK (true)`
-  - `users_update_self` (UPDATE): `USING` + `WITH CHECK (id = public.user_current_id())`
+  - `users_insert_self` (INSERT, `TO authenticated`): `WITH CHECK ((SELECT auth.uid()) = auth_id)`
+  - `users_insert_service_role` (INSERT, `TO service_role`): `WITH CHECK (true)`
+  - `users_update_self` (UPDATE, `TO authenticated`): `USING` + `WITH CHECK (id = public.user_current_id())`
 - **Identity columns are immutable:** the `guard_public_users_identity` trigger (`public.users_guard_identity()`) rejects any `UPDATE` that changes `auth_id` or `email` with `API-VALIDATION-015` / SQLSTATE `42501`. `auth_id` is what `user_current_id()` resolves through, so a client rewriting it (or setting it to `NULL`) would lock the account out of every RLS predicate; `email` is provisioned from `auth.users` at sign-up. `postgres` / `service_role` retain the write path for provisioning and verified flows.
 - **Assessment:** **SELF-SCOPED SELECT POLICY**. An authenticated user can read only their own row; `service_role` retains full access through its RLS bypass. No other user's email/UUID is reachable by direct query.
 
 #### `user_profiles`
 - **Policies:**
   - `profiles_select_self_or_partner` (SELECT): `TO authenticated USING (user_id = public.user_current_id() OR private.is_related_user(user_id))`
-  - `profiles_insert_self` (INSERT): `WITH CHECK (user_id = public.user_current_id())`
-  - `profiles_update_self` (UPDATE): `USING` + `WITH CHECK (user_id = public.user_current_id())`
+  - `profiles_insert_self` (INSERT, `TO authenticated`): `WITH CHECK (user_id = public.user_current_id())`
+  - `profiles_update_self` (UPDATE, `TO authenticated`): `USING` + `WITH CHECK (user_id = public.user_current_id())`
 - **Assessment:** **SELF + ACCEPTED PARTNER**. `private.is_related_user` is a `SECURITY DEFINER`, non-exposed helper that returns true only when the caller and the target share a partnership whose `status = 'accepted'`. `partnership_code` and pictures of unrelated users (and of *pending* invitees) are no longer reachable through table SELECT.
 
 #### Pending invitation identity
@@ -88,7 +88,7 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 
 #### `bucket_items` (writable) & `game_questions` / `missyou` (client read-only)
 - **Policies:**
-  - `bucket_items_partnership_access` (`FOR ALL`, `TO PUBLIC`): `USING (public.partnership_is_member(partnership_id))` **with explicit `WITH CHECK (public.partnership_is_member(partnership_id))`** — writes (INSERT/UPDATE) are validated against the caller's accepted partnerships at the DB layer, so a row can never be created in — or moved into — a pending/cancelled partnership.
+  - `bucket_items_partnership_access` (`FOR ALL`, `TO authenticated`): `USING (public.partnership_is_member(partnership_id))` **with explicit `WITH CHECK (public.partnership_is_member(partnership_id))`** — writes (INSERT/UPDATE) are validated against the caller's accepted partnerships at the DB layer, so a row can never be created in — or moved into — a pending/cancelled partnership.
   - `game_questions_related_select` and `missyou_related_select` (`FOR SELECT`, `TO authenticated`): `USING (public.partnership_is_member(partnership_id))`. `PUBLIC`/`anon`/`authenticated` hold no write privilege; `authenticated` holds `SELECT` only.
 - **Write paths:** `game_questions` rows are created by the `SECURITY DEFINER` `game_get_or_create_question()` and transitioned by `game_update_question_status()` (called from the `game_answers` trigger); `missyou` rows are created by the `SECURITY DEFINER` `missyou_send()`. Direct client `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` fails with `42501`.
 - **Helper Function `partnership_is_member` Code:**
@@ -116,8 +116,8 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 
 #### `game_answers` & `drive_item_reactions` & `favorites`
 - **Policies:**
-  - READ: Partnership members (via subquery on parent `game_questions` / `drive_items`).
-  - WRITE/UPDATE: Restricted to row owner (`user_id = public.user_current_id()`).
+  - READ: Partnership members (via subquery on parent `game_questions` / `drive_items`). All four `game_answers` and `drive_item_reactions` policies, plus `favorites_own`, are `TO authenticated`; anon has no applicable policy and reads 0 rows.
+  - WRITE/UPDATE: Restricted to row owner (`user_id = public.user_current_id()`) and `TO authenticated`.
 - **`WITH CHECK`:** INSERT and UPDATE both carry explicit `WITH CHECK` combining self-ownership **and** a parent-in-accepted-partnership subquery — a `game_answers.game_id`, `drive_item_reactions.item_id`, or `favorites.item_id` must reference a row in the caller's **accepted** partnership. `favorites` is a `FOR ALL` policy; `game_answers`/`drive_item_reactions` have per-operation INSERT/UPDATE policies.
 - **Assessment:** Granular ownership properly enforced on write operations; a row can no longer be created/moved to reference a parent outside the caller's accepted partnership.
 
@@ -182,3 +182,4 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 - **Strict User & Profile Isolation:** **IMPLEMENTED** (`users` self-only; `user_profiles` self + accepted partner via `private.is_related_user`; non-expired pending invitation identity exposed only through the scoped `partnership_get_pending_invitations` RPC)
 - **Client-Immutable User Identity:** **IMPLEMENTED** (`users.auth_id` / `users.email` cannot be changed by a client `UPDATE`; `guard_public_users_identity` / `users_guard_identity()` raises `API-VALIDATION-015`, while `postgres` / `service_role` keep the provisioning and verified-flow path)
 - **Read-Only Question Catalog:** **IMPLEMENTED** (`game_question_bank` carries only a `FOR SELECT TO PUBLIC USING (true)` policy, so it is world-readable and client-unwritable)
+- **Identity-Only Policy Targets:** **IMPLEMENTED** (every identity-dependent policy on `bucket_items`, `drive_item_reactions`, `favorites`, `game_answers`, `logs_notifications`, `user_profiles`, `user_roles` and `users` is `TO authenticated`; `anon` is denied by the absence of an applicable policy, while the `roles`, `emojis` and `game_question_bank` catalogs stay `TO PUBLIC`)

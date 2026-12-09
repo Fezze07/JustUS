@@ -21,26 +21,26 @@ CREATE TRIGGER set_public_game_answers_updated_at
 
 CREATE POLICY "game_answers_delete_own" ON "public"."game_answers"
   FOR DELETE
-  TO PUBLIC
+  TO "authenticated"
   USING ((user_id = public.user_current_id()));
 
 CREATE POLICY "game_answers_manage_own" ON "public"."game_answers"
   FOR INSERT
-  TO PUBLIC
+  TO "authenticated"
   WITH CHECK ((user_id = public.user_current_id()) AND (EXISTS ( SELECT 1
    FROM public.game_questions
   WHERE ((game_questions.id = game_answers.game_id) AND public.partnership_is_member(game_questions.partnership_id)))));
 
 CREATE POLICY "game_answers_related_select" ON "public"."game_answers"
   FOR SELECT
-  TO PUBLIC
+  TO "authenticated"
   USING ((EXISTS ( SELECT 1
    FROM public.game_questions
   WHERE ((game_questions.id = game_answers.game_id) AND public.partnership_is_member(game_questions.partnership_id)))));
 
 CREATE POLICY "game_answers_update_own" ON "public"."game_answers"
   FOR UPDATE
-  TO PUBLIC
+  TO "authenticated"
   USING ((user_id = public.user_current_id()))
   WITH CHECK ((user_id = public.user_current_id()) AND (EXISTS ( SELECT 1
    FROM public.game_questions
