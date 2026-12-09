@@ -37,7 +37,8 @@ function uuidOrNull(value) {
  * @returns {object} The sanitized object.
  */
 function sanitizePayload(obj, depth = 0) {
-  if (!obj || typeof obj !== "object" || depth > 4) return obj;
+  if (!obj || typeof obj !== "object") return obj;
+  if (depth > 4) return "[TRUNCATED]";
   if (Array.isArray(obj)) return obj.map((v) => sanitizePayload(v, depth + 1));
 
   const result = {};
@@ -80,7 +81,7 @@ function write(level, event, payload = {}) {
     ...payload,
   };
 
-  const line = JSON.stringify(entry);
+  const line = JSON.stringify(sanitizePayload(entry));
   if (level === "error") {
     console.error(line);
   } else {
@@ -324,7 +325,7 @@ async function logAppError(opts) {
   const base = buildBaseLogRecord(opts);
   const area = opts.code?.split("-")[0] ?? "";
 
-  await routeLogByArea(area, base, opts.payload);
+  await routeLogByArea(area, base);
 }
 
 /**
@@ -352,22 +353,19 @@ function buildBaseLogRecord(opts) {
  * Instrada il log alla funzione specifica in base all'area dell'errore.
  * @param {string} area - L'area dell'errore (es. AUTH, SEC).
  * @param {object} base - Il record di log base.
- * @param {object} rawPayload - Il payload originale non sanificato.
  */
-async function routeLogByArea(area, base, rawPayload) {
+async function routeLogByArea(area, base) {
   switch (area) {
     case "AUTH":
       await logAuthFailure({
         ...base,
-        email: rawPayload?.email ?? rawPayload?.identifier,
-        payload: rawPayload,
+        email: base.payload?.email ?? base.payload?.identifier,
       });
       break;
     case "SEC":
       await logSecurity({
         ...base,
         type: base.error_code,
-        payload: rawPayload,
       });
       break;
     default:

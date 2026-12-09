@@ -107,7 +107,7 @@ Both are logged at `LOW` severity (`status >= 400`), so a client mistake is no l
 
 ## Backend Logging Infrastructure & Supabase Tables
 
-All structured logs are handled by [`logger.js`](file:///f:/JustUS/Backend/core/logger.js) and dispatched based on `SUPABASE_LOG_TO_DB === "true"`. Every function projects the record onto **exactly** the columns of its target table (`supabase/schemas/public/tables/logs_*.sql`); `id` and `created_at` are filled by the database.
+All structured logs are handled by [`logger.js`](file:///f:/JustUS/Backend/core/logger.js) and dispatched based on `SUPABASE_LOG_TO_DB === "true"`. Every function projects the record onto **exactly** the columns of its target table (`supabase/schemas/public/tables/logs_*.sql`); `id` and `created_at` are filled by the database. Every entry is passed through `sanitizePayload()` before it is serialized to stdout/stderr, so console output applies the same redaction as database persistence; content nested deeper than four levels is replaced with `[TRUNCATED]` instead of being emitted or persisted unsanitized.
 
 | Table Name | Trigger / Log Function | Logged Data Fields | Sensitive Data Handling |
 |---|---|---|---|

@@ -200,6 +200,91 @@ describe("every insert matches its table columns", () => {
   });
 });
 
+describe("stdout/stderr sanitization", () => {
+  test("logError redacts shallow secrets before writing to stderr", async () => {
+    await logError({
+      error_code: "DB-WRITE-001",
+      error_message: "boom",
+      payload: {
+        password: "shallow-password",
+        token: "shallow-token",
+        authorization: "shallow-authorization",
+      },
+    });
+
+    expect(console.error).toHaveBeenCalledTimes(1);
+    const line = console.error.mock.calls[0][0];
+    expect(line).not.toContain("shallow-password");
+    expect(line).not.toContain("shallow-token");
+    expect(line).not.toContain("shallow-authorization");
+
+    const entry = JSON.parse(line);
+    expect(entry.payload).toEqual({
+      password: "[REDACTED]",
+      token: "[REDACTED]",
+      authorization: "[REDACTED]",
+    });
+  });
+
+  test("logSecurity truncates content nested beyond the recursion limit", async () => {
+    await logSecurity({
+      type: "rate_limit",
+      payload: {
+        level1: {
+          level2: {
+            level3: {
+              level4: {
+                password: "deep-password",
+                authorization: "deep-authorization",
+              },
+            },
+          },
+        },
+      },
+    });
+
+    expect(console.log).toHaveBeenCalledTimes(1);
+    const line = console.log.mock.calls[0][0];
+    expect(line).not.toContain("deep-password");
+    expect(line).not.toContain("deep-authorization");
+
+    const entry = JSON.parse(line);
+    expect(entry.payload.level1.level2.level3.level4).toBe("[TRUNCATED]");
+  });
+
+  test("logAppError forwards the sanitized payload to AUTH and SEC stdout", async () => {
+    await logAppError({
+      code: "AUTH-FAIL-001",
+      message: "Invalid token",
+      payload: { email: "a@b.c", password: "auth-password" },
+    });
+    await logAppError({
+      code: "SEC-BLOCK-001",
+      message: "Blocked",
+      payload: { authorization: "sec-authorization" },
+    });
+
+    expect(console.log).toHaveBeenCalledTimes(2);
+    const [authLine, secLine] = console.log.mock.calls.map(([line]) => line);
+    expect(authLine).not.toContain("auth-password");
+    expect(secLine).not.toContain("sec-authorization");
+
+    expect(JSON.parse(authLine).payload).toEqual({
+      email: "a@b.c",
+      password: "[REDACTED]",
+    });
+    expect(JSON.parse(secLine).payload).toEqual({ authorization: "[REDACTED]" });
+
+    expect(inserts[0].record.payload).toEqual({
+      email: "a@b.c",
+      password: "[REDACTED]",
+    });
+    expect(inserts[1].record.error_json.payload).toEqual({
+      authorization: "[REDACTED]",
+    });
+  });
+});
+
 describe("resolveDeviceId", () => {
   test("returns the device row id of the session", async () => {
     await expect(resolveDeviceId(UUID)).resolves.toBe(42);
