@@ -13,10 +13,11 @@ ALTER SEQUENCE "public"."missyou_id_seq" OWNED BY "public"."missyou"."id";
 
 CREATE INDEX idx_missyou_partnership_id ON public.missyou USING btree (partnership_id);
 
-CREATE POLICY "missyou_related" ON "public"."missyou"
-  FOR ALL
-  TO PUBLIC
-  USING (public.partnership_is_member(partnership_id))
-  WITH CHECK (public.partnership_is_member(partnership_id));
+CREATE POLICY "missyou_related_select" ON "public"."missyou"
+  FOR SELECT
+  TO "authenticated"
+  USING (public.partnership_is_member(partnership_id));
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."missyou" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL ON TABLE "public"."missyou" FROM PUBLIC, "anon", "authenticated";
+GRANT SELECT ON TABLE "public"."missyou" TO "authenticated";
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."missyou" TO "postgres", "service_role";

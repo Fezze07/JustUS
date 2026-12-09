@@ -26,11 +26,13 @@
 --   6. service_role keeps the RLS bypass;
 --   7. the only DELETE-granting policy on `partnerships` is the pending-only
 --      one, so an accepted/cancelled pair cannot be destroyed from the client;
---   8. both mood write policies gate `partnership_id` on an accepted partnership;
---   9. user_devices is backend-only: one deny-all policy, no anon/authenticated
+--   8. user_devices is backend-only: one deny-all policy, no anon/authenticated
 --      table privileges, and service_role/postgres keep the access they need;
---   10. drive_items is read-only for clients: one SELECT policy for authenticated,
---       SELECT-only grants, and service_role/postgres keep full write access.
+--   9. drive_items is read-only for clients: one SELECT policy for authenticated,
+--      SELECT-only grants, and service_role/postgres keep full write access;
+--   10. game_questions, missyou, moods and emojis are read-only for clients:
+--       one SELECT policy each, authenticated keeps SELECT only, anon holds no
+--       privilege, and service_role/postgres keep the full write set.
 -- =============================================================================
 
 BEGIN;
@@ -112,11 +114,12 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 4: the set of tables readable by anon without any restriction is exactly the
---    three public catalogs, and nothing else.
+-- 4: the set of tables with an unrestricted USING (true) SELECT policy is
+--    exactly the three public catalogs, and nothing else.
 --
---    A policy is treated as unrestricted when its USING expression is the bare
---    literal true, which is how the catalog tables are declared.
+--    This asserts the policy shape, not reachability: `emojis` keeps its public
+--    policy but no longer grants SELECT to anon (todo 39.3), so anon reads the
+--    `roles` and `game_question_bank` catalogs only.
 -- ---------------------------------------------------------------------------
 DO $$
 DECLARE
@@ -280,38 +283,7 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 8: mood writes may attach only a NULL or accepted partnership id.
---
---    The INSERT and UPDATE policies must both carry the accepted-partnership
---    gate; a missing WITH CHECK would let a client attach a mood to another
---    pair (or to a pending/cancelled one) without any error.
--- ---------------------------------------------------------------------------
-DO $$
-DECLARE
-  v_insert text;
-  v_update text;
-BEGIN
-  SELECT with_check INTO v_insert
-  FROM pg_policies
-  WHERE schemaname = 'public' AND tablename = 'moods' AND policyname = 'moods_manage_own';
-
-  SELECT with_check INTO v_update
-  FROM pg_policies
-  WHERE schemaname = 'public' AND tablename = 'moods' AND policyname = 'moods_update_own';
-
-  IF coalesce(v_insert, '') !~* 'partnership_is_member\(partnership_id\)' THEN
-    RAISE EXCEPTION '8 failed: moods_manage_own does not gate partnership_id on an accepted partnership (WITH CHECK: %)',
-      coalesce(v_insert, '<policy missing>');
-  END IF;
-
-  IF coalesce(v_update, '') !~* 'partnership_is_member\(partnership_id\)' THEN
-    RAISE EXCEPTION '8 failed: moods_update_own does not gate partnership_id on an accepted partnership (WITH CHECK: %)',
-      coalesce(v_update, '<policy missing>');
-  END IF;
-END $$;
-
--- ---------------------------------------------------------------------------
--- 9: user_devices is backend-only.
+-- 8: user_devices is backend-only.
 --
 --    The four self-scoped policies are gone, replaced by a single deny-all
 --    policy, and the client roles lost every table privilege. Backend device
@@ -330,7 +302,7 @@ BEGIN
   WHERE schemaname = 'public' AND tablename = 'user_devices';
 
   IF v_policies <> 1 THEN
-    RAISE EXCEPTION '9 failed: expected 1 backend-only policy on user_devices, found %', v_policies;
+    RAISE EXCEPTION '8 failed: expected 1 backend-only policy on user_devices, found %', v_policies;
   END IF;
 
   SELECT policyname, cmd, qual, with_check
@@ -342,7 +314,7 @@ BEGIN
      OR v_policy.cmd <> 'ALL'
      OR btrim(coalesce(v_policy.qual, '')) <> 'false'
      OR btrim(coalesce(v_policy.with_check, '')) <> 'false' THEN
-    RAISE EXCEPTION '9 failed: unexpected user_devices policy shape: % / % / % / %',
+    RAISE EXCEPTION '8 failed: unexpected user_devices policy shape: % / % / % / %',
       v_policy.policyname, v_policy.cmd, v_policy.qual, v_policy.with_check;
   END IF;
 
@@ -363,12 +335,12 @@ BEGIN
   END LOOP;
 
   IF v_bad <> '' THEN
-    RAISE EXCEPTION '9 failed: user_devices privilege mismatch: %', v_bad;
+    RAISE EXCEPTION '8 failed: user_devices privilege mismatch: %', v_bad;
   END IF;
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 10: drive_items is read-only for clients.
+-- 9: drive_items is read-only for clients.
 --
 --     The FOR ALL policy was replaced by a SELECT-only policy, and the client
 --     roles lost every write privilege (plus TRUNCATE, which RLS never
@@ -388,7 +360,7 @@ BEGIN
   WHERE schemaname = 'public' AND tablename = 'drive_items';
 
   IF v_policies <> 1 THEN
-    RAISE EXCEPTION '10 failed: expected 1 read-only policy on drive_items, found %', v_policies;
+    RAISE EXCEPTION '9 failed: expected 1 read-only policy on drive_items, found %', v_policies;
   END IF;
 
   SELECT policyname, cmd, roles::text AS roles, qual
@@ -402,7 +374,7 @@ BEGIN
      OR v_policy.roles LIKE '%anon%'
      OR v_policy.roles LIKE '%public%'
      OR coalesce(v_policy.qual, '') !~* 'partnership_is_member\(partnership_id\)' THEN
-    RAISE EXCEPTION '10 failed: unexpected drive_items policy shape: % / % / % / %',
+    RAISE EXCEPTION '9 failed: unexpected drive_items policy shape: % / % / % / %',
       v_policy.policyname, v_policy.cmd, v_policy.roles, v_policy.qual;
   END IF;
 
@@ -434,10 +406,82 @@ BEGIN
   END LOOP;
 
   IF v_bad <> '' THEN
-    RAISE EXCEPTION '10 failed: drive_items privilege mismatch: %', v_bad;
+    RAISE EXCEPTION '9 failed: drive_items privilege mismatch: %', v_bad;
+  END IF;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- 10: game_questions, missyou, moods and emojis are read-only for clients.
+--
+--     The write policies and grants are gone; each table keeps exactly one
+--     SELECT policy and authenticated keeps SELECT only. Writes run through the
+--     SECURITY DEFINER RPCs using postgres/service_role access.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  v_table    text;
+  v_policy   record;
+  v_count    int;
+  v_priv     text;
+  v_bad      text := '';
+BEGIN
+  FOREACH v_table IN ARRAY ARRAY['game_questions', 'missyou', 'moods', 'emojis']
+  LOOP
+    SELECT count(*) INTO v_count
+    FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = v_table;
+
+    IF v_count <> 1 THEN
+      v_bad := v_bad || v_table || ' has ' || v_count || ' policies, ';
+      CONTINUE;
+    END IF;
+
+    SELECT policyname, cmd, roles::text AS roles
+    INTO v_policy
+    FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = v_table;
+
+    IF v_policy.cmd <> 'SELECT'
+       OR v_policy.roles LIKE '%anon%'
+       OR (v_table <> 'emojis' AND v_policy.roles NOT LIKE '%authenticated%')
+       OR (v_table = 'emojis' AND v_policy.policyname <> 'Public read access') THEN
+      v_bad := v_bad || v_table || ' policy ' || v_policy.policyname || ' / ' ||
+        v_policy.cmd || ' / ' || v_policy.roles || ', ';
+    END IF;
+
+    IF NOT has_table_privilege('authenticated', 'public.' || v_table, 'SELECT') THEN
+      v_bad := v_bad || v_table || ' authenticated missing SELECT, ';
+    END IF;
+
+    FOREACH v_priv IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']
+    LOOP
+      IF has_table_privilege('authenticated', 'public.' || v_table, v_priv)
+         OR has_table_privilege('anon', 'public.' || v_table, v_priv) THEN
+        v_bad := v_bad || v_table || ' client role still has ' || v_priv || ', ';
+      END IF;
+    END LOOP;
+
+    IF has_table_privilege('anon', 'public.' || v_table, 'SELECT') THEN
+      v_bad := v_bad || v_table || ' anon still has SELECT, ';
+    END IF;
+
+    FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']
+    LOOP
+      IF NOT has_table_privilege('service_role', 'public.' || v_table, v_priv) THEN
+        v_bad := v_bad || v_table || ' service_role missing ' || v_priv || ', ';
+      END IF;
+
+      IF NOT has_table_privilege('postgres', 'public.' || v_table, v_priv) THEN
+        v_bad := v_bad || v_table || ' postgres missing ' || v_priv || ', ';
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  IF v_bad <> '' THEN
+    RAISE EXCEPTION '10 failed: read-only table mismatch: %', v_bad;
   END IF;
 END $$;
 
 ROLLBACK;
 
-SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 mood writes gate the partnership, 9 user_devices backend-only, 10 drive_items read-only)' AS result;
+SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only)' AS result;

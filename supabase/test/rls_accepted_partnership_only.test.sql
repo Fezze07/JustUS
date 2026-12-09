@@ -321,9 +321,10 @@ BEGIN
   END IF;
 END $$;
 
--- Unauthenticated (anon) must see nothing. drive_items is not readable at all:
--- the client roles have no table privilege since 39.2, so direct reads and the
--- security_invoker v_drive_dashboard raise 42501 instead of returning 0 rows.
+-- Unauthenticated (anon) must see nothing. drive_items has no client privilege
+-- since 39.2, and game_questions/missyou/moods have none since 39.3, so direct
+-- reads and the security_invoker v_drive_dashboard raise 42501 instead of
+-- returning 0 rows.
 RESET ROLE;
 RESET request.jwt.claims;
 SET LOCAL ROLE anon;
@@ -344,17 +345,54 @@ BEGIN
   IF (SELECT count(*) FROM public.bucket_items)    <> 0 THEN
     RAISE EXCEPTION 'anon failed: bucket_items visible';
   END IF;
-  IF (SELECT count(*) FROM public.missyou)         <> 0 THEN
-    RAISE EXCEPTION 'anon failed: missyou visible';
+
+  -- game_answers is still TO PUBLIC (39.4 scopes it), but its SELECT policy
+  -- subqueries game_questions, which anon can no longer read.
+  v_state := NULL;
+  BEGIN
+    PERFORM count(*) FROM public.game_answers;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE;
+  END;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'anon failed: game_answers read gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
   END IF;
-  IF (SELECT count(*) FROM public.game_questions)  <> 0 THEN
-    RAISE EXCEPTION 'anon failed: game_questions visible';
+
+  -- missyou, game_questions and moods are read-only for authenticated and have
+  -- no anon SELECT privilege since 39.3, so the read is rejected by the grant
+  -- system rather than filtered to zero rows.
+  v_state := NULL;
+  BEGIN
+    PERFORM count(*) FROM public.missyou;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE;
+  END;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'anon failed: missyou read gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
   END IF;
-  IF (SELECT count(*) FROM public.game_answers)    <> 0 THEN
-    RAISE EXCEPTION 'anon failed: game_answers visible';
+
+  v_state := NULL;
+  BEGIN
+    PERFORM count(*) FROM public.game_questions;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE;
+  END;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'anon failed: game_questions read gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
   END IF;
-  IF (SELECT count(*) FROM public.moods)           <> 0 THEN
-    RAISE EXCEPTION 'anon failed: moods visible';
+
+  v_state := NULL;
+  BEGIN
+    PERFORM count(*) FROM public.moods;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE;
+  END;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'anon failed: moods read gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
   END IF;
 
   v_state := NULL;

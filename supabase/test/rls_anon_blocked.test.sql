@@ -15,8 +15,8 @@
 --   * every table carrying an anon/public policy is seeded as superuser and
 --     then read as anon, so the "0 rows" result cannot be an artefact of the
 --     table being empty;
---   * the three intentional public catalogs are asserted to be readable, so the
---     sweep cannot be made to pass by simply breaking every policy;
+--   * the intentional public catalogs are asserted to keep their reviewed
+--     policy shape, so the sweep cannot be made to pass by breaking the schema;
 --   * anon must not be able to write to any seeded table.
 --
 -- The catalog read in rls_policy_matrix.test.sql already asserts the shape of
@@ -173,10 +173,6 @@ BEGIN
       ('public.user_profiles',         'Alice'),
       ('public.partnerships',          NULL),
       ('public.bucket_items',          'anon-sweep-bucket'),
-      ('public.missyou',               NULL),
-      ('public.game_questions',        'anon-sweep-question'),
-      ('public.game_answers',          NULL),
-      ('public.moods',                 NULL),
       ('public.favorites',             NULL),
       ('public.user_roles',            NULL),
       ('public.logs_notifications',    'anon-sweep')
@@ -191,8 +187,8 @@ BEGIN
     END IF;
   END LOOP;
 
-  IF v_checked <> 11 THEN
-    RAISE EXCEPTION 'A failed: the sweep only covered % table(s); expected 11', v_checked;
+  IF v_checked <> 7 THEN
+    RAISE EXCEPTION 'A failed: the sweep only covered % table(s); expected 7', v_checked;
   END IF;
 END $$;
 
@@ -281,6 +277,53 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
+-- A4: game_questions, missyou, moods and emojis are read-only for
+--     authenticated and completely closed to anon. The fixture rows exist, but
+--     anon has no table privilege, so every direct operation is rejected by the
+--     grant system.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  v_table text;
+  v_state text;
+BEGIN
+  FOREACH v_table IN ARRAY ARRAY['game_questions', 'missyou', 'moods', 'emojis']
+  LOOP
+    v_state := pg_temp.rls_try(format('SELECT count(*) FROM public.%I', v_table));
+    IF v_state IS DISTINCT FROM '42501' THEN
+      RAISE EXCEPTION 'A4 failed: anon select from % gave %, expected 42501',
+        v_table, coalesce(v_state, 'no error (the read was allowed)');
+    END IF;
+
+    v_state := pg_temp.rls_try(format('INSERT INTO public.%I DEFAULT VALUES', v_table));
+    IF v_state IS DISTINCT FROM '42501' THEN
+      RAISE EXCEPTION 'A4 failed: anon insert into % gave %, expected 42501',
+        v_table, coalesce(v_state, 'no error (the insert was allowed)');
+    END IF;
+
+    v_state := pg_temp.rls_try(format('UPDATE public.%I SET id = id', v_table));
+    IF v_state IS DISTINCT FROM '42501' THEN
+      RAISE EXCEPTION 'A4 failed: anon update on % gave %, expected 42501',
+        v_table, coalesce(v_state, 'no error (the update was allowed)');
+    END IF;
+
+    v_state := pg_temp.rls_try(format('DELETE FROM public.%I', v_table));
+    IF v_state IS DISTINCT FROM '42501' THEN
+      RAISE EXCEPTION 'A4 failed: anon delete on % gave %, expected 42501',
+        v_table, coalesce(v_state, 'no error (the delete was allowed)');
+    END IF;
+  END LOOP;
+
+  -- game_answers is still a PUBLIC policy (39.4 scopes it), but its SELECT
+  -- policy subqueries game_questions, which anon can no longer read.
+  v_state := pg_temp.rls_try('SELECT count(*) FROM public.game_answers');
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'A4 failed: anon select from game_answers gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
+  END IF;
+END $$;
+
+-- ---------------------------------------------------------------------------
 -- B: the two RLS-protected views are empty for anon too
 -- ---------------------------------------------------------------------------
 DO $$
@@ -303,27 +346,32 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- C: the three public catalogs must still be readable, otherwise the sweep above
---    could be satisfied by breaking the schema rather than protecting it.
--- ---------------------------------------------------------------------------
-DO $$
-BEGIN
-  IF (SELECT count(*) FROM public.roles WHERE name = 'anon-sweep-role') <> 1 THEN
-    RAISE EXCEPTION 'C failed: anon cannot read the roles catalog';
-  END IF;
-  IF (SELECT count(*) FROM public.emojis WHERE emoji_char = '🧪') <> 1 THEN
-    RAISE EXCEPTION 'C failed: anon cannot read the emojis catalog';
-  END IF;
-END $$;
-
--- ---------------------------------------------------------------------------
--- D: anon cannot write. RLS-filtered INSERTs raise 42501 on WITH CHECK, while
---    a filtered UPDATE/DELETE reports 0 rows; both are asserted.
+-- C: the public `roles` catalog stays readable, while `emojis` is now
+--    authenticated-only (todo 39.3) and rejects an anon read with 42501.
 -- ---------------------------------------------------------------------------
 DO $$
 DECLARE
   v_state text;
-  v_rows  int;
+BEGIN
+  IF (SELECT count(*) FROM public.roles WHERE name = 'anon-sweep-role') <> 1 THEN
+    RAISE EXCEPTION 'C failed: anon cannot read the roles catalog';
+  END IF;
+
+  v_state := pg_temp.rls_try($q$SELECT count(*) FROM public.emojis$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'C failed: anon select from emojis gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
+  END IF;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- D: anon cannot write. RLS-filtered INSERTs raise 42501 on WITH CHECK; tables
+--    with revoked client privileges (moods, missyou since 39.3) also reject at
+--    the grant layer.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  v_state text;
 BEGIN
   v_state := pg_temp.rls_try($q$
     INSERT INTO public.users (auth_id, email) VALUES (NULL, 'anon-write@anon-test.local')$q$);
@@ -354,13 +402,12 @@ BEGIN
       coalesce(v_state, 'no error (the insert was allowed)');
   END IF;
 
-  -- UPDATE/DELETE of an invisible row are silent no-ops, so the row count is
-  -- the only meaningful assertion. drive_items is covered by A3 now that the
-  -- client roles have no write privilege there.
-  DELETE FROM public.missyou WHERE id = 9001;
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
-  IF v_rows <> 0 THEN
-    RAISE EXCEPTION 'D failed: anon delete reached % missyou row(s)', v_rows;
+  -- missyou's write privileges are revoked (todo 39.3), so the delete fails at
+  -- the grant layer instead of matching zero rows.
+  v_state := pg_temp.rls_try($q$DELETE FROM public.missyou WHERE id = 9001$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'D failed: anon delete on missyou gave %, expected 42501',
+      coalesce(v_state, 'no error (the delete was allowed)');
   END IF;
 END $$;
 
@@ -395,4 +442,4 @@ END $$;
 
 ROLLBACK;
 
-SELECT 'rls-anon-blocked: passed (pre-flight, A 11 seeded tables read empty, A2 user_devices backend-only, A3 drive_items read-only, B views blocked, C public catalogs readable, D writes denied, E-post)' AS result;
+SELECT 'rls-anon-blocked: passed (pre-flight, A 7 seeded tables read empty, A2 user_devices backend-only, A3 drive_items read-only, A4 game_questions/missyou/moods/emojis read-only, B views blocked, C roles readable, D writes denied, E-post)' AS result;

@@ -18,7 +18,7 @@ The game engages linked couples with relationship quiz questions ("Who is more l
 │  RealtimeSyncService (GameRealtimeHandler + GameEventBuffer) │
 └───────────────┬──────────────────────────────▲──────────────┘
                 │ Supabase SDK (PostgREST)      │ Supabase Realtime
-                │ RLS-scoped reads/writes       │ (game_questions, game_answers)
+                │ RLS-scoped reads + RPC writes │ (game_questions, game_answers)
                 ▼                               │
 ┌───────────────────────────────────────────────┴─────────────┐
 │                    SUPABASE (PostgreSQL)                     │
@@ -59,7 +59,7 @@ The game engages linked couples with relationship quiz questions ("Who is more l
 - **SQL Source:** [game_questions.sql](file:///f:/JustUS/supabase/schemas/public/tables/game_questions.sql)
 - **Columns:** `id` (`integer`, PK, DEFAULT `nextval('game_questions_id_seq')`), `created_at` (`timestamptz`), `partnership_id` (`integer`, FK → `partnerships.id` ON DELETE CASCADE), `question_code` (`text`), `status` (`text`, DEFAULT `'pending'`), `user_id_a` / `user_id_b` (`integer`, FK → `users.id` ON DELETE CASCADE).
 - **Indexes:** `idx_game_questions_partnership_id`, `idx_game_questions_user_id_a`, `idx_game_questions_user_id_b`, `idx_game_questions_question_code`.
-- **RLS:** `game_questions_related` (`FOR ALL TO PUBLIC`, `USING` + `WITH CHECK` on `partnership_is_member(partnership_id)`).
+- **RLS:** `game_questions_related_select` (`FOR SELECT TO authenticated`, `USING partnership_is_member(partnership_id)`). Direct client writes are denied: `authenticated` holds `SELECT` only and `PUBLIC`/`anon` hold nothing; rows are created by the `SECURITY DEFINER` `game_get_or_create_question()` and transitioned by `game_update_question_status()`.
 - There is **no `text`/`question` column** and **no `active` flag**: text lives in the catalog and the active question is the couple's newest row whose `status != 'both_answered'`.
 
 ### `game_answers` (votes)

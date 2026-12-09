@@ -21,30 +21,14 @@ CREATE INDEX idx_moods_partnership_id ON public.moods USING btree (partnership_i
 
 CREATE INDEX idx_moods_user_id ON public.moods USING btree (user_id);
 
-CREATE POLICY "moods_delete_own" ON "public"."moods"
-  FOR DELETE
-  TO PUBLIC
-  USING ((user_id = public.user_current_id()));
-
-CREATE POLICY "moods_manage_own" ON "public"."moods"
-  FOR INSERT
-  TO PUBLIC
-  WITH CHECK ((user_id = public.user_current_id())
-    AND ((partnership_id IS NULL) OR public.partnership_is_member(partnership_id)));
-
 CREATE POLICY "moods_related_access" ON "public"."moods"
   FOR SELECT
-  TO PUBLIC
+  TO "authenticated"
   USING ((user_id = public.user_current_id())
     OR (partnership_id IS NOT NULL
       AND public.partnership_is_member(partnership_id)
       AND public.partnership_is_partner(user_id)));
 
-CREATE POLICY "moods_update_own" ON "public"."moods"
-  FOR UPDATE
-  TO PUBLIC
-  USING ((user_id = public.user_current_id()))
-  WITH CHECK ((user_id = public.user_current_id())
-    AND ((partnership_id IS NULL) OR public.partnership_is_member(partnership_id)));
-
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."moods" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL ON TABLE "public"."moods" FROM PUBLIC, "anon", "authenticated";
+GRANT SELECT ON TABLE "public"."moods" TO "authenticated";
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."moods" TO "postgres", "service_role";

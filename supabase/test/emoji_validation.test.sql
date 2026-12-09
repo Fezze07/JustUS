@@ -115,38 +115,37 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- C. direct authenticated inserts cannot bypass the validation; valid values
---    still insert (the catalog remains writable through the shared path)
+-- C. direct authenticated writes are denied (todo 39.3); the catalog is
+--    writable only through the SECURITY DEFINER RPC, so its CHECK constraint
+--    still guards every row.
 -- ---------------------------------------------------------------------------
 DO $$
 DECLARE
   v_state text;
 BEGIN
   v_state := pg_temp.emoji_try($q$
-    INSERT INTO public.emojis (emoji_char) VALUES ('😀😀')
-  $q$);
-  IF v_state IS DISTINCT FROM '23514' THEN
-    RAISE EXCEPTION 'C failed: invalid direct insert gave %, expected 23514',
-      coalesce(v_state, 'no error (the insert was allowed)');
-  END IF;
-
-  v_state := pg_temp.emoji_try($q$
-    INSERT INTO public.emojis (emoji_char) VALUES ('hello')
-  $q$);
-  IF v_state IS DISTINCT FROM '23514' THEN
-    RAISE EXCEPTION 'C failed: text direct insert gave %, expected 23514',
-      coalesce(v_state, 'no error (the insert was allowed)');
-  END IF;
-
-  v_state := pg_temp.emoji_try($q$
     INSERT INTO public.emojis (emoji_char) VALUES ('🫠')
-    ON CONFLICT (emoji_char) DO NOTHING
   $q$);
-  IF v_state IS NOT NULL THEN
-    RAISE EXCEPTION 'C failed: valid direct insert gave %', v_state;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'C failed: direct insert gave %, expected 42501',
+      coalesce(v_state, 'no error (the insert was allowed)');
+  END IF;
+
+  v_state := pg_temp.emoji_try($q$
+    UPDATE public.emojis SET emoji_char = '🫠'
+  $q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'C failed: direct update gave %, expected 42501',
+      coalesce(v_state, 'no error (the update was allowed)');
+  END IF;
+
+  v_state := pg_temp.emoji_try($q$DELETE FROM public.emojis$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'C failed: direct delete gave %, expected 42501',
+      coalesce(v_state, 'no error (the delete was allowed)');
   END IF;
 END $$;
 
 ROLLBACK;
 
-SELECT 'emoji-validation: passed (validator, compound/flag/keycap/ZWJ sequences, RPC duplicate resolution, RPC and direct-insert rejection)' AS result;
+SELECT 'emoji-validation: passed (validator, compound/flag/keycap/ZWJ sequences, RPC duplicate resolution, RPC rejection, direct writes denied)' AS result;

@@ -9,14 +9,11 @@ CREATE TABLE "public"."emojis" (
 ALTER TABLE "public"."emojis"
   ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Authenticated users can insert emojis" ON "public"."emojis"
-  FOR INSERT
-  TO "authenticated"
-  WITH CHECK ((( SELECT auth.role() AS role) = 'authenticated'::text));
-
 CREATE POLICY "Public read access" ON "public"."emojis"
   FOR SELECT
   TO PUBLIC
   USING (true);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."emojis" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL ON TABLE "public"."emojis" FROM PUBLIC, "anon", "authenticated";
+GRANT SELECT ON TABLE "public"."emojis" TO "authenticated";
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."emojis" TO "postgres", "service_role";

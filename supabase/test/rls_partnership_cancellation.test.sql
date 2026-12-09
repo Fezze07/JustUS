@@ -1634,8 +1634,8 @@ BEGIN
   END IF;
 END $$;
 
--- J4. a client cannot attach a mood to a partnership it does not belong to
---     (the cancelled carol-dave row).
+-- J4. a client has no direct write path to moods, so it cannot attach a mood
+--     to a partnership it does not belong to (the cancelled carol-dave row).
 SET LOCAL request.jwt.claims TO '{"sub":"00000000-0000-0000-0000-000000000101","role":"authenticated"}';
 DO $$
 DECLARE
@@ -1645,51 +1645,38 @@ BEGIN
     INSERT INTO public.moods (user_id, mood_type_id, partnership_id)
     VALUES (9101, NULL, %s)$q$, current_setting('test.cd_id')));
   IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'J4 failed: attaching a mood to a foreign partnership gave %, expected 42501',
+    RAISE EXCEPTION 'J4 failed: direct mood insert gave %, expected 42501',
       coalesce(v_state, 'no error (the insert was allowed)');
   END IF;
 END $$;
 
--- J5. a mood may stay unattached, but it cannot be attached to, or moved onto,
---     a partnership the caller belongs to that is not accepted.
+-- J5. direct INSERT/UPDATE/DELETE are denied even for the caller's accepted
+--     partnership; mood_set is the only write path (J2).
 DO $$
 DECLARE
-  v_mood_id integer;
-  v_pending_id integer;
   v_state text;
 BEGIN
-  INSERT INTO public.moods (user_id, mood_type_id) VALUES (9101, NULL)
-    RETURNING id INTO v_mood_id;
-
-  SELECT id INTO v_pending_id FROM public.partnerships
-   WHERE user_id_1 = 9101 AND user_id_2 = 9103;
-
-  v_state := pg_temp.rls_try(format($q$
-    INSERT INTO public.moods (user_id, mood_type_id, partnership_id)
-    VALUES (9101, NULL, %s)$q$, v_pending_id));
-  IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'J5 failed: attaching a pending partnership gave %, expected 42501',
-      coalesce(v_state, 'no error (the insert was allowed)');
-  END IF;
-
-  v_state := pg_temp.rls_try(format($q$
-    UPDATE public.moods SET partnership_id = %s WHERE id = %s$q$, v_pending_id, v_mood_id));
-  IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'J5 failed: moving a mood onto a pending partnership gave %, expected 42501',
-      coalesce(v_state, 'no error (the update was allowed)');
-  END IF;
-
-  IF (SELECT partnership_id FROM public.moods WHERE id = v_mood_id) IS NOT NULL THEN
-    RAISE EXCEPTION 'J5 failed: the mood moved despite the rejection';
-  END IF;
-
   v_state := pg_temp.rls_try(format($q$
     INSERT INTO public.moods (user_id, mood_type_id, partnership_id)
     VALUES (9101, NULL, %s)$q$,
     (SELECT id FROM public.partnerships
       WHERE user_id_1 = 9101 AND user_id_2 = 9102)));
-  IF v_state IS NOT NULL THEN
-    RAISE EXCEPTION 'J5 failed: attaching the accepted partnership gave %', v_state;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'J5 failed: direct mood insert gave %, expected 42501',
+      coalesce(v_state, 'no error (the insert was allowed)');
+  END IF;
+
+  v_state := pg_temp.rls_try($q$
+    UPDATE public.moods SET partnership_id = NULL$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'J5 failed: direct mood update gave %, expected 42501',
+      coalesce(v_state, 'no error (the update was allowed)');
+  END IF;
+
+  v_state := pg_temp.rls_try($q$DELETE FROM public.moods$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'J5 failed: direct mood delete gave %, expected 42501',
+      coalesce(v_state, 'no error (the delete was allowed)');
   END IF;
 END $$;
 

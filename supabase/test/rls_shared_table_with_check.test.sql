@@ -11,11 +11,11 @@
 --
 -- Any failed assertion raises an exception and aborts the script.
 --
--- The three partnership-scoped tables that still carry a FOR ALL policy share
--- the same shape, so a table that silently dropped out of the sweep would go
--- unnoticed if the leak check only looked at one of them. Every table is
--- therefore probed on its own. (drive_items is read-only for clients since todo
--- 39.2 and is covered by drive_items_client_read_only.test.sql.)
+-- The three partnership-scoped tables share the same access shape, so a table
+-- that silently dropped out of the sweep would go unnoticed if the leak check
+-- only looked at one of them. Every table is therefore probed on its own.
+-- bucket_items is the only one still writable by clients; missyou and
+-- game_questions are read-only since todo 39.3, and drive_items since 39.2.
 -- =============================================================================
 
 BEGIN;
@@ -122,18 +122,20 @@ END $$;
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims TO '{"sub":"00000000-0000-0000-0000-000000000001"}';
 
--- A. writes into the accepted partnership still work (no regression).
---    The row counts are what is asserted: a write that RLS filtered out would
---    not raise, so checking only for "no exception" would pass either way.
---    drive_items is no longer writable by clients (todo 39.2); it is covered by
---    drive_items_client_read_only.test.sql.
+-- A. accepted reads work for all three shared tables; bucket_items stays
+--    writable for clients, while missyou and game_questions are read-only since
+--    39.3.
 DO $$
 DECLARE
-  v_rows  int;
-  v_rows2 int;
-  v_rows3 int;
+  v_rows int;
   v_state text;
 BEGIN
+  IF (SELECT count(*) FROM public.bucket_items   WHERE id = 9020) <> 1
+     OR (SELECT count(*) FROM public.missyou        WHERE id = 9030) <> 1
+     OR (SELECT count(*) FROM public.game_questions WHERE id = 9040) <> 1 THEN
+    RAISE EXCEPTION 'A failed: an accepted-partnership row is not readable';
+  END IF;
+
   v_state := pg_temp.rls_try($q$
     INSERT INTO public.bucket_items (id, text, partnership_id)
     VALUES (9111, 'accepted-new-bucket', 9001)$q$);
@@ -141,76 +143,26 @@ BEGIN
     RAISE EXCEPTION 'A failed: bucket_items insert into the accepted partnership raised %', v_state;
   END IF;
 
-  v_state := pg_temp.rls_try($q$
-    INSERT INTO public.missyou (id, partnership_id) VALUES (9112, 9001)$q$);
-  IF v_state IS NOT NULL THEN
-    RAISE EXCEPTION 'A failed: missyou insert into the accepted partnership raised %', v_state;
+  IF (SELECT count(*) FROM public.bucket_items WHERE id = 9111) <> 1 THEN
+    RAISE EXCEPTION 'A failed: a bucket row inserted into the accepted partnership is not readable back';
   END IF;
 
-  v_state := pg_temp.rls_try($q$
-    INSERT INTO public.game_questions (id, partnership_id, question_code, user_id_a, user_id_b)
-    VALUES (9113, 9001, 'game_q_accepted_new', 9001, 9002)$q$);
-  IF v_state IS NOT NULL THEN
-    RAISE EXCEPTION 'A failed: game_questions insert into the accepted partnership raised %', v_state;
-  END IF;
-
-  -- All three rows must actually be visible to alice, otherwise the inserts
-  -- were no-ops.
-  IF (SELECT count(*) FROM public.bucket_items   WHERE id = 9111) <> 1
-     OR (SELECT count(*) FROM public.missyou        WHERE id = 9112) <> 1
-     OR (SELECT count(*) FROM public.game_questions WHERE id = 9113) <> 1 THEN
-    RAISE EXCEPTION 'A failed: a row inserted into the accepted partnership is not readable back';
-  END IF;
-
-  -- The partial unique index allows only one active question per partnership:
-  -- 9113 is active for 9001, so a second active row must be rejected.
-  v_state := pg_temp.rls_try($q$
-    INSERT INTO public.game_questions (id, partnership_id, question_code, user_id_a, user_id_b)
-    VALUES (9114, 9001, 'game_q_accepted_new', 9001, 9002)$q$);
-  IF v_state IS DISTINCT FROM '23505' THEN
-    RAISE EXCEPTION 'A failed: a second active game question gave %, expected 23505',
-      coalesce(v_state, 'no error (the insert was allowed)');
-  END IF;
-
-  UPDATE public.bucket_items   SET done = true              WHERE id = 9020;
+  UPDATE public.bucket_items SET done = true WHERE id = 9020;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   IF v_rows <> 1 THEN
     RAISE EXCEPTION 'A failed: bucket_items update matched % row(s)', v_rows;
   END IF;
 
-  UPDATE public.missyou        SET created_at = now()       WHERE id = 9030;
+  DELETE FROM public.bucket_items WHERE id = 9111;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   IF v_rows <> 1 THEN
-    RAISE EXCEPTION 'A failed: missyou update matched % row(s)', v_rows;
-  END IF;
-
-  UPDATE public.game_questions SET status = 'both_answered'  WHERE id = 9040;
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
-  IF v_rows <> 1 THEN
-    RAISE EXCEPTION 'A failed: game_questions update matched % row(s)', v_rows;
-  END IF;
-
-  DELETE FROM public.bucket_items   WHERE id = 9111;
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
-  DELETE FROM public.missyou        WHERE id = 9112;
-  GET DIAGNOSTICS v_rows2 = ROW_COUNT;
-  DELETE FROM public.game_questions WHERE id = 9113;
-  GET DIAGNOSTICS v_rows3 = ROW_COUNT;
-
-  IF v_rows <> 1 OR v_rows2 <> 1 OR v_rows3 <> 1 THEN
-    RAISE EXCEPTION 'A failed: delete matched %, %, % row(s) (expected 1 each)',
-      v_rows, v_rows2, v_rows3;
-  END IF;
-
-  IF (SELECT count(*) FROM public.bucket_items   WHERE id IN (9111, 9112, 9113)) <> 0
-     OR (SELECT count(*) FROM public.missyou        WHERE id IN (9111, 9112, 9113)) <> 0
-     OR (SELECT count(*) FROM public.game_questions WHERE id IN (9111, 9112, 9113)) <> 0 THEN
-    RAISE EXCEPTION 'A failed: a delete did not remove the row';
+    RAISE EXCEPTION 'A failed: bucket_items delete matched % row(s)', v_rows;
   END IF;
 END $$;
 
--- B. INSERT into a pending partnership must be rejected with 42501 on all three
---    tables, and the leak check must cover all three tables too.
+-- B. INSERT into a pending partnership must be rejected with 42501 on
+--    bucket_items (WITH CHECK) and on the read-only missyou/game_questions
+--    tables (no write grant).
 DO $$
 DECLARE
   v_state text;
@@ -224,52 +176,58 @@ BEGIN
   END IF;
 
   v_state := pg_temp.rls_try($q$
-    INSERT INTO public.missyou (id, partnership_id) VALUES (9122, 9002)$q$);
+    INSERT INTO public.missyou (id, partnership_id) VALUES (9122, 9001)$q$);
   IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'B failed: missyou insert into pending partnership gave %, expected 42501',
+    RAISE EXCEPTION 'B failed: direct missyou insert gave %, expected 42501',
       coalesce(v_state, 'no error (the insert was allowed)');
   END IF;
 
   v_state := pg_temp.rls_try($q$
     INSERT INTO public.game_questions (id, partnership_id, question_code, user_id_a, user_id_b)
-    VALUES (9123, 9002, 'game_q_pending', 9001, 9003)$q$);
+    VALUES (9123, 9001, 'game_q_accepted_new', 9001, 9002)$q$);
   IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'B failed: game_questions insert into pending partnership gave %, expected 42501',
+    RAISE EXCEPTION 'B failed: direct game_questions insert gave %, expected 42501',
       coalesce(v_state, 'no error (the insert was allowed)');
   END IF;
 END $$;
 
--- C. INSERT into a cancelled partnership must be rejected with 42501.
+-- C. UPDATE/DELETE on the read-only missyou/game_questions tables must be
+--    rejected with 42501 as well.
 DO $$
 DECLARE
   v_state text;
 BEGIN
   v_state := pg_temp.rls_try($q$
-    INSERT INTO public.bucket_items (id, text, partnership_id)
-    VALUES (9131, 'cancelled-insert', 9003)$q$);
+    UPDATE public.missyou SET created_at = now() WHERE id = 9030$q$);
   IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'C failed: bucket_items insert into cancelled partnership gave %, expected 42501',
-      coalesce(v_state, 'no error (the insert was allowed)');
+    RAISE EXCEPTION 'C failed: missyou update gave %, expected 42501',
+      coalesce(v_state, 'no error (the update was allowed)');
   END IF;
 
   v_state := pg_temp.rls_try($q$
-    INSERT INTO public.missyou (id, partnership_id) VALUES (9132, 9003)$q$);
+    DELETE FROM public.missyou WHERE id = 9030$q$);
   IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'C failed: missyou insert into cancelled partnership gave %, expected 42501',
-      coalesce(v_state, 'no error (the insert was allowed)');
+    RAISE EXCEPTION 'C failed: missyou delete gave %, expected 42501',
+      coalesce(v_state, 'no error (the delete was allowed)');
   END IF;
 
   v_state := pg_temp.rls_try($q$
-    INSERT INTO public.game_questions (id, partnership_id, question_code, user_id_a, user_id_b)
-    VALUES (9133, 9003, 'game_q_cancelled', 9001, 9004)$q$);
+    UPDATE public.game_questions SET status = 'both_answered' WHERE id = 9040$q$);
   IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'C failed: game_questions insert into cancelled partnership gave %, expected 42501',
-      coalesce(v_state, 'no error (the insert was allowed)');
+    RAISE EXCEPTION 'C failed: game_questions update gave %, expected 42501',
+      coalesce(v_state, 'no error (the update was allowed)');
+  END IF;
+
+  v_state := pg_temp.rls_try($q$
+    DELETE FROM public.game_questions WHERE id = 9040$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'C failed: game_questions delete gave %, expected 42501',
+      coalesce(v_state, 'no error (the delete was allowed)');
   END IF;
 END $$;
 
--- D. UPDATE that moves a row out of the accepted partnership must be rejected:
---    the explicit WITH CHECK guards the NEW row.
+-- D. UPDATE that moves a bucket row out of the accepted partnership must be
+--    rejected: the explicit WITH CHECK guards the NEW row.
 DO $$
 DECLARE
   v_state text;
@@ -281,25 +239,8 @@ BEGIN
       coalesce(v_state, 'no error (the update was allowed)');
   END IF;
 
-  v_state := pg_temp.rls_try($q$
-    UPDATE public.missyou SET partnership_id = 9002 WHERE id = 9030$q$);
-  IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'D failed: missyou moved into pending partnership gave %, expected 42501',
-      coalesce(v_state, 'no error (the update was allowed)');
-  END IF;
-
-  v_state := pg_temp.rls_try($q$
-    UPDATE public.game_questions SET partnership_id = 9003 WHERE id = 9040$q$);
-  IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'D failed: game_questions moved into cancelled partnership gave %, expected 42501',
-      coalesce(v_state, 'no error (the update was allowed)');
-  END IF;
-
-  -- The moves must not have partially applied on any table.
-  IF (SELECT partnership_id FROM public.bucket_items   WHERE id = 9020) IS DISTINCT FROM 9001
-     OR (SELECT partnership_id FROM public.missyou        WHERE id = 9030) IS DISTINCT FROM 9001
-     OR (SELECT partnership_id FROM public.game_questions WHERE id = 9040) IS DISTINCT FROM 9001 THEN
-    RAISE EXCEPTION 'D failed: a partnership_id changed despite the rejection';
+  IF (SELECT partnership_id FROM public.bucket_items WHERE id = 9020) IS DISTINCT FROM 9001 THEN
+    RAISE EXCEPTION 'D failed: the bucket row moved despite the rejection';
   END IF;
 END $$;
 
@@ -309,20 +250,16 @@ END $$;
 RESET ROLE;
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.bucket_items   WHERE id IN (9121, 9131))
-     OR EXISTS (SELECT 1 FROM public.missyou        WHERE id IN (9122, 9132))
+  IF EXISTS (SELECT 1 FROM public.bucket_items WHERE id IN (9121, 9131))
+     OR EXISTS (SELECT 1 FROM public.missyou      WHERE id IN (9122, 9132))
      OR EXISTS (SELECT 1 FROM public.game_questions WHERE id IN (9123, 9133)) THEN
     RAISE EXCEPTION 'B/C failed: a blocked row was persisted';
   END IF;
-  IF (SELECT partnership_id FROM public.bucket_items   WHERE id = 9021) IS DISTINCT FROM 9002
-     OR (SELECT partnership_id FROM public.missyou        WHERE id = 9031) IS DISTINCT FROM 9002
-     OR (SELECT partnership_id FROM public.game_questions WHERE id = 9041) IS DISTINCT FROM 9002 THEN
-    RAISE EXCEPTION 'D failed: a pending-partnership row was modified';
+  IF (SELECT partnership_id FROM public.bucket_items WHERE id = 9021) IS DISTINCT FROM 9002 THEN
+    RAISE EXCEPTION 'D failed: a pending-partnership bucket row was modified';
   END IF;
-  IF (SELECT partnership_id FROM public.bucket_items   WHERE id = 9022) IS DISTINCT FROM 9003
-     OR (SELECT partnership_id FROM public.missyou        WHERE id = 9032) IS DISTINCT FROM 9003
-     OR (SELECT partnership_id FROM public.game_questions WHERE id = 9042) IS DISTINCT FROM 9003 THEN
-    RAISE EXCEPTION 'D failed: a cancelled-partnership row was modified';
+  IF (SELECT partnership_id FROM public.bucket_items WHERE id = 9022) IS DISTINCT FROM 9003 THEN
+    RAISE EXCEPTION 'D failed: a cancelled-partnership bucket row was modified';
   END IF;
 END $$;
 
@@ -338,11 +275,20 @@ BEGIN
   IF (SELECT count(*) FROM public.bucket_items)   <> 0 THEN
     RAISE EXCEPTION 'anon failed: bucket_items visible';
   END IF;
-  IF (SELECT count(*) FROM public.missyou)        <> 0 THEN
-    RAISE EXCEPTION 'anon failed: missyou visible';
+  IF (SELECT count(*) FROM public.bucket_items) <> 0 THEN
+    RAISE EXCEPTION 'anon failed: bucket_items visible';
   END IF;
-  IF (SELECT count(*) FROM public.game_questions) <> 0 THEN
-    RAISE EXCEPTION 'anon failed: game_questions visible';
+
+  v_state := pg_temp.rls_try($q$SELECT count(*) FROM public.missyou$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'anon failed: missyou read gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
+  END IF;
+
+  v_state := pg_temp.rls_try($q$SELECT count(*) FROM public.game_questions$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'anon failed: game_questions read gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
   END IF;
 
   v_state := pg_temp.rls_try($q$
@@ -388,4 +334,4 @@ END $$;
 
 ROLLBACK;
 
-SELECT 'shared-table-with-check: passed (pre-flight, A accepted writes, B pending inserts, C cancelled inserts, D cross-partnership moves, B/C/D-post leak checks, anon, I service_role)' AS result;
+SELECT 'shared-table-with-check: passed (pre-flight, A accepted reads + bucket writes, B direct inserts denied, C direct updates/deletes denied, D cross-partnership bucket move, B/C/D-post leak checks, anon, I service_role)' AS result;

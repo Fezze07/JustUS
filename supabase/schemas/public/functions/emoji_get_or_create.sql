@@ -3,7 +3,8 @@ CREATE OR REPLACE FUNCTION public.emoji_get_or_create (
 )
   RETURNS bigint
   LANGUAGE plpgsql
-  SET search_path TO 'public', 'pg_temp'
+  SECURITY DEFINER
+  SET search_path TO 'public'
   AS $function$
 DECLARE
   v_emoji_id bigint;
@@ -25,4 +26,5 @@ BEGIN
 END;
 $function$;
 
-GRANT EXECUTE ON FUNCTION "public"."emoji_get_or_create"(text) TO PUBLIC, "authenticated", "postgres", "service_role";
+REVOKE ALL ON FUNCTION public.emoji_get_or_create(text) FROM PUBLIC, "anon";
+GRANT EXECUTE ON FUNCTION public.emoji_get_or_create(text) TO "authenticated", "postgres", "service_role";

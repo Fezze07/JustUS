@@ -4,7 +4,7 @@ CREATE OR REPLACE FUNCTION public.game_get_or_create_question (
 )
   RETURNS jsonb
   LANGUAGE plpgsql
-  SECURITY INVOKER
+  SECURITY DEFINER
   SET search_path TO 'public'
   AS $function$
 DECLARE

@@ -27,10 +27,11 @@ CREATE INDEX idx_game_questions_question_code ON public.game_questions USING btr
 
 CREATE UNIQUE INDEX idx_game_questions_one_active_per_partnership ON public.game_questions USING btree (partnership_id) WHERE (status IS DISTINCT FROM 'both_answered');
 
-CREATE POLICY "game_questions_related" ON "public"."game_questions"
-  FOR ALL
-  TO PUBLIC
-  USING (public.partnership_is_member(partnership_id))
-  WITH CHECK (public.partnership_is_member(partnership_id));
+CREATE POLICY "game_questions_related_select" ON "public"."game_questions"
+  FOR SELECT
+  TO "authenticated"
+  USING (public.partnership_is_member(partnership_id));
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."game_questions" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL ON TABLE "public"."game_questions" FROM PUBLIC, "anon", "authenticated";
+GRANT SELECT ON TABLE "public"."game_questions" TO "authenticated";
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."game_questions" TO "postgres", "service_role";

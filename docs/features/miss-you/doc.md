@@ -24,7 +24,7 @@ Additionally, this document covers the partner avatar display, shared counter ca
 │                             SUPABASE LAYER                              │
 │  Tables: public.missyou, public.partnerships, public.user_profiles      │
 │  RPC: missyou_send                                                      │
-│  RLS Policies: SELECT / INSERT restricted to active partnership members │
+│  RLS Policies: SELECT restricted to active partnership members       │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -240,9 +240,8 @@ HomepageScreen.initState()
 
 ## Security & RLS Policies
 
-- Table `public.missyou` access is governed by the single `missyou_related` policy (`FOR ALL`, `TO PUBLIC`):
-  - **SELECT / UPDATE / DELETE**: Only rows whose `partnership_id` belongs to an **accepted** partnership of the caller (`USING (partnership_is_member(partnership_id))`, which requires `status = 'accepted'`).
-  - **INSERT / UPDATE**: the new row must also satisfy `WITH CHECK (partnership_is_member(partnership_id))` — inserts into pending/cancelled partnerships, and updates that move a row out of the caller's accepted partnership, are rejected at the DB layer.
+- Table `public.missyou` is read-only for clients: `missyou_related_select` (`FOR SELECT`, `TO authenticated`) returns only rows whose `partnership_id` belongs to an **accepted** partnership of the caller (`USING (partnership_is_member(partnership_id))`, which requires `status = 'accepted'`). `authenticated` holds `SELECT` only, so direct `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` fail with `42501`.
+- **Write path:** the `SECURITY DEFINER` `missyou_send()` RPC (granted to `authenticated` only) inserts the caller's row, so a client cannot forge a row into a pending/cancelled partnership or another pair.
 
 ---
 

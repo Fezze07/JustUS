@@ -143,12 +143,21 @@ END $$;
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims TO '{"sub":"00000000-0000-0000-0000-000000000001"}';
 
--- A. moods: cannot reassign ownership to another user; normal edits must work
+-- A. moods: read-only for clients since 39.3 - direct INSERT/UPDATE/DELETE are
+--    rejected at the grant layer, so no ownership reassignment is possible.
 DO $$
 DECLARE
   v_state text;
   v_uid int;
 BEGIN
+  v_state := pg_temp.rls_try($q$
+    INSERT INTO public.moods (id, user_id, mood_type_id)
+    VALUES (9054, 9001, NULL)$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'A failed: direct mood insert gave %, expected 42501',
+      coalesce(v_state, 'no error (the insert was allowed)');
+  END IF;
+
   v_state := pg_temp.rls_try($q$
     UPDATE public.moods SET user_id = 9002 WHERE id = 9053$q$);
   IF v_state IS DISTINCT FROM '42501' THEN
@@ -156,17 +165,16 @@ BEGIN
       coalesce(v_state, 'no error (the update was allowed)');
   END IF;
 
+  v_state := pg_temp.rls_try($q$
+    DELETE FROM public.moods WHERE id = 9053$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'A failed: deleting own mood gave %, expected 42501',
+      coalesce(v_state, 'no error (the delete was allowed)');
+  END IF;
+
   v_uid := (SELECT user_id FROM public.moods WHERE id = 9053);
   IF v_uid IS DISTINCT FROM 9001 THEN
     RAISE EXCEPTION 'A failed: the mood''s ownership changed to %', v_uid;
-  END IF;
-
-  UPDATE public.moods SET mood_type_id = NULL WHERE id = 9053;
-  IF (SELECT user_id FROM public.moods WHERE id = 9053) IS DISTINCT FROM 9001 THEN
-    RAISE EXCEPTION 'A failed: mood ownership changed during a non-ownership update';
-  END IF;
-  IF (SELECT mood_type_id FROM public.moods WHERE id = 9053) IS NOT NULL THEN
-    RAISE EXCEPTION 'A failed: the non-ownership edit did not stick';
   END IF;
 END $$;
 

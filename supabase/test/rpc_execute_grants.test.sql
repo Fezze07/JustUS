@@ -71,8 +71,10 @@ DECLARE
     'public.partnership_cancel_revert(integer)',
     'public.partnership_request_cancel(integer)',
     'public.partnership_get_cancellation()',
+    'public.game_get_or_create_question(integer, text[])',
     'public.missyou_send()',
-    'public.mood_set(text)'
+    'public.mood_set(text)',
+    'public.emoji_get_or_create(text)'
   ];
   v_sig text;
   v_denied text := '';
@@ -89,17 +91,20 @@ BEGIN
   END IF;
 END $$;
 
--- A2: the RPCs that return somebody else's rows must be unreachable without a
---     session. The remaining client RPCs above are granted to PUBLIC but are
---     protected by RLS plus internal user_current_id() checks rather than by
---     the grant itself; that fragility is documented in section C's allowlist.
+-- A2: the RPCs that return somebody else's rows or write partnership data must
+--     be unreachable without a session. They are granted to authenticated only,
+--     not to PUBLIC/anon.
 DO $$
 DECLARE
   v_fn text[] := ARRAY[
     'public.partnership_get_pending_invitations()',
     'public.partnership_get_cancellation()',
     'public.partnership_get_accepted_partner(integer)',
-    'public.partnership_request(text, text, integer)'
+    'public.partnership_request(text, text, integer)',
+    'public.game_get_or_create_question(integer, text[])',
+    'public.missyou_send()',
+    'public.mood_set(text)',
+    'public.emoji_get_or_create(text)'
   ];
   v_sig text;
   v_offend text := '';
@@ -165,13 +170,10 @@ DO $$
 DECLARE
   v_anon_ok text[] := ARRAY[
     'public.user_current_id()',
-    'public.emoji_get_or_create(text)',
     'public.partnership_is_member(integer)',
     'public.partnership_is_partner(integer)',
     'public.partnership_reject(integer)',
-    'public.missyou_send()',
     'public.util_set_updated_at()',
-    'public.mood_set(text)',
     'public.util_update_updated_at()'
   ];
   r          record;

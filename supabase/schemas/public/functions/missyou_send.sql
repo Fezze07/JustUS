@@ -1,6 +1,7 @@
 CREATE OR REPLACE FUNCTION public.missyou_send()
   RETURNS void
   LANGUAGE plpgsql
+  SECURITY DEFINER
   SET search_path TO 'public'
   AS $function$
 DECLARE
@@ -18,4 +19,5 @@ BEGIN
 END;
 $function$;
 
-GRANT EXECUTE ON FUNCTION "public"."missyou_send"() TO PUBLIC, "authenticated", "postgres", "service_role";
+REVOKE ALL ON FUNCTION public.missyou_send() FROM PUBLIC, "anon";
+GRANT EXECUTE ON FUNCTION public.missyou_send() TO "authenticated", "postgres", "service_role";

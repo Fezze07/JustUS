@@ -77,14 +77,22 @@ BEGIN
   IF v_item.question_code IS DISTINCT FROM 'pick_it_new' THEN
     RAISE EXCEPTION 'B failed: expected pick_it_new, got %', v_item.question_code;
   END IF;
+END $$;
 
+-- C fixture: mark pick_en_new played (backend write; clients cannot insert).
+RESET ROLE;
+INSERT INTO public.game_questions
+  (partnership_id, question_code, status, user_id_a, user_id_b)
+VALUES
+  (990001, 'pick_en_new', 'both_answered', 990001, 990002);
+SET LOCAL ROLE authenticated;
+
+DO $$
+DECLARE
+  v_item public.game_question_bank;
+BEGIN
   -- C: exhausting the preferred locale falls through to an unused question in
   -- the next locale instead of replaying a played English row.
-  INSERT INTO public.game_questions
-    (partnership_id, question_code, status, user_id_a, user_id_b)
-  VALUES
-    (990001, 'pick_en_new', 'both_answered', 990001, 990002);
-
   v_item := public.game_pick_question(990001, ARRAY['zz-pick-en', 'zz-pick-it']);
   IF v_item.question_code IS DISTINCT FROM 'pick_it_new' THEN
     RAISE EXCEPTION 'C failed: expected pick_it_new, got %', v_item.question_code;
@@ -97,13 +105,21 @@ BEGIN
   IF v_item.question_code IS DISTINCT FROM 'pick_shared_new' THEN
     RAISE EXCEPTION 'E failed: expected pick_shared_new, got %', v_item.question_code;
   END IF;
+END $$;
 
+-- D fixture: mark pick_it_new played.
+RESET ROLE;
+INSERT INTO public.game_questions
+  (partnership_id, question_code, status, user_id_a, user_id_b)
+VALUES
+  (990001, 'pick_it_new', 'both_answered', 990001, 990002);
+SET LOCAL ROLE authenticated;
+
+DO $$
+DECLARE
+  v_item public.game_question_bank;
+BEGIN
   -- D: once every available code is used, the function returns NULL.
-  INSERT INTO public.game_questions
-    (partnership_id, question_code, status, user_id_a, user_id_b)
-  VALUES
-    (990001, 'pick_it_new', 'both_answered', 990001, 990002);
-
   v_item := public.game_pick_question(990001, ARRAY['zz-pick-en', 'zz-pick-it']);
   IF v_item.question_code IS NOT NULL THEN
     RAISE EXCEPTION 'D failed: expected no row, got %', v_item.question_code;

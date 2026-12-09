@@ -24,7 +24,7 @@ The mood subsystem allows users to select or input Unicode emojis to express the
 │                             SUPABASE LAYER                              │
 │  Tables: public.moods, public.emojis, public.users                      │
 │  RPCs: mood_set, emoji_get_or_create                                    │
-│  RLS Policies: SELECT self & accepted-couple rows; writes self-only     │
+│  RLS Policies: SELECT self & accepted-couple rows; writes via RPCs      │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -167,7 +167,7 @@ User Action (Select Emoji in Sheet or Custom Input)
 ### 2. Custom Text & Single-Emoji Validation
 - Users can input any valid Unicode emoji in the text field in `EmojiPickerSheet`.
 - String validation uses `input.characters.length != 1` to support multi-byte Unicode emoji grapheme clusters while blocking multi-character text strings.
-- The server enforces the same rule: `emoji_get_or_create()` calls `public.emoji_is_valid()`, which accepts exactly one emoji grapheme (including skin tones, flags, variation selectors, keycaps and ZWJ sequences) and rejects empty strings, plain text and multiple emojis. The `emojis_emoji_char_valid` CHECK constraint applies it to direct table inserts too.
+- The server enforces the same rule: `emoji_get_or_create()` calls `public.emoji_is_valid()`, which accepts exactly one emoji grapheme (including skin tones, flags, variation selectors, keycaps and ZWJ sequences) and rejects empty strings, plain text and multiple emojis. The `emojis_emoji_char_valid` CHECK constraint applies it to every row the RPC writes; direct client inserts are denied (the table grants `SELECT` only to `authenticated`).
 
 ### 3. Recent Emojis
 - Fetched via `MoodRepository.fetchRecentCoupleEmojis()` ([mood_repository.dart:86-109](file:///f:/JustUS/Flutter/lib/features/mood/mood_repository.dart#L86-L109)).
@@ -215,11 +215,10 @@ User Action (Select Emoji in Sheet or Custom Input)
 
 ## Security & RLS Policies
 
-- Table `public.moods` RLS policies:
-  - **SELECT**: Own rows are always readable (`user_id = user_current_id()`). Another user's rows are readable only when `partnership_id IS NOT NULL` AND the caller is a member of that accepted partnership (`partnership_is_member(partnership_id)`) AND the row's owner is the caller's accepted partner (`partnership_is_partner(user_id)`).
-  - **INSERT / UPDATE / DELETE**: Restricted to the owner (`user_id = user_current_id()`). INSERT and UPDATE additionally require `partnership_id IS NULL OR partnership_is_member(partnership_id)`, so a client cannot attach a mood to another pair's partnership or to a pending/cancelled one.
+- Table `public.moods` is read-only for clients: `moods_related_access` (`FOR SELECT`, `TO authenticated`) returns own rows always (`user_id = user_current_id()`), and another user's rows only when `partnership_id IS NOT NULL` AND the caller is a member of that accepted partnership (`partnership_is_member(partnership_id)`) AND the row's owner is the caller's accepted partner (`partnership_is_partner(user_id)`). `authenticated` holds `SELECT` only, so direct `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` fail with `42501`.
+- **Write path:** the `SECURITY DEFINER` `mood_set()` RPC (granted to `authenticated` only) inserts the caller's row and attaches only their `accepted` partnership id (or NULL), so a client cannot attach a mood to another pair, a pending/cancelled partnership, or another owner.
 - `public.moods.partnership_id` references `public.partnerships(id)` with `ON DELETE CASCADE`, so a couple's mood history is removed with the partnership. No backfill was needed (the table was empty); a mood written outside a partnership stays `NULL`. `mood_set` resolves the caller's `accepted` partnership and stores its id, so a paired user's new mood always belongs to the couple. The SELECT policy does not attach historical NULL rows to a later partnership, so a new partner cannot read moods recorded before the relationship.
-- RPC `mood_set`: Configured as `SECURITY INVOKER`, ensuring execution respects caller RLS credentials (including the partnership lookup).
+- RPC `mood_set`: configured as `SECURITY DEFINER` with `search_path = public`, so the write succeeds despite the revoked table grant; it raises `API-VALIDATION-003` / `42501` when `user_current_id()` is NULL, so it can only write the caller's own row.
 
 ---
 

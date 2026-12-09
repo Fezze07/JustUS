@@ -182,7 +182,8 @@ This document provides a technical specification and analysis of all **Supabase-
 ### `missyou_send()`
 * **SQL Source:** `supabase/schemas/public/functions/missyou_send.sql`
 * **Purpose:** Inserts a "Miss You" signal for the caller's active relationship.
-* **Security Context:** `SECURITY INVOKER`, `SET search_path TO 'public'`
+* **Security Context:** `SECURITY DEFINER`, `SET search_path TO 'public'`
+* **Execution Grants:** Revoked from `PUBLIC`, `anon`; granted to `authenticated`, `postgres`, `service_role`.
 * **Inputs:** None.
 * **Outputs:** `void`.
 * **Tables Touched:** `partnerships` (READ), `missyou` (INSERT).
@@ -194,11 +195,13 @@ This document provides a technical specification and analysis of all **Supabase-
 ### `mood_set(p_emoji_char text)`
 * **SQL Source:** `supabase/schemas/public/functions/mood_set.sql`
 * **Purpose:** Records user mood state by looking up or dynamically registering the emoji character and attaching the caller's `accepted` partnership id (NULL when unpaired).
-* **Security Context:** `SECURITY INVOKER`, `SET search_path TO 'public'`
+* **Security Context:** `SECURITY DEFINER`, `SET search_path TO 'public'`
+* **Execution Grants:** Revoked from `PUBLIC`, `anon`; granted to `authenticated`, `postgres`, `service_role`.
+* **Caller Validation:** raises `API-VALIDATION-003` / SQLSTATE `42501` when `user_current_id()` is NULL, so the definer write can only ever target the caller's own row.
 * **Inputs:** `p_emoji_char` (`text`).
 * **Outputs:** `public.moods` — the inserted row (`id`, `user_id`, `created_at`, `mood_type_id`, `partnership_id`). The client takes the server-generated `created_at` from it.
 * **Tables Touched:** `emojis` (READ, INSERT via `emoji_get_or_create`), `partnerships` (READ), `moods` (INSERT).
-* **Emoji Validation:** `emoji_get_or_create` rejects anything that is not exactly one emoji grapheme (plain text, empty strings, multiple emojis) with `API-VALIDATION-001` / SQLSTATE `22023`; the `emojis_emoji_char_valid` CHECK constraint applies the same rule to direct inserts.
+* **Emoji Validation:** `emoji_get_or_create` rejects anything that is not exactly one emoji grapheme (plain text, empty strings, multiple emojis) with `API-VALIDATION-001` / SQLSTATE `22023`; the `emojis_emoji_char_valid` CHECK constraint applies the same rule to every row it writes.
 * **Caller:** Flutter Frontend ([mood_repository.dart](file:///f:/JustUS/Flutter/lib/features/mood/mood_repository.dart)).
 
 ---
@@ -220,7 +223,7 @@ This document provides a technical specification and analysis of all **Supabase-
 ### `game_get_or_create_question(p_partnership_id integer, p_locales text[])`
 * **SQL Source:** `supabase/schemas/public/functions/game_get_or_create_question.sql`
 * **Purpose:** Atomically returns the partnership's active (`status IS DISTINCT FROM 'both_answered'`) `game_questions` row or picks and inserts a new `'pending'` row, preventing concurrent clients from creating two active questions for the same couple.
-* **Security Context:** `SECURITY INVOKER`, `SET search_path TO 'public'`
+* **Security Context:** `SECURITY DEFINER`, `SET search_path TO 'public'`
   - **Execution Grants:** Revoked from `PUBLIC`, `anon`; granted to `authenticated`, `postgres`, `service_role`.
 * **Inputs:** `p_partnership_id` (`integer`), `p_locales` (`text[]`, ordered locale chain).
 * **Outputs:** `jsonb` (`id`, `question_code`, `question`, `status`, `user_id_a`, `user_id_b`, `created`, `has_answered`, `partner_answered`), or `NULL`.
