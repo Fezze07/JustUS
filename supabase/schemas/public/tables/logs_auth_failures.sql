@@ -26,8 +26,10 @@ CREATE INDEX logs_auth_failures_user_idx ON public.logs_auth_failures USING btre
 
 CREATE POLICY "service_role_only" ON "public"."logs_auth_failures"
   FOR ALL
-  TO PUBLIC
+  TO "service_role"
   USING ((( SELECT auth.role() AS ROLE) = 'service_role'::text))
   WITH CHECK ((( SELECT auth.role() AS ROLE) = 'service_role'::text));
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."logs_auth_failures" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL PRIVILEGES ON TABLE "public"."logs_auth_failures" FROM PUBLIC, "anon", "authenticated", "service_role";
+
+GRANT DELETE, INSERT, SELECT ON TABLE "public"."logs_auth_failures" TO "service_role";

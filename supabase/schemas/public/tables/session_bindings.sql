@@ -18,4 +18,6 @@ CREATE POLICY "backend_only_session_bindings" ON "public"."session_bindings"
   USING (false)
   WITH CHECK (false);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."session_bindings" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL PRIVILEGES ON TABLE "public"."session_bindings" FROM PUBLIC, "anon", "authenticated", "service_role";
+
+GRANT INSERT, SELECT, UPDATE ON TABLE "public"."session_bindings" TO "service_role";

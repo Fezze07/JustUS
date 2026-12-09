@@ -23,4 +23,6 @@ CREATE POLICY "backend_only_security_events" ON "public"."logs_security_events"
   USING (false)
   WITH CHECK (false);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."logs_security_events" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL PRIVILEGES ON TABLE "public"."logs_security_events" FROM PUBLIC, "anon", "authenticated", "service_role";
+
+GRANT DELETE, INSERT, SELECT ON TABLE "public"."logs_security_events" TO "service_role";

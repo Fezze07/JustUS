@@ -15,6 +15,8 @@
 --   * every table carrying an anon/public policy is seeded as superuser and
 --     then read as anon, so the "0 rows" result cannot be an artefact of the
 --     table being empty;
+--   * backend-only tables are asserted to reject anon at the grant layer, so a
+--     row that exists is still unreachable;
 --   * the intentional public catalogs are asserted to keep their reviewed
 --     policy shape, so the sweep cannot be made to pass by breaking the schema;
 --   * anon must not be able to write to any seeded table.
@@ -176,8 +178,7 @@ BEGIN
       ('public.game_answers',          NULL),
       ('public.favorites',             NULL),
       ('public.drive_item_reactions',  NULL),
-      ('public.user_roles',            NULL),
-      ('public.logs_notifications',    'anon-sweep')
+      ('public.user_roles',            NULL)
     ) AS t(tbl, marker)
   LOOP
     v_checked := v_checked + 1;
@@ -189,8 +190,8 @@ BEGIN
     END IF;
   END LOOP;
 
-  IF v_checked <> 9 THEN
-    RAISE EXCEPTION 'A failed: the sweep only covered % table(s); expected 9', v_checked;
+  IF v_checked <> 8 THEN
+    RAISE EXCEPTION 'A failed: the sweep only covered % table(s); expected 8', v_checked;
   END IF;
 END $$;
 
@@ -310,8 +311,45 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- B: the two RLS-protected views are empty for anon too
+-- A5: backend-only tables are closed at the grant layer. The fixture rows exist,
+--     but anon holds no table privilege, so every direct operation is rejected
+--     with 42501 instead of being filtered by RLS.
 -- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  v_table text;
+  v_state text;
+BEGIN
+  FOREACH v_table IN ARRAY ARRAY['request_nonces', 'session_bindings',
+                                 'logs_api_access', 'logs_api_errors',
+                                 'logs_auth_failures', 'logs_security_events',
+                                 'logs_notifications']
+  LOOP
+    v_state := pg_temp.rls_try(format('SELECT count(*) FROM public.%I', v_table));
+    IF v_state IS DISTINCT FROM '42501' THEN
+      RAISE EXCEPTION 'A5 failed: anon select from % gave %, expected 42501',
+        v_table, coalesce(v_state, 'no error (the read was allowed)');
+    END IF;
+
+    v_state := pg_temp.rls_try(format('INSERT INTO public.%I DEFAULT VALUES', v_table));
+    IF v_state IS DISTINCT FROM '42501' THEN
+      RAISE EXCEPTION 'A5 failed: anon insert into % gave %, expected 42501',
+        v_table, coalesce(v_state, 'no error (the insert was allowed)');
+    END IF;
+
+    v_state := pg_temp.rls_try(format('UPDATE public.%I SET created_at = created_at', v_table));
+    IF v_state IS DISTINCT FROM '42501' THEN
+      RAISE EXCEPTION 'A5 failed: anon update on % gave %, expected 42501',
+        v_table, coalesce(v_state, 'no error (the update was allowed)');
+    END IF;
+
+    v_state := pg_temp.rls_try(format('DELETE FROM public.%I', v_table));
+    IF v_state IS DISTINCT FROM '42501' THEN
+      RAISE EXCEPTION 'A5 failed: anon delete on % gave %, expected 42501',
+        v_table, coalesce(v_state, 'no error (the delete was allowed)');
+    END IF;
+  END LOOP;
+END $$;
 DO $$
 DECLARE
   v_state text;
@@ -428,4 +466,4 @@ END $$;
 
 ROLLBACK;
 
-SELECT 'rls-anon-blocked: passed (pre-flight, A 9 seeded tables read empty, A2 user_devices backend-only, A3 drive_items read-only, A4 game_questions/missyou/moods/emojis read-only, B views blocked, C roles readable, D writes denied, E-post)' AS result;
+SELECT 'rls-anon-blocked: passed (pre-flight, A 8 seeded tables read empty, A2 user_devices backend-only, A3 drive_items read-only, A4 game_questions/missyou/moods/emojis read-only, A5 backend-only tables closed at the grant layer, B views blocked, C roles readable, D writes denied, E-post)' AS result;

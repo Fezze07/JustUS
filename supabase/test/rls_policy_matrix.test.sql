@@ -15,8 +15,11 @@
 --
 -- Invariants asserted:
 --   1. every public base table has RLS enabled;
---   2. every RLS-enabled public table has at least one policy (RLS with no
---      policy denies everything, which is a silent outage rather than a leak);
+--   2. every RLS-enabled public table a client role can read still has at least
+--      one policy (RLS with no policy denies everything, which is a silent
+--      outage rather than a leak). Backend-only tables, where neither anon nor
+--      authenticated holds SELECT, are exempt because deny-all is their
+--      intent;
 --   3. every FOR ALL policy carries an explicit WITH CHECK, which is the fix
 --      from finding 2.3;
 --   4. the only tables an unauthenticated role may read without restriction are
@@ -35,7 +38,10 @@
 --       privilege, and service_role/postgres keep the full write set;
 --   11. every identity-dependent policy targets `authenticated` only, so anon
 --       is denied by the absence of an applicable policy rather than by the
---       predicate alone (todo 39.4).
+--       predicate alone (todo 39.4);
+--   12. the backend-only tables grant anon/authenticated nothing, keep the
+--       service_role access their flows need, and the notifications sequence is
+--       closed to client roles (todo 39.5).
 -- =============================================================================
 
 BEGIN;
@@ -66,6 +72,9 @@ BEGIN
     IF NOT EXISTS (
       SELECT 1 FROM pg_policies p
       WHERE p.schemaname = 'public' AND p.tablename = r.tbl
+    ) AND (
+      has_table_privilege('anon', format('public.%I', r.tbl), 'SELECT')
+      OR has_table_privilege('authenticated', format('public.%I', r.tbl), 'SELECT')
     ) THEN
       v_no_policy := v_no_policy || r.tbl || ', ';
     END IF;
@@ -512,7 +521,6 @@ BEGIN
       ('game_answers',        'game_answers_manage_own'),
       ('game_answers',        'game_answers_related_select'),
       ('game_answers',        'game_answers_update_own'),
-      ('logs_notifications',  'notifications_select_own'),
       ('user_profiles',       'profiles_insert_self'),
       ('user_profiles',       'profiles_update_self'),
       ('user_roles',          'Users can view their own roles'),
@@ -549,6 +557,114 @@ BEGIN
   END IF;
 END $$;
 
+-- ---------------------------------------------------------------------------
+-- 12: backend-only tables and the notifications sequence.
+--
+--     39.5 revoked every direct privilege from PUBLIC, anon and authenticated.
+--     service_role keeps only what its flows use, the five existing deny
+--     policies are unchanged, logs_notifications has no policy at all, and
+--     logs_auth_failures targets service_role only.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  r        record;
+  v_role   text;
+  v_table  text;
+  v_priv   text;
+  v_count  int;
+  v_bad    text := '';
+BEGIN
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('request_nonces',       ARRAY['SELECT', 'INSERT', 'DELETE']),
+      ('session_bindings',     ARRAY['SELECT', 'INSERT', 'UPDATE']),
+      ('logs_api_access',      ARRAY['SELECT', 'INSERT', 'DELETE']),
+      ('logs_api_errors',      ARRAY['SELECT', 'INSERT', 'DELETE']),
+      ('logs_auth_failures',   ARRAY['SELECT', 'INSERT', 'DELETE']),
+      ('logs_security_events', ARRAY['SELECT', 'INSERT', 'DELETE']),
+      ('logs_notifications',   ARRAY['SELECT', 'INSERT', 'DELETE'])
+    ) AS t(tbl, wanted)
+  LOOP
+    FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE',
+                                  'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']
+    LOOP
+      IF has_table_privilege('anon', format('public.%I', r.tbl), v_priv)
+         OR has_table_privilege('authenticated', format('public.%I', r.tbl), v_priv) THEN
+        v_bad := v_bad || r.tbl || ' client role still has ' || v_priv || ', ';
+      END IF;
+
+      IF v_priv = ANY (r.wanted) THEN
+        IF NOT has_table_privilege('service_role', format('public.%I', r.tbl), v_priv) THEN
+          v_bad := v_bad || r.tbl || ' service_role missing ' || v_priv || ', ';
+        END IF;
+      ELSIF has_table_privilege('service_role', format('public.%I', r.tbl), v_priv) THEN
+        v_bad := v_bad || r.tbl || ' service_role unexpectedly has ' || v_priv || ', ';
+      END IF;
+    END LOOP;
+
+    IF NOT has_table_privilege('postgres', format('public.%I', r.tbl), 'SELECT') THEN
+      v_bad := v_bad || r.tbl || ' postgres lost access, ';
+    END IF;
+  END LOOP;
+
+  -- The five pre-existing deny policies must survive the grant cleanup.
+  FOREACH v_table IN ARRAY ARRAY['request_nonces', 'session_bindings', 'logs_api_access',
+                                 'logs_api_errors', 'logs_security_events']
+  LOOP
+    SELECT count(*) INTO v_count
+    FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = v_table
+      AND cmd = 'ALL'
+      AND roles::text LIKE '%authenticated%'
+      AND btrim(coalesce(qual, '')) = 'false'
+      AND btrim(coalesce(with_check, '')) = 'false';
+
+    IF v_count <> 1 THEN
+      v_bad := v_bad || v_table || ' deny policy count ' || v_count || ', ';
+    END IF;
+  END LOOP;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'logs_notifications'
+  ) THEN
+    v_bad := v_bad || 'logs_notifications still has a policy, ';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'logs_auth_failures'
+      AND policyname = 'service_role_only'
+      AND roles::text LIKE '%service_role%'
+      AND roles::text NOT LIKE '%anon%'
+      AND roles::text NOT LIKE '%public%'
+  ) THEN
+    v_bad := v_bad || 'logs_auth_failures service_role_only is not service_role-only, ';
+  END IF;
+
+  FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated']
+  LOOP
+    FOREACH v_priv IN ARRAY ARRAY['USAGE', 'SELECT', 'UPDATE']
+    LOOP
+      IF has_sequence_privilege(v_role, 'public.notifications_logs_id_seq', v_priv) THEN
+        v_bad := v_bad || v_role || ' still has sequence ' || v_priv || ', ';
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  IF NOT has_sequence_privilege('service_role', 'public.notifications_logs_id_seq', 'USAGE') THEN
+    v_bad := v_bad || 'service_role lost sequence USAGE, ';
+  END IF;
+  IF has_sequence_privilege('service_role', 'public.notifications_logs_id_seq', 'SELECT')
+     OR has_sequence_privilege('service_role', 'public.notifications_logs_id_seq', 'UPDATE') THEN
+    v_bad := v_bad || 'service_role has more than sequence USAGE, ';
+  END IF;
+
+  IF v_bad <> '' THEN
+    RAISE EXCEPTION '12 failed: backend-only privilege mismatch: %', v_bad;
+  END IF;
+END $$;
+
 ROLLBACK;
 
-SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only, 11 identity policies authenticated-only)' AS result;
+SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only, 11 identity policies authenticated-only, 12 backend-only tables and sequence closed to clients)' AS result;

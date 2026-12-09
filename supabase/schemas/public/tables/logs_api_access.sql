@@ -24,4 +24,6 @@ CREATE POLICY "backend_only_access_logs" ON "public"."logs_api_access"
   USING (false)
   WITH CHECK (false);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."logs_api_access" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL PRIVILEGES ON TABLE "public"."logs_api_access" FROM PUBLIC, "anon", "authenticated", "service_role";
+
+GRANT DELETE, INSERT, SELECT ON TABLE "public"."logs_api_access" TO "service_role";

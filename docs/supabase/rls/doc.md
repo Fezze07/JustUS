@@ -30,13 +30,13 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 | `user_roles` | **ENABLED** | Self (`user_id = user_current_id()`) | Denied (Default) | Denied (Default) | Denied (Default) | `authenticated` |
 | `roles` | **ENABLED** | Public (`true`) | Denied (Default) | Denied (Default) | Denied (Default) | `PUBLIC` |
 | `emojis` | **ENABLED** | Public (`true`) | Denied (no client grant; `SECURITY DEFINER` `emoji_get_or_create`) | Denied (no client grant) | Denied (no client grant) | `authenticated` (read) |
-| `session_bindings` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | `authenticated` (Bypassed by `service_role`) |
-| `request_nonces` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | `authenticated` (Bypassed by `service_role`) |
-| `logs_api_access` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | `authenticated` (Bypassed by `service_role`) |
-| `logs_api_errors` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | `authenticated` (Bypassed by `service_role`) |
-| `logs_security_events` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | `authenticated` (Bypassed by `service_role`) |
-| `logs_auth_failures` | **ENABLED** | Service Role Only | Service Role Only | Service Role Only | Service Role Only | `service_role` |
-| `logs_notifications` | **ENABLED** | Self (`user_id = user_current_id()`) | Denied (Default) | Denied (Default) | Denied (Default) | `authenticated` |
+| `session_bindings` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | Backend-only (`service_role`; no `anon`/`authenticated` grants) |
+| `request_nonces` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | Backend-only (`service_role`; no `anon`/`authenticated` grants) |
+| `logs_api_access` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | Backend-only (`service_role`; no `anon`/`authenticated` grants) |
+| `logs_api_errors` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | Backend-only (`service_role`; no `anon`/`authenticated` grants) |
+| `logs_security_events` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | Backend-only (`service_role`; no `anon`/`authenticated` grants) |
+| `logs_auth_failures` | **ENABLED** | Service Role Only | Service Role Only | Service Role Only | Service Role Only | Backend-only (`service_role`; no `anon`/`authenticated` grants) |
+| `logs_notifications` | **ENABLED** | No policy (RLS default-deny) | Denied (Default) | Denied (Default) | Denied (Default) | Backend-only (`service_role`; no `anon`/`authenticated` grants) |
 
 ---
 
@@ -171,7 +171,7 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 ## Implementation Status
 
 - **RLS Activation on All Tables:** **100% IMPLEMENTED** (23/23 tables)
-- **Backend Infrastructure Protection:** **100% IMPLEMENTED** (`session_bindings`, `logs_*` and `user_devices` closed to users; `user_devices` also has no table privileges for `anon`/`authenticated`)
+- **Backend Infrastructure Protection:** **100% IMPLEMENTED** (`session_bindings`, `request_nonces`, the five `logs_*` tables and `user_devices` are backend-only: `anon` and `authenticated` hold no table privilege, RLS keeps the deny policies on five of them, `logs_notifications` has no policy, and `logs_auth_failures` targets `service_role` only. `service_role` keeps just the privileges its flows use — `SELECT`/`INSERT`/`DELETE` on `request_nonces` and the five `logs_*` tables (`SELECT` is required by the retention `DELETE ... WHERE created_at/expires_at` filters), and `SELECT`/`INSERT`/`UPDATE` on `session_bindings`. The `notifications_logs_id_seq` sequence is closed to client roles and grants `USAGE` to `service_role` only)
 - **Security Invoker Views:** **100% IMPLEMENTED** (`v_active_partnership`, `v_drive_dashboard`)
 - **Strict Relationship Validation (`status = 'accepted'`):** **IMPLEMENTED** (`partnership_is_member`, `partnership_is_partner`, and `private.is_related_user` all require `status = 'accepted'`)
 - **Client-Uncreatable Partnerships:** **IMPLEMENTED** (`partnerships` has no INSERT policy and no `anon` INSERT grant — rows are created only by the backend through `partnership_request`; `partnership_accept` accepts only when the caller is `user_id_2`, the `guard_public_partnerships_status` trigger rejects a `status` change by the sender and any change to `user_id_1` / `user_id_2`, and it only permits the cancellation transitions (member request `-010`, member revert `-011`, unchanged cancelled row `-012`), so a client can neither forge nor re-point an `accepted` partnership)
@@ -182,4 +182,4 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 - **Strict User & Profile Isolation:** **IMPLEMENTED** (`users` self-only; `user_profiles` self + accepted partner via `private.is_related_user`; non-expired pending invitation identity exposed only through the scoped `partnership_get_pending_invitations` RPC)
 - **Client-Immutable User Identity:** **IMPLEMENTED** (`users.auth_id` / `users.email` cannot be changed by a client `UPDATE`; `guard_public_users_identity` / `users_guard_identity()` raises `API-VALIDATION-015`, while `postgres` / `service_role` keep the provisioning and verified-flow path)
 - **Read-Only Question Catalog:** **IMPLEMENTED** (`game_question_bank` carries only a `FOR SELECT TO PUBLIC USING (true)` policy, so it is world-readable and client-unwritable)
-- **Identity-Only Policy Targets:** **IMPLEMENTED** (every identity-dependent policy on `bucket_items`, `drive_item_reactions`, `favorites`, `game_answers`, `logs_notifications`, `user_profiles`, `user_roles` and `users` is `TO authenticated`; `anon` is denied by the absence of an applicable policy, while the `roles`, `emojis` and `game_question_bank` catalogs stay `TO PUBLIC`)
+- **Identity-Only Policy Targets:** **IMPLEMENTED** (every identity-dependent policy on `bucket_items`, `drive_item_reactions`, `favorites`, `game_answers`, `user_profiles`, `user_roles` and `users` is `TO authenticated`; `anon` is denied by the absence of an applicable policy, while the `roles`, `emojis` and `game_question_bank` catalogs stay `TO PUBLIC`)

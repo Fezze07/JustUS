@@ -132,11 +132,13 @@ This document presents the reverse-engineering analysis of the **Supabase Postgr
 #### `session_bindings`
 - **SQL Source:** `supabase/schemas/public/tables/session_bindings.sql`
 - **Columns:** `session_id` (`uuid`, PK, FK -> `auth.sessions(id)` ON DELETE CASCADE), `device_fingerprint_hash` (`text` NOT NULL), `binding_secret` (`text` NOT NULL), `country_code` (`text`), `created_at` (`timestamptz`), `last_seen_at` (`timestamptz`).
+- **RLS and grants:** backend-only. `backend_only_session_bindings` denies every client row, and `PUBLIC`/`anon`/`authenticated` hold no table privilege; `service_role` keeps `SELECT`, `INSERT` and `UPDATE`.
 - **Liveness RPC:** `session_is_live(p_session_id uuid)` (`SECURITY DEFINER`, `STABLE`, backend-only) returns whether the linked `auth.sessions` row exists and its `not_after` is null or in the future. `authenticateToken` rejects a false result with `AUTH-FAIL-001`, so a session past its timebox expiry cannot outlive it on the strength of an unexpired access token.
 
 #### `request_nonces`
 - **SQL Source:** `supabase/schemas/public/tables/request_nonces.sql`
 - **Columns:** `id` (`bigint`, PK), `nonce` (`text` NOT NULL UNIQUE), `namespace` (`text` NOT NULL), `user_id` (`integer`), `created_at`, `expires_at`.
+- **RLS and grants:** backend-only. `backend_only_request_nonces` denies every client row, and `PUBLIC`/`anon`/`authenticated` hold no table privilege; `service_role` keeps `SELECT`, `INSERT` and `DELETE` (the retention sweep needs `SELECT` on `expires_at` for its `DELETE ... WHERE` filter).
 
 #### `user_devices`
 - **SQL Source:** `supabase/schemas/public/tables/user_devices.sql`
@@ -153,11 +155,11 @@ This document presents the reverse-engineering analysis of the **Supabase Postgr
 
 - `logs_api_access`: `id` (`bigint`, PK), `request_id` (`uuid`), `device_id` (FK -> `user_devices.id`), `method`, `path`, `status_code`, `duration_ms`, `created_at`.
 - `logs_api_errors`: `id` (`bigint`, PK), `request_id` (`uuid`), `device_id` (FK -> `user_devices.id`), `method`, `path`, `error_json` (`jsonb`), `created_at`.
-- `logs_auth_failures`: `id` (`uuid`, PK), `request_id` (`text`), `user_id` (FK -> `users.id`), `ip_address`, `path`, `error_code` (`text` NOT NULL), `error_message`, `reason`, `severity` (`text` NOT NULL), `payload` (`jsonb`), `stack`, `created_at`. RLS: `service_role_only` (FOR ALL, USING + WITH CHECK `auth.role() = 'service_role'`).
-- `logs_notifications`: `id` (`integer`, PK), `user_id` (FK -> `users.id`), `type`, `status`, `created_at`.
+- `logs_auth_failures`: `id` (`uuid`, PK), `request_id` (`text`), `user_id` (FK -> `users.id`), `ip_address`, `path`, `error_code` (`text` NOT NULL), `error_message`, `reason`, `severity` (`text` NOT NULL), `payload` (`jsonb`), `stack`, `created_at`. RLS: `service_role_only` (`FOR ALL TO service_role`, USING + WITH CHECK `auth.role() = 'service_role'`).
+- `logs_notifications`: `id` (`integer`, PK), `user_id` (FK -> `users.id`), `type`, `status`, `created_at`. RLS: no policy; the table is backend-only and RLS default-denies any client row.
 - `logs_security_events`: `id` (`bigint`, PK), `request_id` (`uuid`), `device_id` (FK -> `user_devices.id`), `type` (`text` NOT NULL), `path`, `error_json` (`jsonb`), `created_at`.
 
-All five log tables carry a btree index on `created_at`, and `request_nonces` carries one on `expires_at`, so the retention sweeps filter without a sequential scan.
+All five log tables carry a btree index on `created_at`, and `request_nonces` carries one on `expires_at`, so the retention sweeps filter without a sequential scan. They are backend-only: `PUBLIC`, `anon` and `authenticated` hold no table privilege; `service_role` keeps `SELECT`, `INSERT` and `DELETE` (the retention `DELETE ... WHERE created_at` filters need `SELECT` on the filter columns), and `notifications_logs_id_seq` grants `USAGE` to `service_role` only.
 
 ---
 

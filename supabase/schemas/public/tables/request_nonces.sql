@@ -20,4 +20,6 @@ CREATE POLICY "backend_only_request_nonces" ON "public"."request_nonces"
   USING (false)
   WITH CHECK (false);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."request_nonces" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL PRIVILEGES ON TABLE "public"."request_nonces" FROM PUBLIC, "anon", "authenticated", "service_role";
+
+GRANT DELETE, INSERT, SELECT ON TABLE "public"."request_nonces" TO "service_role";

@@ -17,9 +17,6 @@ CREATE INDEX idx_logs_notifications_created_at ON public.logs_notifications USIN
 
 CREATE INDEX idx_logs_notifications_user_id ON public.logs_notifications USING btree (user_id);
 
-CREATE POLICY "notifications_select_own" ON "public"."logs_notifications"
-  FOR SELECT
-  TO "authenticated"
-  USING ((user_id = public.user_current_id()));
+REVOKE ALL PRIVILEGES ON TABLE "public"."logs_notifications" FROM PUBLIC, "anon", "authenticated", "service_role";
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."logs_notifications" TO "anon", "authenticated", "postgres", "service_role";
+GRANT DELETE, INSERT, SELECT ON TABLE "public"."logs_notifications" TO "service_role";
