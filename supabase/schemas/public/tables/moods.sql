@@ -35,7 +35,10 @@ CREATE POLICY "moods_manage_own" ON "public"."moods"
 CREATE POLICY "moods_related_access" ON "public"."moods"
   FOR SELECT
   TO PUBLIC
-  USING (((user_id = public.user_current_id()) OR public.partnership_is_partner(user_id)));
+  USING ((user_id = public.user_current_id())
+    OR (partnership_id IS NOT NULL
+      AND public.partnership_is_member(partnership_id)
+      AND public.partnership_is_partner(user_id)));
 
 CREATE POLICY "moods_update_own" ON "public"."moods"
   FOR UPDATE

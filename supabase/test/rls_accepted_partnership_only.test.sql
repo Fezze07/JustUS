@@ -96,11 +96,15 @@ INSERT INTO public.game_answers (game_id, user_id, selected_option) VALUES
   (9041, 9001, 1),
   (9042, 9001, 1);
 
-INSERT INTO public.moods (id, user_id, mood_type_id) VALUES
-  (9050, 9002, NULL),
-  (9051, 9003, NULL),
-  (9052, 9004, NULL),
-  (9053, 9001, NULL);
+-- 9050/9053 are historical moods recorded before the accepted partnership
+-- (partnership_id NULL); 9054/9055 were recorded inside partnership 9001.
+INSERT INTO public.moods (id, user_id, mood_type_id, partnership_id) VALUES
+  (9050, 9002, NULL, NULL),
+  (9051, 9003, NULL, NULL),
+  (9052, 9004, NULL, NULL),
+  (9053, 9001, NULL, NULL),
+  (9054, 9002, NULL, 9001),
+  (9055, 9001, NULL, 9001);
 
 -- ---------------------------------------------------------------------------
 -- Pre-flight: as superuser, confirm the fixtures exist in the intended state.
@@ -124,8 +128,8 @@ BEGIN
      OR (SELECT count(*) FROM public.game_questions WHERE id IN (9040, 9041, 9042)) <> 3 THEN
     RAISE EXCEPTION 'fixture failed: the shared-row fixtures are incomplete';
   END IF;
-  IF (SELECT count(*) FROM public.moods) <> 4 THEN
-    RAISE EXCEPTION 'fixture failed: expected 4 mood rows';
+  IF (SELECT count(*) FROM public.moods) <> 6 THEN
+    RAISE EXCEPTION 'fixture failed: expected 6 mood rows';
   END IF;
 END $$;
 
@@ -189,12 +193,21 @@ BEGIN
     RAISE EXCEPTION 'C failed: the accepted game''s two answers are not both readable';
   END IF;
 
-  -- D. moods: own row or accepted partner; pending/cancelled counterpart invisible
-  IF (SELECT count(*) FROM public.moods) <> 2 THEN
-    RAISE EXCEPTION 'D failed: moods visible from pending/cancelled counterpart';
+  -- D. moods: own rows always, partner rows only inside the accepted partnership
+  IF (SELECT count(*) FROM public.moods) <> 3 THEN
+    RAISE EXCEPTION 'D failed: expected own historical + accepted couple moods only';
+  END IF;
+  IF (SELECT count(*) FROM public.moods WHERE id = 9053) <> 1 THEN
+    RAISE EXCEPTION 'D failed: alice lost her own historical mood';
+  END IF;
+  IF (SELECT count(*) FROM public.moods WHERE id = 9050) <> 0 THEN
+    RAISE EXCEPTION 'D failed: bob''s pre-partnership mood is visible to alice';
   END IF;
   IF (SELECT count(*) FROM public.moods WHERE user_id = 9002) <> 1 THEN
-    RAISE EXCEPTION 'D failed: accepted partner mood not readable';
+    RAISE EXCEPTION 'D failed: the accepted partner mood is not readable';
+  END IF;
+  IF (SELECT count(*) FROM public.moods WHERE partnership_id = 9001) <> 2 THEN
+    RAISE EXCEPTION 'D failed: the accepted couple''s moods are not both readable';
   END IF;
   IF (SELECT count(*) FROM public.moods WHERE user_id IN (9003, 9004)) <> 0 THEN
     RAISE EXCEPTION 'D failed: pending/cancelled counterpart mood readable';
@@ -285,8 +298,17 @@ BEGIN
   IF public.partnership_is_partner(9001) IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'H1 failed: bob does not see alice as partner';
   END IF;
-  IF (SELECT count(*) FROM public.moods) <> 2 THEN
-    RAISE EXCEPTION 'H1 failed: bob cannot see accepted partner mood (own + alice expected)';
+  IF (SELECT count(*) FROM public.moods) <> 3 THEN
+    RAISE EXCEPTION 'H1 failed: bob cannot see the accepted couple moods';
+  END IF;
+  IF (SELECT count(*) FROM public.moods WHERE id = 9050) <> 1 THEN
+    RAISE EXCEPTION 'H1 failed: bob lost his own historical mood';
+  END IF;
+  IF (SELECT count(*) FROM public.moods WHERE id = 9053) <> 0 THEN
+    RAISE EXCEPTION 'H1 failed: alice''s pre-partnership mood is visible to bob';
+  END IF;
+  IF (SELECT count(*) FROM public.moods WHERE user_id = 9001) <> 1 THEN
+    RAISE EXCEPTION 'H1 failed: bob can read more than alice''s accepted mood';
   END IF;
 END $$;
 
@@ -379,7 +401,7 @@ BEGIN
   IF (SELECT count(*) FROM public.game_questions WHERE id IN (9040, 9041, 9042)) <> 3 THEN
     RAISE EXCEPTION 'I failed: service_role lost game_questions access';
   END IF;
-  IF (SELECT count(*) FROM public.moods WHERE id IN (9050, 9051, 9052, 9053)) <> 4 THEN
+  IF (SELECT count(*) FROM public.moods WHERE id IN (9050, 9051, 9052, 9053, 9054, 9055)) <> 6 THEN
     RAISE EXCEPTION 'I failed: service_role lost moods access';
   END IF;
 

@@ -24,7 +24,7 @@ The mood subsystem allows users to select or input Unicode emojis to express the
 │                             SUPABASE LAYER                              │
 │  Tables: public.moods, public.emojis, public.users                      │
 │  RPCs: mood_set, emoji_get_or_create                                    │
-│  RLS Policies: SELECT / INSERT for self & active partner                │
+│  RLS Policies: SELECT self & accepted-couple rows; writes self-only     │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -176,7 +176,7 @@ User Action (Select Emoji in Sheet or Custom Input)
 
 ### 4. Partner Sharing & Visibility
 - Ownership is determined by `public.moods.user_id`.
-- Partner visibility is enforced by RLS policies: a user can read rows where `user_id = user_current_id()` OR `partnership_is_partner(user_id) = true`.
+- Partner visibility is enforced by RLS policies: a user can read their own rows (`user_id = user_current_id()`) and another user's rows only when the row belongs to an accepted partnership the caller is a member of, i.e. `partnership_id IS NOT NULL AND partnership_is_member(partnership_id) AND partnership_is_partner(user_id)`. Moods recorded before the partnership (NULL `partnership_id`) stay private to their owner.
 - `MoodState.fetchPartnerMood()` queries `public.moods` where `user_id = partnerId` ordered by `created_at DESC LIMIT 1`.
 
 ### 5. Mood Timeline & Pagination
@@ -215,9 +215,9 @@ User Action (Select Emoji in Sheet or Custom Input)
 ## Security & RLS Policies
 
 - Table `public.moods` RLS policies:
-  - **SELECT**: Allowed if `user_id = user_current_id()` OR `partnership_is_partner(user_id) = true`.
+  - **SELECT**: Own rows are always readable (`user_id = user_current_id()`). Another user's rows are readable only when `partnership_id IS NOT NULL` AND the caller is a member of that accepted partnership (`partnership_is_member(partnership_id)`) AND the row's owner is the caller's accepted partner (`partnership_is_partner(user_id)`).
   - **INSERT / UPDATE / DELETE**: Restricted to the owner (`user_id = user_current_id()`). INSERT and UPDATE additionally require `partnership_id IS NULL OR partnership_is_member(partnership_id)`, so a client cannot attach a mood to another pair's partnership or to a pending/cancelled one.
-- `public.moods.partnership_id` references `public.partnerships(id)` with `ON DELETE CASCADE`, so a couple's mood history is removed with the partnership. No backfill was needed (the table was empty); a mood written outside a partnership stays `NULL`. `mood_set` resolves the caller's `accepted` partnership and stores its id, so a paired user's new mood always belongs to the couple.
+- `public.moods.partnership_id` references `public.partnerships(id)` with `ON DELETE CASCADE`, so a couple's mood history is removed with the partnership. No backfill was needed (the table was empty); a mood written outside a partnership stays `NULL`. `mood_set` resolves the caller's `accepted` partnership and stores its id, so a paired user's new mood always belongs to the couple. The SELECT policy does not attach historical NULL rows to a later partnership, so a new partner cannot read moods recorded before the relationship.
 - RPC `mood_set`: Configured as `SECURITY INVOKER`, ensuring execution respects caller RLS credentials (including the partnership lookup).
 
 ---
