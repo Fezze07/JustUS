@@ -25,7 +25,9 @@
 --      identity, so an accidental USING (true) on user data fails here;
 --   6. the only DELETE-granting policy on `partnerships` is the pending-only
 --      one, so an accepted/cancelled pair cannot be destroyed from the client;
---   7. both mood write policies gate `partnership_id` on an accepted partnership.
+--   8. both mood write policies gate `partnership_id` on an accepted partnership.
+--   9. user_devices is backend-only: one deny-all policy, no anon/authenticated
+--      table privileges, and service_role/postgres keep the access they need.
 -- =============================================================================
 
 BEGIN;
@@ -305,6 +307,63 @@ BEGIN
   END IF;
 END $$;
 
+-- ---------------------------------------------------------------------------
+-- 9: user_devices is backend-only.
+--
+--    The four self-scoped policies are gone, replaced by a single deny-all
+--    policy, and the client roles lost every table privilege. Backend device
+--    management uses service_role, so it must keep SELECT/INSERT/UPDATE/DELETE
+--    (and TRUNCATE) while anon and authenticated keep none.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  v_policies int;
+  v_policy   record;
+  v_priv     text;
+  v_bad      text := '';
+BEGIN
+  SELECT count(*) INTO v_policies
+  FROM pg_policies
+  WHERE schemaname = 'public' AND tablename = 'user_devices';
+
+  IF v_policies <> 1 THEN
+    RAISE EXCEPTION '9 failed: expected 1 backend-only policy on user_devices, found %', v_policies;
+  END IF;
+
+  SELECT policyname, cmd, qual, with_check
+  INTO v_policy
+  FROM pg_policies
+  WHERE schemaname = 'public' AND tablename = 'user_devices';
+
+  IF v_policy.policyname <> 'backend_only_user_devices'
+     OR v_policy.cmd <> 'ALL'
+     OR btrim(coalesce(v_policy.qual, '')) <> 'false'
+     OR btrim(coalesce(v_policy.with_check, '')) <> 'false' THEN
+    RAISE EXCEPTION '9 failed: unexpected user_devices policy shape: % / % / % / %',
+      v_policy.policyname, v_policy.cmd, v_policy.qual, v_policy.with_check;
+  END IF;
+
+  FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']
+  LOOP
+    IF has_table_privilege('anon', 'public.user_devices', v_priv)
+       OR has_table_privilege('authenticated', 'public.user_devices', v_priv) THEN
+      v_bad := v_bad || 'client role still has ' || v_priv || ', ';
+    END IF;
+
+    IF NOT has_table_privilege('service_role', 'public.user_devices', v_priv) THEN
+      v_bad := v_bad || 'service_role missing ' || v_priv || ', ';
+    END IF;
+
+    IF NOT has_table_privilege('postgres', 'public.user_devices', v_priv) THEN
+      v_bad := v_bad || 'postgres missing ' || v_priv || ', ';
+    END IF;
+  END LOOP;
+
+  IF v_bad <> '' THEN
+    RAISE EXCEPTION '9 failed: user_devices privilege mismatch: %', v_bad;
+  END IF;
+END $$;
+
 ROLLBACK;
 
-SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 mood writes gate the partnership)' AS result;
+SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 mood writes gate the partnership, 9 user_devices backend-only)' AS result;

@@ -26,7 +26,7 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 | `drive_items` | **ENABLED** | Partnership Members | Partnership Members | Partnership Members | Partnership Members | `PUBLIC` |
 | `drive_item_reactions` | **ENABLED** | Partnership Members | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | `PUBLIC` |
 | `favorites` | **ENABLED** | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | `PUBLIC` |
-| `user_devices` | **ENABLED** | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | `PUBLIC` |
+| `user_devices` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | Backend-only (`service_role`; no `anon`/`authenticated` grants) |
 | `user_roles` | **ENABLED** | Self (`user_id = user_current_id()`) | Denied (Default) | Denied (Default) | Denied (Default) | `PUBLIC` |
 | `roles` | **ENABLED** | Public (`true`) | Denied (Default) | Denied (Default) | Denied (Default) | `PUBLIC` |
 | `emojis` | **ENABLED** | Public (`true`) | Authenticated Users | Denied (Default) | Denied (Default) | `PUBLIC` |
@@ -155,7 +155,7 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
    - All Flutter direct requests pass through Supabase PostgREST with user JWT context, evaluating RLS policies.
 
 2. **Backend Server Layer:**
-   - Operates with `service_role` key to manage `session_bindings`, `request_nonces`, API audit logs (`logs_api_access`, `logs_api_errors`, `logs_security_events`, `logs_auth_failures`), and execute SECURITY DEFINER procedures (`debug_wipe_couple_data`).
+   - Operates with `service_role` key to manage `session_bindings`, `request_nonces`, `user_devices`, API audit logs (`logs_api_access`, `logs_api_errors`, `logs_security_events`, `logs_auth_failures`), and execute SECURITY DEFINER procedures (`debug_wipe_couple_data`).
    - Bypasses RLS by design for platform security middleware.
 
 ---
@@ -163,7 +163,7 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 ## Implementation Status
 
 - **RLS Activation on All Tables:** **100% IMPLEMENTED** (23/23 tables)
-- **Backend Infrastructure Protection:** **100% IMPLEMENTED** (`session_bindings`, `logs_*` closed to users)
+- **Backend Infrastructure Protection:** **100% IMPLEMENTED** (`session_bindings`, `logs_*` and `user_devices` closed to users; `user_devices` also has no table privileges for `anon`/`authenticated`)
 - **Security Invoker Views:** **100% IMPLEMENTED** (`v_active_partnership`, `v_drive_dashboard`)
 - **Strict Relationship Validation (`status = 'accepted'`):** **IMPLEMENTED** (`partnership_is_member`, `partnership_is_partner`, and `private.is_related_user` all require `status = 'accepted'`)
 - **Client-Uncreatable Partnerships:** **IMPLEMENTED** (`partnerships` has no INSERT policy and no `anon` INSERT grant — rows are created only by the backend through `partnership_request`; `partnership_accept` accepts only when the caller is `user_id_2`, the `guard_public_partnerships_status` trigger rejects a `status` change by the sender and any change to `user_id_1` / `user_id_2`, and it only permits the cancellation transitions (member request `-010`, member revert `-011`, unchanged cancelled row `-012`), so a client can neither forge nor re-point an `accepted` partnership)

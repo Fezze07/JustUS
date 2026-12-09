@@ -180,7 +180,6 @@ BEGIN
       ('public.moods',                 NULL),
       ('public.favorites',             NULL),
       ('public.drive_item_reactions',  NULL),
-      ('public.user_devices',          'anon-sweep-installation-id'),
       ('public.user_roles',            NULL),
       ('public.logs_notifications',    'anon-sweep')
     ) AS t(tbl, marker)
@@ -194,8 +193,46 @@ BEGIN
     END IF;
   END LOOP;
 
-  IF v_checked <> 14 THEN
-    RAISE EXCEPTION 'A failed: the sweep only covered % table(s); expected 14', v_checked;
+  IF v_checked <> 13 THEN
+    RAISE EXCEPTION 'A failed: the sweep only covered % table(s); expected 13', v_checked;
+  END IF;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- A2: user_devices is backend-only. The fixture row exists, but anon has no
+--     table privileges, so every direct operation is rejected by the grant
+--     system instead of being filtered to zero rows by RLS.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  v_state text;
+BEGIN
+  v_state := pg_temp.rls_try($q$SELECT count(*) FROM public.user_devices$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'A2 failed: anon select from user_devices gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
+  END IF;
+
+  v_state := pg_temp.rls_try($q$
+    INSERT INTO public.user_devices (user_id, installation_id)
+    VALUES (9001, 'anon-insert-device')$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'A2 failed: anon insert into user_devices gave %, expected 42501',
+      coalesce(v_state, 'no error (the insert was allowed)');
+  END IF;
+
+  v_state := pg_temp.rls_try($q$
+    UPDATE public.user_devices SET device_type = 'anon-edit' WHERE user_id = 9001$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'A2 failed: anon update on user_devices gave %, expected 42501',
+      coalesce(v_state, 'no error (the update was allowed)');
+  END IF;
+
+  v_state := pg_temp.rls_try($q$
+    DELETE FROM public.user_devices WHERE user_id = 9001$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'A2 failed: anon delete on user_devices gave %, expected 42501',
+      coalesce(v_state, 'no error (the delete was allowed)');
   END IF;
 END $$;
 
@@ -310,4 +347,4 @@ END $$;
 
 ROLLBACK;
 
-SELECT 'rls-anon-blocked: passed (pre-flight, A 14 seeded tables read empty, B views empty, C public catalogs readable, D writes denied, E-post)' AS result;
+SELECT 'rls-anon-blocked: passed (pre-flight, A 13 seeded tables read empty, A2 user_devices backend-only, B views empty, C public catalogs readable, D writes denied, E-post)' AS result;

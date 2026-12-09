@@ -141,7 +141,7 @@ This document presents the reverse-engineering analysis of the **Supabase Postgr
 #### `user_devices`
 - **SQL Source:** `supabase/schemas/public/tables/user_devices.sql`
 - **Columns:** `id` (`bigint`, PK), `user_id` (`integer`, FK -> `users.id` ON DELETE CASCADE), `installation_id` (`text` UNIQUE), `device_type`, `user_agent`, `last_ip`, `locale`, `session_id`, `notifications_enabled` (`boolean`, default `true`), `created_at`, `updated_at`.
-- **RLS:** own rows only (`user_id = user_current_id()` on SELECT/INSERT/UPDATE/DELETE).
+- **RLS:** backend-only. The four self-scoped policies were replaced by `backend_only_user_devices` (`FOR ALL TO authenticated USING (false) WITH CHECK (false)`), and all table privileges were revoked from `PUBLIC`, `anon` and `authenticated`; only `postgres` and `service_role` retain access. The Flutter client manages devices exclusively through the signed backend routes.
 
 #### `roles`, `user_roles`
 - **`roles`:** `id` (`bigint`, PK), `name` (`text` NOT NULL UNIQUE).
