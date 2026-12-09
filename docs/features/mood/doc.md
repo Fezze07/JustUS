@@ -167,6 +167,7 @@ User Action (Select Emoji in Sheet or Custom Input)
 ### 2. Custom Text & Single-Emoji Validation
 - Users can input any valid Unicode emoji in the text field in `EmojiPickerSheet`.
 - String validation uses `input.characters.length != 1` to support multi-byte Unicode emoji grapheme clusters while blocking multi-character text strings.
+- The server enforces the same rule: `emoji_get_or_create()` calls `public.emoji_is_valid()`, which accepts exactly one emoji grapheme (including skin tones, flags, variation selectors, keycaps and ZWJ sequences) and rejects empty strings, plain text and multiple emojis. The `emojis_emoji_char_valid` CHECK constraint applies it to direct table inserts too.
 
 ### 3. Recent Emojis
 - Fetched via `MoodRepository.fetchRecentCoupleEmojis()` ([mood_repository.dart:86-109](file:///f:/JustUS/Flutter/lib/features/mood/mood_repository.dart#L86-L109)).

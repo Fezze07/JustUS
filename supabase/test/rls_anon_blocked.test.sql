@@ -102,7 +102,7 @@ INSERT INTO public.logs_notifications (user_id, type, status) VALUES
 -- One row in each of the three public catalogs, so the anon-read assertions in
 -- section C are not satisfied by an empty table.
 INSERT INTO public.roles (name) VALUES ('anon-sweep-role');
-INSERT INTO public.emojis (emoji_char) VALUES ('anon-sweep-emoji');
+INSERT INTO public.emojis (emoji_char) VALUES ('🧪');
 
 -- user_roles references roles, so it is seeded only now that the roles catalog
 -- row exists.
@@ -221,7 +221,7 @@ BEGIN
   IF (SELECT count(*) FROM public.roles WHERE name = 'anon-sweep-role') <> 1 THEN
     RAISE EXCEPTION 'C failed: anon cannot read the roles catalog';
   END IF;
-  IF (SELECT count(*) FROM public.emojis WHERE emoji_char = 'anon-sweep-emoji') <> 1 THEN
+  IF (SELECT count(*) FROM public.emojis WHERE emoji_char = '🧪') <> 1 THEN
     RAISE EXCEPTION 'C failed: anon cannot read the emojis catalog';
   END IF;
 END $$;

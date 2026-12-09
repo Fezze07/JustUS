@@ -48,8 +48,8 @@ INSERT INTO public.partnerships (id, user_id_1, user_id_2, status) VALUES
   (9101, 9101, 9102, 'accepted');
 
 INSERT INTO public.emojis (id, emoji_char) VALUES
-  (9101, 'rxn-test-a'),
-  (9102, 'rxn-test-b');
+  (9101, '🎯'),
+  (9102, '🎨');
 
 INSERT INTO public.drive_items (id, type, name, partnership_id, created_at, updated_at) VALUES
   (9101, 'image', 'reaction-insert.png', 9101,

@@ -84,6 +84,7 @@
     "public/functions/media_complete_drive_upload.sql",
     "public/functions/notification_outbox_enqueue.sql",
     "private/functions/partnership_active_conflict.sql",
+    "public/functions/emoji_is_valid.sql",
     "_cluster/publications.sql"
   ],
   "profile": "supabase",
@@ -103,6 +104,7 @@
     "public/functions/device_revoke_duplicate_session.sql",
     "public/functions/drive_change_probe.sql",
     "public/functions/emoji_get_or_create.sql",
+    "public/functions/emoji_is_valid.sql",
     "public/functions/favorites_change_probe.sql",
     "public/functions/game_get_or_create_question.sql",
     "public/functions/game_pick_question.sql",

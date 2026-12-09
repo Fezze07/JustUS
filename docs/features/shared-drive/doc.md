@@ -321,7 +321,7 @@ Favorites and emoji reactions are architecturally decoupled from media object st
 - Table: `public.drive_item_reactions` (`id`, `item_id`, `user_id`, `emoji_id`).
 - Reaction Picker: `DriveItemScreen._showReactionPicker()` opens the shared `EmojiPickerSheet` (title `drive_reactTooltip`, the previous eight reaction emojis passed as `recentEmojis` so they stay first in the grid, any valid single emoji accepted) and hands the pick to `DriveState.addReaction`, which delegates to `DriveMutationCoordinator.addReaction`.
 - Add Reaction Execution: `DriveRepository.addReaction(itemId, emojiChar)` ([drive_repository.dart:224-245](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L224-L245)).
-  - Calls PostgreSQL RPC `emoji_get_or_create(p_emoji_char)` to resolve `emoji_id`.
+  - Calls PostgreSQL RPC `emoji_get_or_create(p_emoji_char)` to resolve `emoji_id`; the RPC accepts exactly one emoji grapheme and rejects plain text or multiple emojis.
   - Upserts into `public.drive_item_reactions` on `(user_id, item_id)`, so a new emoji replaces the caller's previous reaction instead of raising `23505`.
   - Fires partner push notification `notifyPartnerOnce('reactionAdded')`.
 - State Management: `DriveMutationCoordinator.addReaction` replaces the emoji the caller sent earlier in the current session before adding the new one; the next refresh reconciles the list with `v_drive_dashboard`.

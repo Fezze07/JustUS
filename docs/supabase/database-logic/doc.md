@@ -198,6 +198,7 @@ This document provides a technical specification and analysis of all **Supabase-
 * **Inputs:** `p_emoji_char` (`text`).
 * **Outputs:** `public.moods` — the inserted row (`id`, `user_id`, `created_at`, `mood_type_id`, `partnership_id`). The client takes the server-generated `created_at` from it.
 * **Tables Touched:** `emojis` (READ, INSERT via `emoji_get_or_create`), `partnerships` (READ), `moods` (INSERT).
+* **Emoji Validation:** `emoji_get_or_create` rejects anything that is not exactly one emoji grapheme (plain text, empty strings, multiple emojis) with `API-VALIDATION-001` / SQLSTATE `22023`; the `emojis_emoji_char_valid` CHECK constraint applies the same rule to direct inserts.
 * **Caller:** Flutter Frontend ([mood_repository.dart](file:///f:/JustUS/Flutter/lib/features/mood/mood_repository.dart)).
 
 ---

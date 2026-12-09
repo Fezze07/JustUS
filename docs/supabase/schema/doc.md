@@ -123,7 +123,7 @@ This document presents the reverse-engineering analysis of the **Supabase Postgr
 - **`drive_item_reactions` RLS:** `drive_item_reactions_manage_own` (INSERT WITH CHECK self + item in accepted partnership), `drive_item_reactions_update_own` (UPDATE USING self, WITH CHECK self + item in accepted partnership), `drive_item_reactions_delete_own` (DELETE self), `drive_item_reactions_related_select` (SELECT through the parent item in an accepted partnership).
 - **`favorites`:** `user_id` (FK -> `users.id`), `item_id` (FK -> `drive_items.id` ON DELETE CASCADE), PRIMARY KEY `(user_id, item_id)`.
 - **`favorites` RLS:** `favorites_own` (FOR ALL, USING + WITH CHECK self AND item in accepted partnership).
-- **`emojis`:** `id` (`bigint`, PK), `emoji_char` (`text` NOT NULL UNIQUE).
+- **`emojis`:** `id` (`bigint`, PK), `emoji_char` (`text` NOT NULL UNIQUE). `emoji_char` is constrained by `emojis_emoji_char_valid` to exactly one emoji grapheme via `public.emoji_is_valid()`, so a direct insert cannot store arbitrary text or multiple emojis.
 
 ---
 
@@ -184,7 +184,7 @@ PostgreSQL functions in `supabase/schemas/public/functions/`:
 3. `user_current_id()`: Converts `auth.uid()` (`uuid`) to internal `users.id` (`integer`).
 4. `partnership_generate_code()`: Generates random 6-character uppercase alphanumeric code checking unicity against `user_profiles`. Backend-only: revoked from `PUBLIC`, `anon`, `authenticated`; granted to `postgres`, `service_role`.
 5. `partnership_get_accepted_partner(target_user_id integer)`: STABLE function returning single active partner user ID. Revoked from `PUBLIC`, `anon`; granted to `authenticated`, `postgres`, `service_role`.
-6. `emoji_get_or_create(p_emoji_char text)`: Inserts emoji into `emojis` if missing and returns ID.
+6. `emoji_get_or_create(p_emoji_char text)`: Validates the value with `public.emoji_is_valid(text)` (one emoji grapheme, including skin tones, flags, variation selectors, keycaps and ZWJ sequences), inserts it into `emojis` if missing and returns the ID; invalid input raises `API-VALIDATION-001` with SQLSTATE `22023`. The helper is revoked from `PUBLIC`/`anon` and granted to `authenticated`, `postgres`, `service_role`; the table CHECK constraint also blocks invalid direct inserts with SQLSTATE `23514`.
 7. `partnership_get_pending_invitations()`: `SECURITY DEFINER` SET `search_path = public`. Returns the caller's non-expired pending invitations (scoped by `user_current_id()`, `created_at >= now() - interval '30 days'`) exposing only `invitation_id`, `status`, `created_at`, `partner_id`, `partner_display_name`, `is_received`. Revoked from `PUBLIC`, `anon`; granted to `authenticated`, `postgres`, `service_role`.
 8. `user_create_from_auth()`: `SECURITY DEFINER` trigger function on `auth.users` insert. Revoked from `PUBLIC`, granted only to `postgres`, `service_role`.
 9. `partnership_is_member(p_partnership_id integer)`: RLS validation helper returning `true` only when the caller is a member of the partnership **and** its `status = 'accepted'`.
