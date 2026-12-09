@@ -296,10 +296,10 @@ This document provides a technical specification and analysis of all **Supabase-
 
 ### Trigger 5: Drive Reaction Cursor (`touch_public_drive_items_from_reaction`)
 * **Event:** `AFTER INSERT OR UPDATE OR DELETE ON public.drive_item_reactions`
-* **Target Function:** `touch_drive_item_from_reaction()` (`SECURITY INVOKER`, `SET search_path TO 'public'`, returns `trigger`)
-* **Grants:** Execution REVOKED from `PUBLIC`, `anon`. Granted to `authenticated`, `postgres`, `service_role`; PostgreSQL does not check `EXECUTE` when firing a trigger.
+* **Target Function:** `touch_drive_item_from_reaction()` (`SECURITY DEFINER`, `SET search_path TO 'public'`, returns `trigger`)
+* **Grants:** Execution REVOKED from `PUBLIC`, `anon`, `authenticated`. Granted to `postgres`, `service_role`; PostgreSQL does not check `EXECUTE` when firing a trigger.
 * **Action:** Updates the parent `public.drive_items.updated_at`, choosing `OLD.item_id` on delete and `NEW.item_id` otherwise. The existing `set_public_drive_items_updated_at` trigger sets the final timestamp.
-* **Side Effects:** Reaction inserts, emoji changes and deletes now move the drive sync cursor, so `drive_change_probe().max_updated_at` and the `updated_at` incremental query see a reaction made while the app was closed. The update runs as the reactor under `drive_items_related`; a cascade delete from the parent finds no row and is a no-op.
+* **Side Effects:** Reaction inserts, emoji changes and deletes move the drive sync cursor, so `drive_change_probe().max_updated_at` and the `updated_at` incremental query see a reaction made while the app was closed. The update runs as the function owner because clients no longer hold `UPDATE` on `drive_items`; a cascade delete from the parent finds no row and is a no-op.
 
 ---
 

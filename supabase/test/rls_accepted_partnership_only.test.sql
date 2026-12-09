@@ -222,26 +222,13 @@ BEGIN
   END IF;
 END $$;
 
--- F. the accepted partnership stays writable (no regression). Asserting the
---    row counts matters: an INSERT silently blocked by RLS would otherwise
---    "pass" a statement that only checked that DELETE did not error.
+-- F. the accepted partnership stays writable for the tables that still allow
+--    client writes (no regression). drive_items is read-only for clients since
+--    39.2 and is covered by drive_items_client_read_only.test.sql.
 DO $$
 DECLARE
   v_rows int;
 BEGIN
-  INSERT INTO public.drive_items (id, type, name, partnership_id)
-  VALUES (9090, 'image', 'accepted-insert.png', 9001);
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
-  IF v_rows <> 1 THEN
-    RAISE EXCEPTION 'F failed: insert into the accepted partnership matched % row(s)', v_rows;
-  END IF;
-
-  DELETE FROM public.drive_items WHERE id = 9090;
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
-  IF v_rows <> 1 THEN
-    RAISE EXCEPTION 'F failed: delete of the accepted row matched % row(s)', v_rows;
-  END IF;
-
   UPDATE public.bucket_items SET text = 'accepted-edit' WHERE id = 9020;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   IF v_rows <> 1 THEN
@@ -252,23 +239,6 @@ END $$;
 -- G. inserting into a pending/cancelled partnership must be rejected by WITH
 --    CHECK with 42501. A foreign key or check-constraint failure would mean
 --    RLS was not what stopped it, so the SQLSTATE is pinned exactly.
-DO $$
-DECLARE
-  v_state text;
-BEGIN
-  BEGIN
-    INSERT INTO public.drive_items (id, type, name, partnership_id)
-    VALUES (9091, 'image', 'pending-insert.png', 9002);
-  EXCEPTION WHEN OTHERS THEN
-    v_state := SQLSTATE;
-  END;
-
-  IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'G failed: insert into pending partnership gave %, expected 42501',
-      coalesce(v_state, 'no error (the insert was allowed)');
-  END IF;
-END $$;
-
 DO $$
 DECLARE
   v_state text;
@@ -351,15 +321,26 @@ BEGIN
   END IF;
 END $$;
 
--- Unauthenticated (anon) must see nothing
+-- Unauthenticated (anon) must see nothing. drive_items is not readable at all:
+-- the client roles have no table privilege since 39.2, so direct reads and the
+-- security_invoker v_drive_dashboard raise 42501 instead of returning 0 rows.
 RESET ROLE;
 RESET request.jwt.claims;
 SET LOCAL ROLE anon;
 DO $$
+DECLARE
+  v_state text;
 BEGIN
-  IF (SELECT count(*) FROM public.drive_items)     <> 0 THEN
-    RAISE EXCEPTION 'anon failed: drive_items visible';
+  BEGIN
+    PERFORM count(*) FROM public.drive_items;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE;
+  END;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'anon failed: drive_items read gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
   END IF;
+
   IF (SELECT count(*) FROM public.bucket_items)    <> 0 THEN
     RAISE EXCEPTION 'anon failed: bucket_items visible';
   END IF;
@@ -375,8 +356,16 @@ BEGIN
   IF (SELECT count(*) FROM public.moods)           <> 0 THEN
     RAISE EXCEPTION 'anon failed: moods visible';
   END IF;
-  IF (SELECT count(*) FROM public.v_drive_dashboard) <> 0 THEN
-    RAISE EXCEPTION 'anon failed: v_drive_dashboard visible';
+
+  v_state := NULL;
+  BEGIN
+    PERFORM count(*) FROM public.v_drive_dashboard;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE;
+  END;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'anon failed: v_drive_dashboard read gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
   END IF;
 END $$;
 
@@ -415,4 +404,4 @@ END $$;
 
 ROLLBACK;
 
-SELECT 'accepted-partnership-only: passed (pre-flight, A helpers, B shared tables, C transitive game_answers, D moods, E v_drive_dashboard, F accepted writes, G pending/cancelled inserts, H1/H2/H3 counterpart sides, anon, I service_role)' AS result;
+SELECT 'accepted-partnership-only: passed (pre-flight, A helpers, B shared tables, C transitive game_answers, D moods, E v_drive_dashboard, F accepted bucket writes, G cancelled insert, H1/H2/H3 counterpart sides, anon, I service_role)' AS result;

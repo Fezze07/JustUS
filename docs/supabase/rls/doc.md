@@ -23,7 +23,7 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 | `game_questions` | **ENABLED** | Partnership Members | Partnership Members | Partnership Members | Partnership Members | `PUBLIC` |
 | `game_answers` | **ENABLED** | Partnership Members | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | `PUBLIC` |
 | `game_question_bank` | **ENABLED** | Public (`true`) | Denied (Default) | Denied (Default) | Denied (Default) | `PUBLIC` |
-| `drive_items` | **ENABLED** | Partnership Members | Partnership Members | Partnership Members | Partnership Members | `PUBLIC` |
+| `drive_items` | **ENABLED** | Partnership Members (`partnership_is_member(partnership_id)`) | Denied (no client grant; backend `service_role`) | Denied (no client grant; backend `service_role`) | Denied (no client grant; backend `service_role`) | `authenticated` (read) / `service_role` (write) |
 | `drive_item_reactions` | **ENABLED** | Partnership Members | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | `PUBLIC` |
 | `favorites` | **ENABLED** | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | Self (`user_id = user_current_id()`) | `PUBLIC` |
 | `user_devices` | **ENABLED** | Denied (`USING (false)`) | Denied (`CHECK (false)`) | Denied (`USING (false)`) | Denied (`USING (false)`) | Backend-only (`service_role`; no `anon`/`authenticated` grants) |
@@ -86,9 +86,9 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 - **Acceptance is recipient-only:** `public.partnership_accept(p_partnership_id)` matches `WHERE id = p_partnership_id AND user_id_2 = public.user_current_id() AND status = 'pending' AND created_at >= now() - interval '30 days'`, so only the invited user (never the sender) can promote a non-expired request to `accepted`; an invitation older than 30 days is a no-op. It also raises `API-VALIDATION-012` / SQLSTATE `42501` when either participant (sender or recipient) already holds a different `accepted` or `cancelled` row, so neither a paired recipient nor a paired sender can be pulled into a second active partnership by an old invitation. The check runs behind a transaction-scoped advisory lock on both participant ids (`private.partnership_active_conflict`), taken in ascending order, so two concurrent acceptances for the same user serialize: the second blocks until the first commits and then raises `API-VALIDATION-012` instead of both succeeding. The same rule applies to a direct `UPDATE`: the `guard_public_partnerships_status` trigger (`public.partnership_guard_status()`) raises `API-VALIDATION-008` / SQLSTATE `42501` when a signed-in caller promotes a pending row to `accepted` and is not `user_id_2`, so the sender cannot self-accept its own request, and raises `API-VALIDATION-012` / SQLSTATE `42501` when either participant already holds another `accepted` or `cancelled` row, so two direct `PATCH`es cannot create a second active pairing. Other columns (`anniversary_date`) stay writable for a member. Revoked from `PUBLIC`/`anon`; granted to `authenticated`, `postgres`, `service_role`.
 - **Assessment:** Read/write access is restricted to `user_id_1` or `user_id_2`, on both the existing and the new row (a member cannot write a partnership they are not part of). Because the table has no INSERT policy and `status` defaults to `'accepted'`, a signed-in client cannot forge an accepted partnership: the only way to obtain an `accepted` row is to be the recipient of a request created by the backend and to accept it.
 
-#### `drive_items` & `bucket_items` & `game_questions` & `missyou`
+#### `bucket_items` & `game_questions` & `missyou`
 - **Policies:**
-  - `drive_items_related`, `bucket_items_partnership_access`, `game_questions_related`, `missyou_related` (all `FOR ALL`, `TO PUBLIC`): `USING (public.partnership_is_member(partnership_id))` **with explicit `WITH CHECK (public.partnership_is_member(partnership_id))`** — writes (INSERT/UPDATE) are validated against the caller's accepted partnerships at the DB layer, so a row can never be created in — or moved into — a pending/cancelled partnership.
+  - `bucket_items_partnership_access`, `game_questions_related`, `missyou_related` (all `FOR ALL`, `TO PUBLIC`): `USING (public.partnership_is_member(partnership_id))` **with explicit `WITH CHECK (public.partnership_is_member(partnership_id))`** — writes (INSERT/UPDATE) are validated against the caller's accepted partnerships at the DB layer, so a row can never be created in — or moved into — a pending/cancelled partnership.
 - **Helper Function `partnership_is_member` Code:**
   ```sql
   SELECT EXISTS (
@@ -99,6 +99,12 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
   );
   ```
 - **Assessment:** **ACCEPTED-ONLY RELATIONSHIP CHECK**. `partnership_is_member` requires the `partnerships` row to both include the caller and have `status = 'accepted'`. Pending or cancelled requests no longer grant any access.
+
+#### `drive_items` (client read-only)
+- **Policy:** `drive_items_related_select` (`FOR SELECT`, `TO authenticated`): `USING (public.partnership_is_member(partnership_id))`.
+- **Grants:** `PUBLIC`, `anon` and `authenticated` hold no table privilege except `SELECT` for `authenticated`; `postgres` and `service_role` keep the full set. Direct `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` therefore fail with `42501`, including the metadata mutation that would bypass the R2 cleanup in the delete route.
+- **Write path:** upload completion (`media_complete_drive_upload`) and deletion run through the signed backend routes using `service_role`.
+- **Assessment:** **READ-ONLY FOR CLIENTS**. Reads stay scoped to the caller's accepted partnership; a client can no longer forge a row that points at a non-existent R2 object or delete a row without triggering the backend's best-effort object cleanup.
 
 #### `moods`
 - **Policies:**
@@ -155,7 +161,7 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
    - All Flutter direct requests pass through Supabase PostgREST with user JWT context, evaluating RLS policies.
 
 2. **Backend Server Layer:**
-   - Operates with `service_role` key to manage `session_bindings`, `request_nonces`, `user_devices`, API audit logs (`logs_api_access`, `logs_api_errors`, `logs_security_events`, `logs_auth_failures`), and execute SECURITY DEFINER procedures (`debug_wipe_couple_data`).
+   - Operates with `service_role` key to manage `session_bindings`, `request_nonces`, `user_devices`, `drive_items` (writes), API audit logs (`logs_api_access`, `logs_api_errors`, `logs_security_events`, `logs_auth_failures`), and execute SECURITY DEFINER procedures (`debug_wipe_couple_data`).
    - Bypasses RLS by design for platform security middleware.
 
 ---
@@ -167,7 +173,8 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 - **Security Invoker Views:** **100% IMPLEMENTED** (`v_active_partnership`, `v_drive_dashboard`)
 - **Strict Relationship Validation (`status = 'accepted'`):** **IMPLEMENTED** (`partnership_is_member`, `partnership_is_partner`, and `private.is_related_user` all require `status = 'accepted'`)
 - **Client-Uncreatable Partnerships:** **IMPLEMENTED** (`partnerships` has no INSERT policy and no `anon` INSERT grant — rows are created only by the backend through `partnership_request`; `partnership_accept` accepts only when the caller is `user_id_2`, the `guard_public_partnerships_status` trigger rejects a `status` change by the sender and any change to `user_id_1` / `user_id_2`, and it only permits the cancellation transitions (member request `-010`, member revert `-011`, unchanged cancelled row `-012`), so a client can neither forge nor re-point an `accepted` partnership)
-- **Explicit `WITH CHECK` on Shared-Table Mutation:** **IMPLEMENTED** (`drive_items_related`, `bucket_items_partnership_access`, `game_questions_related`, `missyou_related` all carry `WITH CHECK (partnership_is_member(partnership_id))`; INSERT/UPDATE outside the caller's accepted partnership is rejected at the DB layer)
+- **Explicit `WITH CHECK` on Shared-Table Mutation:** **IMPLEMENTED** (`bucket_items_partnership_access`, `game_questions_related`, `missyou_related` all carry `WITH CHECK (partnership_is_member(partnership_id))`; INSERT/UPDATE outside the caller's accepted partnership is rejected at the DB layer)
+- **Read-Only Drive Items for Clients:** **IMPLEMENTED** (`drive_items_related_select` is the only policy; `authenticated` keeps `SELECT` only, `anon`/`authenticated` have no INSERT/UPDATE/DELETE/TRUNCATE grant, and the backend continues to write through `service_role`)
 - **Explicit `WITH CHECK` on Self & Parent-Scoped Writes:** **IMPLEMENTED** (every write-capable policy without an explicit new-row check now carries one: self-ownership on `moods_update_own`, `users_update_self`, `profiles_update_self`; self + `partnership_id IS NULL OR partnership_is_member(partnership_id)` on `moods_manage_own`/`moods_update_own`; self + parent-in-accepted-partnership on `game_answers_manage_own`/`game_answers_update_own`, `drive_item_reactions_manage_own`/`drive_item_reactions_update_own`, `favorites_own`; member-scope on `partnerships_update_own`; backend-only on `logs_auth_failures`)
 - **Strict User & Profile Isolation:** **IMPLEMENTED** (`users` self-only; `user_profiles` self + accepted partner via `private.is_related_user`; non-expired pending invitation identity exposed only through the scoped `partnership_get_pending_invitations` RPC)
 - **Client-Immutable User Identity:** **IMPLEMENTED** (`users.auth_id` / `users.email` cannot be changed by a client `UPDATE`; `guard_public_users_identity` / `users_guard_identity()` raises `API-VALIDATION-015`, while `postgres` / `service_role` keep the provisioning and verified-flow path)

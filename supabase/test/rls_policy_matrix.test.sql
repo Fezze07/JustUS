@@ -23,11 +23,14 @@
 --      the three public catalogs;
 --   5. any other policy reachable by anon/public must be gated on the caller's
 --      identity, so an accidental USING (true) on user data fails here;
---   6. the only DELETE-granting policy on `partnerships` is the pending-only
+--   6. service_role keeps the RLS bypass;
+--   7. the only DELETE-granting policy on `partnerships` is the pending-only
 --      one, so an accepted/cancelled pair cannot be destroyed from the client;
---   8. both mood write policies gate `partnership_id` on an accepted partnership.
+--   8. both mood write policies gate `partnership_id` on an accepted partnership;
 --   9. user_devices is backend-only: one deny-all policy, no anon/authenticated
---      table privileges, and service_role/postgres keep the access they need.
+--      table privileges, and service_role/postgres keep the access they need;
+--   10. drive_items is read-only for clients: one SELECT policy for authenticated,
+--       SELECT-only grants, and service_role/postgres keep full write access.
 -- =============================================================================
 
 BEGIN;
@@ -364,6 +367,77 @@ BEGIN
   END IF;
 END $$;
 
+-- ---------------------------------------------------------------------------
+-- 10: drive_items is read-only for clients.
+--
+--     The FOR ALL policy was replaced by a SELECT-only policy, and the client
+--     roles lost every write privilege (plus TRUNCATE, which RLS never
+--     protects). Backend uploads and deletions use service_role, so it must keep
+--     the full set while authenticated keeps SELECT only.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  v_policies int;
+  v_policy   record;
+  v_priv     text;
+  v_write    text;
+  v_bad      text := '';
+BEGIN
+  SELECT count(*) INTO v_policies
+  FROM pg_policies
+  WHERE schemaname = 'public' AND tablename = 'drive_items';
+
+  IF v_policies <> 1 THEN
+    RAISE EXCEPTION '10 failed: expected 1 read-only policy on drive_items, found %', v_policies;
+  END IF;
+
+  SELECT policyname, cmd, roles::text AS roles, qual
+  INTO v_policy
+  FROM pg_policies
+  WHERE schemaname = 'public' AND tablename = 'drive_items';
+
+  IF v_policy.policyname <> 'drive_items_related_select'
+     OR v_policy.cmd <> 'SELECT'
+     OR v_policy.roles NOT LIKE '%authenticated%'
+     OR v_policy.roles LIKE '%anon%'
+     OR v_policy.roles LIKE '%public%'
+     OR coalesce(v_policy.qual, '') !~* 'partnership_is_member\(partnership_id\)' THEN
+    RAISE EXCEPTION '10 failed: unexpected drive_items policy shape: % / % / % / %',
+      v_policy.policyname, v_policy.cmd, v_policy.roles, v_policy.qual;
+  END IF;
+
+  IF NOT has_table_privilege('authenticated', 'public.drive_items', 'SELECT') THEN
+    v_bad := v_bad || 'authenticated missing SELECT, ';
+  END IF;
+
+  FOREACH v_write IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']
+  LOOP
+    IF has_table_privilege('authenticated', 'public.drive_items', v_write)
+       OR has_table_privilege('anon', 'public.drive_items', v_write) THEN
+      v_bad := v_bad || 'client role still has ' || v_write || ', ';
+    END IF;
+  END LOOP;
+
+  IF has_table_privilege('anon', 'public.drive_items', 'SELECT') THEN
+    v_bad := v_bad || 'anon still has SELECT, ';
+  END IF;
+
+  FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']
+  LOOP
+    IF NOT has_table_privilege('service_role', 'public.drive_items', v_priv) THEN
+      v_bad := v_bad || 'service_role missing ' || v_priv || ', ';
+    END IF;
+
+    IF NOT has_table_privilege('postgres', 'public.drive_items', v_priv) THEN
+      v_bad := v_bad || 'postgres missing ' || v_priv || ', ';
+    END IF;
+  END LOOP;
+
+  IF v_bad <> '' THEN
+    RAISE EXCEPTION '10 failed: drive_items privilege mismatch: %', v_bad;
+  END IF;
+END $$;
+
 ROLLBACK;
 
-SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 mood writes gate the partnership, 9 user_devices backend-only)' AS result;
+SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 mood writes gate the partnership, 9 user_devices backend-only, 10 drive_items read-only)' AS result;

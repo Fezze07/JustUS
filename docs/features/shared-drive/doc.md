@@ -64,9 +64,9 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
    - [media.controller.js](file:///f:/JustUS/Backend/features/media/media.controller.js): Route handlers `presignUploadsController`, `completeUploadController`, and `redirectToSignedDownloadController`.
 
 3. **Database Layer (Supabase / PostgreSQL)**:
-   - `public.drive_items`: Main metadata table storing media items. Columns: `id`, `partnership_id`, `name` (R2 storage key), `original_name`, `type`, `mime_type`, `size`, `metadata` (JSONB), `created_at`, `updated_at`. Do not add `filename` / `user_id` / `partner_id` columns: `name` and `partnership_id` already back `v_drive_dashboard` and the Flutter model, so duplicating them would need a data migration.
+   - `public.drive_items`: Main metadata table storing media items. Columns: `id`, `partnership_id`, `name` (R2 storage key), `original_name`, `type`, `mime_type`, `size`, `metadata` (JSONB), `created_at`, `updated_at`. Do not add `filename` / `user_id` / `partner_id` columns: `name` and `partnership_id` already back `v_drive_dashboard` and the Flutter model, so duplicating them would need a data migration. The table is **read-only for clients** (`drive_items_related_select` is the only policy, and `authenticated` holds only `SELECT`); every insert/update/delete goes through the signed backend routes with `service_role`, so a direct client write cannot bypass the media workflow or its R2 cleanup.
    - `public.favorites`: Stores user favorites (`user_id`, `item_id`).
-   - `public.drive_item_reactions`: Stores emoji reactions (`id`, `item_id`, `user_id`, `emoji_id`). The `touch_public_drive_items_from_reaction` trigger bumps the parent `drive_items.updated_at` on every insert, update or delete, so reaction changes move the incremental sync cursor.
+   - `public.drive_item_reactions`: Stores emoji reactions (`id`, `item_id`, `user_id`, `emoji_id`). The `touch_public_drive_items_from_reaction` trigger bumps the parent `drive_items.updated_at` on every insert, update or delete, so reaction changes move the incremental sync cursor. `touch_drive_item_from_reaction()` is `SECURITY DEFINER` because clients no longer hold `UPDATE` on `drive_items`.
    - `v_drive_dashboard`: Security invoker database view returning drive items for the calling user's partnership, joined with user favorites (`is_favorite` boolean) and aggregated emoji reactions (`reactions` JSONB array).
 
 ---
@@ -365,6 +365,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Video Upload & Compression | **IMPLEMENTED** | `LightCompressor` (`VideoQuality.medium`) |
 | Audio & Document Upload API | **IMPLEMENTED** | Supported in `MediaService` & Backend API; now reachable from the bottom sheet via `file_picker` |
 | Idempotent Upload Completion | **IMPLEMENTED** | `media_complete_drive_upload` atomically upserts `drive_items` on UNIQUE `name` and enqueues one idempotent `driveItemAdded` outbox job (`drive_item_added:<item_id>`), so timeout retries never duplicate the item or notification |
+| Client Drive Writes Denied | **IMPLEMENTED** | `drive_items` is `SELECT`-only for `authenticated`; client roles hold no INSERT/UPDATE/DELETE/TRUNCATE grant. Upload completion and deletion stay on the signed backend routes (`service_role`), and the reaction-cursor trigger is `SECURITY DEFINER` so reactions still move `updated_at` |
 | Cloudflare R2 Presigned PUT URLs | **IMPLEMENTED** | S3 `PutObjectCommand` (300s lifetime) |
 | Cloudflare R2 Presigned GET Redirect | **IMPLEMENTED** | `GET /api/v1/media/file` (300s lifetime) |
 | Local Media Disk Cache | **IMPLEMENTED** | `MediaCacheService` over `MediaCacheManager` (centralized 30-day stale period / 300-object LRU, active entries pinned); deleted items are invalidated |

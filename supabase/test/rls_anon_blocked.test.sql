@@ -172,14 +172,12 @@ BEGIN
       ('public.users',                 'alice@anon-test.local'),
       ('public.user_profiles',         'Alice'),
       ('public.partnerships',          NULL),
-      ('public.drive_items',           'anon-sweep-photo.png'),
       ('public.bucket_items',          'anon-sweep-bucket'),
       ('public.missyou',               NULL),
       ('public.game_questions',        'anon-sweep-question'),
       ('public.game_answers',          NULL),
       ('public.moods',                 NULL),
       ('public.favorites',             NULL),
-      ('public.drive_item_reactions',  NULL),
       ('public.user_roles',            NULL),
       ('public.logs_notifications',    'anon-sweep')
     ) AS t(tbl, marker)
@@ -193,8 +191,8 @@ BEGIN
     END IF;
   END LOOP;
 
-  IF v_checked <> 13 THEN
-    RAISE EXCEPTION 'A failed: the sweep only covered % table(s); expected 13', v_checked;
+  IF v_checked <> 11 THEN
+    RAISE EXCEPTION 'A failed: the sweep only covered % table(s); expected 11', v_checked;
   END IF;
 END $$;
 
@@ -237,15 +235,70 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
+-- A3: drive_items is read-only for authenticated and completely closed to
+--     anon. The fixture row exists, but anon has no table privilege, so every
+--     direct operation is rejected by the grant system.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  v_state text;
+BEGIN
+  v_state := pg_temp.rls_try($q$SELECT count(*) FROM public.drive_items$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'A3 failed: anon select from drive_items gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
+  END IF;
+
+  v_state := pg_temp.rls_try($q$
+    INSERT INTO public.drive_items (id, type, name, partnership_id)
+    VALUES (9401, 'image', 'anon-insert.png', 9001)$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'A3 failed: anon insert into drive_items gave %, expected 42501',
+      coalesce(v_state, 'no error (the insert was allowed)');
+  END IF;
+
+  v_state := pg_temp.rls_try($q$
+    UPDATE public.drive_items SET name = 'anon-edit.png' WHERE id = 9001$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'A3 failed: anon update on drive_items gave %, expected 42501',
+      coalesce(v_state, 'no error (the update was allowed)');
+  END IF;
+
+  v_state := pg_temp.rls_try($q$
+    DELETE FROM public.drive_items WHERE id = 9001$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'A3 failed: anon delete on drive_items gave %, expected 42501',
+      coalesce(v_state, 'no error (the delete was allowed)');
+  END IF;
+
+  -- drive_item_reactions_related_select is TO PUBLIC and subqueries drive_items,
+  -- so anon reads fail with 42501 until 39.4 scopes its policy to authenticated.
+  v_state := pg_temp.rls_try($q$SELECT count(*) FROM public.drive_item_reactions$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'A3 failed: anon select from drive_item_reactions gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
+  END IF;
+END $$;
+
+-- ---------------------------------------------------------------------------
 -- B: the two RLS-protected views are empty for anon too
 -- ---------------------------------------------------------------------------
 DO $$
+DECLARE
+  v_state text;
 BEGIN
   IF (SELECT count(*) FROM public.v_active_partnership) <> 0 THEN
     RAISE EXCEPTION 'B failed: v_active_partnership exposed rows to anon';
   END IF;
-  IF (SELECT count(*) FROM public.v_drive_dashboard) <> 0 THEN
-    RAISE EXCEPTION 'B failed: v_drive_dashboard exposed rows to anon';
+
+  BEGIN
+    PERFORM count(*) FROM public.v_drive_dashboard;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE;
+  END;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'B failed: v_drive_dashboard read gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
   END IF;
 END $$;
 
@@ -302,13 +355,8 @@ BEGIN
   END IF;
 
   -- UPDATE/DELETE of an invisible row are silent no-ops, so the row count is
-  -- the only meaningful assertion.
-  UPDATE public.drive_items SET name = 'anon-edit.png' WHERE id = 9001;
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
-  IF v_rows <> 0 THEN
-    RAISE EXCEPTION 'D failed: anon update reached % drive_items row(s)', v_rows;
-  END IF;
-
+  -- the only meaningful assertion. drive_items is covered by A3 now that the
+  -- client roles have no write privilege there.
   DELETE FROM public.missyou WHERE id = 9001;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   IF v_rows <> 0 THEN
@@ -347,4 +395,4 @@ END $$;
 
 ROLLBACK;
 
-SELECT 'rls-anon-blocked: passed (pre-flight, A 13 seeded tables read empty, A2 user_devices backend-only, B views empty, C public catalogs readable, D writes denied, E-post)' AS result;
+SELECT 'rls-anon-blocked: passed (pre-flight, A 11 seeded tables read empty, A2 user_devices backend-only, A3 drive_items read-only, B views blocked, C public catalogs readable, D writes denied, E-post)' AS result;

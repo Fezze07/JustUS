@@ -26,10 +26,11 @@ CREATE TRIGGER set_public_drive_items_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION public.util_set_updated_at();
 
-CREATE POLICY "drive_items_related" ON "public"."drive_items"
-  FOR ALL
-  TO PUBLIC
-  USING (public.partnership_is_member(partnership_id))
-  WITH CHECK (public.partnership_is_member(partnership_id));
+CREATE POLICY "drive_items_related_select" ON "public"."drive_items"
+  FOR SELECT
+  TO "authenticated"
+  USING (public.partnership_is_member(partnership_id));
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."drive_items" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL ON TABLE "public"."drive_items" FROM PUBLIC, "anon", "authenticated";
+GRANT SELECT ON TABLE "public"."drive_items" TO "authenticated";
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."drive_items" TO "postgres", "service_role";

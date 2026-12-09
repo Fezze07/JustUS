@@ -1,6 +1,7 @@
 CREATE OR REPLACE FUNCTION public.touch_drive_item_from_reaction()
   RETURNS TRIGGER
   LANGUAGE plpgsql
+  SECURITY DEFINER
   SET search_path TO 'public'
   AS $function$
 BEGIN
@@ -12,5 +13,5 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION "public"."touch_drive_item_from_reaction"() FROM PUBLIC, "anon";
-GRANT EXECUTE ON FUNCTION "public"."touch_drive_item_from_reaction"() TO "authenticated", "postgres", "service_role";
+REVOKE ALL ON FUNCTION "public"."touch_drive_item_from_reaction"() FROM PUBLIC, "anon", "authenticated";
+GRANT EXECUTE ON FUNCTION "public"."touch_drive_item_from_reaction"() TO "postgres", "service_role";

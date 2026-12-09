@@ -131,6 +131,7 @@ DECLARE
     'public.device_purge_dead_sessions()',
     'public.session_is_live(uuid)',
     'public.game_update_question_status()',
+    'public.touch_drive_item_from_reaction()',
     'public.notification_outbox_claim(text, integer, integer)',
     'public.notification_outbox_enqueue(integer, integer, text, text, jsonb, text, integer, timestamp with time zone)',
     'public.media_complete_drive_upload(integer, integer, text, text, text, text, bigint, jsonb)'

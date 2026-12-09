@@ -11,9 +11,11 @@
 --
 -- Any failed assertion raises an exception and aborts the script.
 --
--- The four partnership-scoped tables share the same policy shape, so a table
--- that silently dropped out of the sweep would go unnoticed if the leak check
--- only looked at one of them. Every table is therefore probed on its own.
+-- The three partnership-scoped tables that still carry a FOR ALL policy share
+-- the same shape, so a table that silently dropped out of the sweep would go
+-- unnoticed if the leak check only looked at one of them. Every table is
+-- therefore probed on its own. (drive_items is read-only for clients since todo
+-- 39.2 and is covered by drive_items_client_read_only.test.sql.)
 -- =============================================================================
 
 BEGIN;
@@ -76,11 +78,6 @@ INSERT INTO public.partnerships (id, user_id_1, user_id_2, status, cancel_reques
   (9002, 9001, 9003, 'pending',   NULL, NULL),
   (9003, 9001, 9004, 'cancelled', 9001, now() + interval '7 days');
 
-INSERT INTO public.drive_items (id, type, name, partnership_id) VALUES
-  (9010, 'image', 'accepted-photo.png',  9001),
-  (9011, 'image', 'pending-photo.png',   9002),
-  (9012, 'image', 'cancelled-photo.png', 9003);
-
 INSERT INTO public.bucket_items (id, text, partnership_id) VALUES
   (9020, 'accepted-bucket',  9001),
   (9021, 'pending-bucket',   9002),
@@ -107,8 +104,7 @@ INSERT INTO public.game_question_bank (question_code, locale, text) VALUES
 -- leak assertion satisfied for the wrong reason.
 DO $$
 BEGIN
-  IF (SELECT count(*) FROM public.drive_items    WHERE id IN (9010, 9011, 9012)) <> 3
-     OR (SELECT count(*) FROM public.bucket_items   WHERE id IN (9020, 9021, 9022)) <> 3
+  IF (SELECT count(*) FROM public.bucket_items   WHERE id IN (9020, 9021, 9022)) <> 3
      OR (SELECT count(*) FROM public.missyou        WHERE id IN (9030, 9031, 9032)) <> 3
      OR (SELECT count(*) FROM public.game_questions WHERE id IN (9040, 9041, 9042)) <> 3 THEN
     RAISE EXCEPTION 'fixture failed: the shared-row fixtures are incomplete';
@@ -129,21 +125,15 @@ SET LOCAL request.jwt.claims TO '{"sub":"00000000-0000-0000-0000-000000000001"}'
 -- A. writes into the accepted partnership still work (no regression).
 --    The row counts are what is asserted: a write that RLS filtered out would
 --    not raise, so checking only for "no exception" would pass either way.
+--    drive_items is no longer writable by clients (todo 39.2); it is covered by
+--    drive_items_client_read_only.test.sql.
 DO $$
 DECLARE
   v_rows  int;
   v_rows2 int;
   v_rows3 int;
-  v_rows4 int;
   v_state text;
 BEGIN
-  v_state := pg_temp.rls_try($q$
-    INSERT INTO public.drive_items (id, type, name, partnership_id)
-    VALUES (9110, 'image', 'accepted-new.png', 9001)$q$);
-  IF v_state IS NOT NULL THEN
-    RAISE EXCEPTION 'A failed: drive_items insert into the accepted partnership raised %', v_state;
-  END IF;
-
   v_state := pg_temp.rls_try($q$
     INSERT INTO public.bucket_items (id, text, partnership_id)
     VALUES (9111, 'accepted-new-bucket', 9001)$q$);
@@ -164,10 +154,9 @@ BEGIN
     RAISE EXCEPTION 'A failed: game_questions insert into the accepted partnership raised %', v_state;
   END IF;
 
-  -- All four rows must actually be visible to alice, otherwise the inserts
+  -- All three rows must actually be visible to alice, otherwise the inserts
   -- were no-ops.
-  IF (SELECT count(*) FROM public.drive_items    WHERE id = 9110) <> 1
-     OR (SELECT count(*) FROM public.bucket_items   WHERE id = 9111) <> 1
+  IF (SELECT count(*) FROM public.bucket_items   WHERE id = 9111) <> 1
      OR (SELECT count(*) FROM public.missyou        WHERE id = 9112) <> 1
      OR (SELECT count(*) FROM public.game_questions WHERE id = 9113) <> 1 THEN
     RAISE EXCEPTION 'A failed: a row inserted into the accepted partnership is not readable back';
@@ -181,12 +170,6 @@ BEGIN
   IF v_state IS DISTINCT FROM '23505' THEN
     RAISE EXCEPTION 'A failed: a second active game question gave %, expected 23505',
       coalesce(v_state, 'no error (the insert was allowed)');
-  END IF;
-
-  UPDATE public.drive_items    SET name = 'renamed.png'     WHERE id = 9010;
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
-  IF v_rows <> 1 THEN
-    RAISE EXCEPTION 'A failed: drive_items update matched % row(s)', v_rows;
   END IF;
 
   UPDATE public.bucket_items   SET done = true              WHERE id = 9020;
@@ -207,42 +190,31 @@ BEGIN
     RAISE EXCEPTION 'A failed: game_questions update matched % row(s)', v_rows;
   END IF;
 
-  DELETE FROM public.drive_items    WHERE id = 9110;
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
   DELETE FROM public.bucket_items   WHERE id = 9111;
-  GET DIAGNOSTICS v_rows2 = ROW_COUNT;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
   DELETE FROM public.missyou        WHERE id = 9112;
-  GET DIAGNOSTICS v_rows3 = ROW_COUNT;
+  GET DIAGNOSTICS v_rows2 = ROW_COUNT;
   DELETE FROM public.game_questions WHERE id = 9113;
-  GET DIAGNOSTICS v_rows4 = ROW_COUNT;
+  GET DIAGNOSTICS v_rows3 = ROW_COUNT;
 
-  IF v_rows <> 1 OR v_rows2 <> 1 OR v_rows3 <> 1 OR v_rows4 <> 1 THEN
-    RAISE EXCEPTION 'A failed: delete matched %, %, %, % row(s) (expected 1 each)',
-      v_rows, v_rows2, v_rows3, v_rows4;
+  IF v_rows <> 1 OR v_rows2 <> 1 OR v_rows3 <> 1 THEN
+    RAISE EXCEPTION 'A failed: delete matched %, %, % row(s) (expected 1 each)',
+      v_rows, v_rows2, v_rows3;
   END IF;
 
-  IF (SELECT count(*) FROM public.drive_items    WHERE id IN (9110, 9111, 9112, 9113)) <> 0
-     OR (SELECT count(*) FROM public.bucket_items   WHERE id IN (9110, 9111, 9112, 9113)) <> 0
-     OR (SELECT count(*) FROM public.missyou        WHERE id IN (9110, 9111, 9112, 9113)) <> 0
-     OR (SELECT count(*) FROM public.game_questions WHERE id IN (9110, 9111, 9112, 9113)) <> 0 THEN
+  IF (SELECT count(*) FROM public.bucket_items   WHERE id IN (9111, 9112, 9113)) <> 0
+     OR (SELECT count(*) FROM public.missyou        WHERE id IN (9111, 9112, 9113)) <> 0
+     OR (SELECT count(*) FROM public.game_questions WHERE id IN (9111, 9112, 9113)) <> 0 THEN
     RAISE EXCEPTION 'A failed: a delete did not remove the row';
   END IF;
 END $$;
 
--- B. INSERT into a pending partnership must be rejected with 42501 on all four
---    tables, and the leak check must cover all four tables too.
+-- B. INSERT into a pending partnership must be rejected with 42501 on all three
+--    tables, and the leak check must cover all three tables too.
 DO $$
 DECLARE
   v_state text;
 BEGIN
-  v_state := pg_temp.rls_try($q$
-    INSERT INTO public.drive_items (id, type, name, partnership_id)
-    VALUES (9120, 'image', 'pending-insert.png', 9002)$q$);
-  IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'B failed: drive_items insert into pending partnership gave %, expected 42501',
-      coalesce(v_state, 'no error (the insert was allowed)');
-  END IF;
-
   v_state := pg_temp.rls_try($q$
     INSERT INTO public.bucket_items (id, text, partnership_id)
     VALUES (9121, 'pending-insert', 9002)$q$);
@@ -272,14 +244,6 @@ DO $$
 DECLARE
   v_state text;
 BEGIN
-  v_state := pg_temp.rls_try($q$
-    INSERT INTO public.drive_items (id, type, name, partnership_id)
-    VALUES (9130, 'image', 'cancelled-insert.png', 9003)$q$);
-  IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'C failed: drive_items insert into cancelled partnership gave %, expected 42501',
-      coalesce(v_state, 'no error (the insert was allowed)');
-  END IF;
-
   v_state := pg_temp.rls_try($q$
     INSERT INTO public.bucket_items (id, text, partnership_id)
     VALUES (9131, 'cancelled-insert', 9003)$q$);
@@ -311,13 +275,6 @@ DECLARE
   v_state text;
 BEGIN
   v_state := pg_temp.rls_try($q$
-    UPDATE public.drive_items SET partnership_id = 9002 WHERE id = 9010$q$);
-  IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'D failed: drive_items moved into pending partnership gave %, expected 42501',
-      coalesce(v_state, 'no error (the update was allowed)');
-  END IF;
-
-  v_state := pg_temp.rls_try($q$
     UPDATE public.bucket_items SET partnership_id = 9003 WHERE id = 9020$q$);
   IF v_state IS DISTINCT FROM '42501' THEN
     RAISE EXCEPTION 'D failed: bucket_items moved into cancelled partnership gave %, expected 42501',
@@ -339,8 +296,7 @@ BEGIN
   END IF;
 
   -- The moves must not have partially applied on any table.
-  IF (SELECT partnership_id FROM public.drive_items    WHERE id = 9010) IS DISTINCT FROM 9001
-     OR (SELECT partnership_id FROM public.bucket_items   WHERE id = 9020) IS DISTINCT FROM 9001
+  IF (SELECT partnership_id FROM public.bucket_items   WHERE id = 9020) IS DISTINCT FROM 9001
      OR (SELECT partnership_id FROM public.missyou        WHERE id = 9030) IS DISTINCT FROM 9001
      OR (SELECT partnership_id FROM public.game_questions WHERE id = 9040) IS DISTINCT FROM 9001 THEN
     RAISE EXCEPTION 'D failed: a partnership_id changed despite the rejection';
@@ -353,20 +309,17 @@ END $$;
 RESET ROLE;
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.drive_items    WHERE id IN (9120, 9130))
-     OR EXISTS (SELECT 1 FROM public.bucket_items   WHERE id IN (9121, 9131))
+  IF EXISTS (SELECT 1 FROM public.bucket_items   WHERE id IN (9121, 9131))
      OR EXISTS (SELECT 1 FROM public.missyou        WHERE id IN (9122, 9132))
      OR EXISTS (SELECT 1 FROM public.game_questions WHERE id IN (9123, 9133)) THEN
     RAISE EXCEPTION 'B/C failed: a blocked row was persisted';
   END IF;
-  IF (SELECT partnership_id FROM public.drive_items    WHERE id = 9011) IS DISTINCT FROM 9002
-     OR (SELECT partnership_id FROM public.bucket_items   WHERE id = 9021) IS DISTINCT FROM 9002
+  IF (SELECT partnership_id FROM public.bucket_items   WHERE id = 9021) IS DISTINCT FROM 9002
      OR (SELECT partnership_id FROM public.missyou        WHERE id = 9031) IS DISTINCT FROM 9002
      OR (SELECT partnership_id FROM public.game_questions WHERE id = 9041) IS DISTINCT FROM 9002 THEN
     RAISE EXCEPTION 'D failed: a pending-partnership row was modified';
   END IF;
-  IF (SELECT partnership_id FROM public.drive_items    WHERE id = 9012) IS DISTINCT FROM 9003
-     OR (SELECT partnership_id FROM public.bucket_items   WHERE id = 9022) IS DISTINCT FROM 9003
+  IF (SELECT partnership_id FROM public.bucket_items   WHERE id = 9022) IS DISTINCT FROM 9003
      OR (SELECT partnership_id FROM public.missyou        WHERE id = 9032) IS DISTINCT FROM 9003
      OR (SELECT partnership_id FROM public.game_questions WHERE id = 9042) IS DISTINCT FROM 9003 THEN
     RAISE EXCEPTION 'D failed: a cancelled-partnership row was modified';
@@ -382,9 +335,6 @@ DO $$
 DECLARE
   v_state text;
 BEGIN
-  IF (SELECT count(*) FROM public.drive_items)    <> 0 THEN
-    RAISE EXCEPTION 'anon failed: drive_items visible';
-  END IF;
   IF (SELECT count(*) FROM public.bucket_items)   <> 0 THEN
     RAISE EXCEPTION 'anon failed: bucket_items visible';
   END IF;
@@ -396,10 +346,10 @@ BEGIN
   END IF;
 
   v_state := pg_temp.rls_try($q$
-    INSERT INTO public.drive_items (id, type, name, partnership_id)
-    VALUES (9140, 'image', 'anon-insert.png', 9001)$q$);
+    INSERT INTO public.bucket_items (id, text, partnership_id)
+    VALUES (9141, 'anon-insert', 9001)$q$);
   IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'anon failed: insert into drive_items gave %, expected 42501',
+    RAISE EXCEPTION 'anon failed: insert into bucket_items gave %, expected 42501',
       coalesce(v_state, 'no error (the insert was allowed)');
   END IF;
 END $$;
@@ -413,8 +363,8 @@ DO $$
 DECLARE
   v_rows int;
 BEGIN
-  IF (SELECT count(*) FROM public.drive_items WHERE id IN (9010, 9011, 9012)) <> 3 THEN
-    RAISE EXCEPTION 'I failed: service_role lost drive_items access';
+  IF (SELECT count(*) FROM public.bucket_items WHERE id IN (9020, 9021, 9022)) <> 3 THEN
+    RAISE EXCEPTION 'I failed: service_role lost bucket_items access';
   END IF;
 
   INSERT INTO public.bucket_items (id, text, partnership_id) VALUES (9150, 'svc-pending', 9002);
@@ -423,22 +373,16 @@ BEGIN
     RAISE EXCEPTION 'I failed: service_role insert into the pending partnership matched % row(s)', v_rows;
   END IF;
 
-  UPDATE public.drive_items SET partnership_id = 9002 WHERE id = 9011;
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
-  IF v_rows <> 1 THEN
-    RAISE EXCEPTION 'I failed: service_role update matched % row(s)', v_rows;
-  END IF;
-
   DELETE FROM public.bucket_items WHERE id = 9150;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   IF v_rows <> 1 THEN
     RAISE EXCEPTION 'I failed: service_role delete matched % row(s)', v_rows;
   END IF;
 
-  UPDATE public.drive_items SET partnership_id = 9001 WHERE id = 9011;
+  UPDATE public.bucket_items SET text = 'svc-edit' WHERE id = 9020;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   IF v_rows <> 1 THEN
-    RAISE EXCEPTION 'I failed: service_role restore update matched % row(s)', v_rows;
+    RAISE EXCEPTION 'I failed: service_role update matched % row(s)', v_rows;
   END IF;
 END $$;
 
