@@ -8,8 +8,8 @@ CREATE TABLE "public"."game_questions" (
   "user_id_b"      integer,
   CONSTRAINT "game_questions_pkey" PRIMARY KEY (id),
   CONSTRAINT "game_questions_partnership_id_fkey" FOREIGN KEY (partnership_id) REFERENCES public.partnerships(id) ON DELETE CASCADE,
-  CONSTRAINT "game_questions_user_id_a_fkey" FOREIGN KEY (user_id_a) REFERENCES public.users(id),
-  CONSTRAINT "game_questions_user_id_b_fkey" FOREIGN KEY (user_id_b) REFERENCES public.users(id)
+  CONSTRAINT "game_questions_user_id_a_fkey" FOREIGN KEY (user_id_a) REFERENCES public.users(id) ON DELETE CASCADE,
+  CONSTRAINT "game_questions_user_id_b_fkey" FOREIGN KEY (user_id_b) REFERENCES public.users(id) ON DELETE CASCADE
 );
 
 ALTER TABLE "public"."game_questions"
