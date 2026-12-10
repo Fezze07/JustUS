@@ -17,4 +17,6 @@ CREATE VIEW "public"."v_drive_dashboard" WITH (security_invoker=true) AS  SELECT
    FROM public.drive_items d
   WHERE public.partnership_is_member(d.partnership_id);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."v_drive_dashboard" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL PRIVILEGES ON TABLE "public"."v_drive_dashboard" FROM PUBLIC, "anon", "authenticated";
+
+GRANT SELECT ON TABLE "public"."v_drive_dashboard" TO "anon", "authenticated";

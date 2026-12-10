@@ -37,8 +37,8 @@ This document presents the reverse-engineering analysis of the **Supabase Postgr
 - **Triggers:** `set_public_users_updated_at` (BEFORE UPDATE EXECUTE `util_set_updated_at()`), `guard_public_users_identity` (BEFORE UPDATE EXECUTE `users_guard_identity()`) — rejects any client change to `auth_id` or `email` (`API-VALIDATION-015` / SQLSTATE `42501`); `postgres` and `service_role` may still write them
 - **RLS Policies:**
   - `users_select_self` (FOR SELECT, `TO authenticated`, USING `auth_id = (SELECT auth.uid())`)
-  - `users_insert_self` (FOR INSERT WITH CHECK `(SELECT auth.uid()) = auth_id`)
-  - `users_update_self` (FOR UPDATE USING + WITH CHECK `id = user_current_id()`; the `guard_public_users_identity` trigger pins `auth_id` / `email`)
+  - `users_insert_service_role` (FOR INSERT, `TO service_role`, WITH CHECK `true`)
+- **Grants:** read-only for clients since 39.6 — `anon` and `authenticated` hold `SELECT` only; `user_create_from_auth()` provisions rows, and `postgres`/`service_role` keep full access. `users_id_seq` is closed to client roles.
 
 #### `user_profiles`
 - **SQL Source:** `supabase/schemas/public/tables/user_profiles.sql`
@@ -110,7 +110,7 @@ This document presents the reverse-engineering analysis of the **Supabase Postgr
 #### `game_question_bank`, `game_questions` & `game_answers`
 - **SQL Source:** `game_question_bank.sql`, `game_questions.sql`, `game_answers.sql`
 - **`game_question_bank`:** `question_code` (`text` NOT NULL), `locale` (`text` NOT NULL), `text` (`text` NOT NULL), `created_at` (`timestamp with time zone`, DEFAULT `now()`), `updated_at` (`timestamp with time zone`, DEFAULT `now()`). PRIMARY KEY `(question_code, locale)`. Trigger `set_public_game_question_bank_updated_at` (BEFORE UPDATE).
-- **`game_question_bank` RLS:** `game_question_bank_read_all` (FOR SELECT, `TO PUBLIC`, `USING (true)`) — the static, world-readable question catalog. No INSERT/UPDATE/DELETE policy exists, so client roles cannot write it.
+- **`game_question_bank` RLS:** `game_question_bank_read_all` (FOR SELECT, `TO PUBLIC`, `USING (true)`) — the static, world-readable question catalog. No INSERT/UPDATE/DELETE policy exists, and `anon`/`authenticated` hold `SELECT` only, so client roles cannot write it.
 - **`game_questions`:** `id` (`integer`, PK, DEFAULT `nextval('game_questions_id_seq'::regclass)`), `created_at` (`timestamp with time zone`, DEFAULT `now()`), `partnership_id` (`integer`, FK -> `partnerships.id` ON DELETE CASCADE), `question_code` (`text`), `status` (`text`, DEFAULT `'pending'`), `user_id_a` / `user_id_b` (`integer`, FK -> `users.id` ON DELETE CASCADE). Indexes on `partnership_id`, `user_id_a`, `user_id_b`, `question_code`, plus partial unique index `idx_game_questions_one_active_per_partnership` on `(partnership_id) WHERE (status IS DISTINCT FROM 'both_answered')`.
 - **`game_questions` RLS:** `game_questions_related_select` (SELECT, `TO authenticated`, `USING public.partnership_is_member(partnership_id)`). Direct client writes are denied: the table grants only `SELECT` to `authenticated`, and rows are written only by the `SECURITY DEFINER` `game_get_or_create_question()` RPC. `game_update_question_status()` is `SECURITY DEFINER`, so the `game_answers` trigger can still set the parent status to `both_answered`.
 - **`game_answers`:** `game_id` (`integer`, FK -> `game_questions.id` ON DELETE CASCADE), `user_id` (`integer`, FK -> `users.id` ON DELETE CASCADE), `selected_option` (`integer`), `created_at` / `updated_at` (`timestamp with time zone`). PRIMARY KEY: `(game_id, user_id)`. Trigger `tr_game_answers_update_question_status` (AFTER INSERT OR UPDATE -> `game_update_question_status()` sets the parent `game_questions.status` to `'both_answered'` once both partners have answered).
@@ -148,6 +148,7 @@ This document presents the reverse-engineering analysis of the **Supabase Postgr
 #### `roles`, `user_roles`
 - **`roles`:** `id` (`bigint`, PK), `name` (`text` NOT NULL UNIQUE).
 - **`user_roles`:** `user_id` (FK -> `users.id` ON DELETE CASCADE), `role_id` (FK -> `roles.id` ON DELETE CASCADE), PRIMARY KEY `(user_id, role_id)`.
+- **RLS & grants:** `roles` (`Public read access`) and `user_roles` (`Users can view their own roles`) are read-only for clients: `anon`/`authenticated` hold `SELECT` only since 39.6, and role assignment runs through `user_create_from_auth()` / `service_role`.
 
 ---
 
@@ -169,11 +170,13 @@ All five log tables carry a btree index on `created_at`, and `request_nonces` ca
 - **SQL Source:** `supabase/schemas/public/views/v_active_partnership.sql`
 - **Security:** `WITH (security_invoker = true)`.
 - **Query:** Joins `partnerships` and `user_profiles` to expose active partner details for `user_current_id()`, including the shared `couple_emojis` value. The partner's `users` row is not read; `partner_id` is derived from `user_id_1`/`user_id_2`.
+- **Grants:** read-only for clients since 39.6 — `anon`/`authenticated` hold `SELECT` only.
 
 ### 2. `v_drive_dashboard`
 - **SQL Source:** `supabase/schemas/public/views/v_drive_dashboard.sql`
 - **Security:** `WITH (security_invoker = true)`.
 - **Query:** Joins `drive_items` with `favorites` and the aggregated `drive_item_reactions` / `emojis` reactions, filtered by active partnership.
+- **Grants:** read-only for clients since 39.6 — `anon`/`authenticated` hold `SELECT` only.
 
 ---
 

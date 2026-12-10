@@ -23,4 +23,6 @@ CREATE VIEW "public"."v_active_partnership" WITH (security_invoker=true) AS
   WHERE ((p.user_id_1 = public.user_current_id()) OR (p.user_id_2 = public.user_current_id()))
     AND (p.status::text = 'accepted'::text);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."v_active_partnership" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL PRIVILEGES ON TABLE "public"."v_active_partnership" FROM PUBLIC, "anon", "authenticated";
+
+GRANT SELECT ON TABLE "public"."v_active_partnership" TO "anon", "authenticated";

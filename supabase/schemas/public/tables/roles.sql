@@ -13,4 +13,6 @@ CREATE POLICY "Public read access" ON "public"."roles"
   TO PUBLIC
   USING (true);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."roles" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL PRIVILEGES ON TABLE "public"."roles" FROM PUBLIC, "anon", "authenticated";
+
+GRANT SELECT ON TABLE "public"."roles" TO "anon", "authenticated";

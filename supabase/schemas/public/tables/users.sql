@@ -25,11 +25,6 @@ CREATE TRIGGER guard_public_users_identity
   FOR EACH ROW
   EXECUTE FUNCTION public.users_guard_identity();
 
-CREATE POLICY "users_insert_self" ON "public"."users"
-  FOR INSERT
-  TO "authenticated"
-  WITH CHECK ((( SELECT auth.uid() AS uid) = auth_id));
-
 CREATE POLICY "users_insert_service_role" ON "public"."users"
   FOR INSERT
   TO "service_role"
@@ -40,12 +35,8 @@ CREATE POLICY "users_select_self" ON "public"."users"
   TO "authenticated"
   USING ((auth_id = ( SELECT auth.uid() AS uid)));
 
-CREATE POLICY "users_update_self" ON "public"."users"
-  FOR UPDATE
-  TO "authenticated"
-  USING ((id = public.user_current_id()))
-  WITH CHECK ((id = public.user_current_id()));
+REVOKE ALL PRIVILEGES ON TABLE "public"."users" FROM PUBLIC, "anon", "authenticated";
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."users" TO "anon", "authenticated", "postgres", "service_role";
+GRANT SELECT ON TABLE "public"."users" TO "anon", "authenticated";
 
 COMMENT ON COLUMN "public"."users"."auth_id" IS 'References auth.users(id)';

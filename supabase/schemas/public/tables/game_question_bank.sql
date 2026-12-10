@@ -20,4 +20,6 @@ CREATE POLICY "game_question_bank_read_all" ON "public"."game_question_bank"
   TO PUBLIC
   USING (true);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."game_question_bank" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL PRIVILEGES ON TABLE "public"."game_question_bank" FROM PUBLIC, "anon", "authenticated";
+
+GRANT SELECT ON TABLE "public"."game_question_bank" TO "anon", "authenticated";

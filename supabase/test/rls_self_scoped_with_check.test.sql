@@ -178,7 +178,8 @@ BEGIN
   END IF;
 END $$;
 
--- B. users: cannot reassign id; non-key edits allowed
+-- B. users: client writes are denied at the grant layer (read-only since 39.6);
+--    the identity columns and the row stay untouched.
 DO $$
 DECLARE
   v_state text;
@@ -226,7 +227,12 @@ BEGIN
     RAISE EXCEPTION 'B failed: identity columns changed despite the rejections';
   END IF;
 
-  UPDATE public.users SET updated_at = now() WHERE id = 9001;
+  v_state := pg_temp.rls_try($q$
+    UPDATE public.users SET updated_at = now() WHERE id = 9001$q$);
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'B failed: users client update gave %, expected 42501',
+      coalesce(v_state, 'no error (the update was allowed)');
+  END IF;
   IF (SELECT id FROM public.users WHERE id = 9001) IS DISTINCT FROM 9001 THEN
     RAISE EXCEPTION 'B failed: users.id changed during a non-key update';
   END IF;

@@ -23,4 +23,6 @@ CREATE POLICY "Users can view their own roles" ON "public"."user_roles"
   TO "authenticated"
   USING ((user_id = public.user_current_id()));
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."user_roles" TO "anon", "authenticated", "postgres", "service_role";
+REVOKE ALL PRIVILEGES ON TABLE "public"."user_roles" FROM PUBLIC, "anon", "authenticated";
+
+GRANT SELECT ON TABLE "public"."user_roles" TO "anon", "authenticated";

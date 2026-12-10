@@ -258,22 +258,24 @@ END $$;
 -- ---------------------------------------------------------------------------
 -- G. no user may write another user's row
 --
---   Two distinct mechanisms, and the test must distinguish them:
---     * a row-scoped policy (USING ...) makes the row INVISIBLE, so the
---       statement succeeds and matches 0 rows. Asserting 42501 here would be
---       wrong; asserting a changed row would be the real failure.
---     * a WITH CHECK on the new row raises 42501 (insufficient_privilege).
---       Any other SQLSTATE means RLS was not what stopped it.
+--   `users` is read-only for clients since 39.6, so every client write is
+--   rejected at the grant layer with 42501. `user_profiles` still enforces the
+--   same rule through RLS: a row-scoped policy makes another user's row
+--   invisible (0 rows), while a WITH CHECK on the new row raises 42501.
 -- ---------------------------------------------------------------------------
 DO $$
 DECLARE
-  v_rows int;
+  v_state text;
 BEGIN
-  UPDATE public.users SET email = 'hijacked@rls-test.local' WHERE id = 9002;
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  BEGIN
+    UPDATE public.users SET email = 'hijacked@rls-test.local' WHERE id = 9002;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE;
+  END;
 
-  IF v_rows <> 0 THEN
-    RAISE EXCEPTION 'G failed: the update reached % row(s) of another user', v_rows;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'G failed: updating another user''s users row gave %, expected 42501',
+      coalesce(v_state, 'no error (the update was allowed)');
   END IF;
 END $$;
 
@@ -289,17 +291,20 @@ BEGIN
   END IF;
 END $$;
 
--- No DELETE policy exists on either table, so the row is filtered out: the
--- statement is a no-op, and the caller's own row must survive it.
+-- `users` has no client DELETE grant, so the caller's own row survives too.
 DO $$
 DECLARE
-  v_rows int;
+  v_state text;
 BEGIN
-  DELETE FROM public.users WHERE id = 9001;
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  BEGIN
+    DELETE FROM public.users WHERE id = 9001;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE;
+  END;
 
-  IF v_rows <> 0 THEN
-    RAISE EXCEPTION 'G failed: delete reached % row(s) of users', v_rows;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'G failed: deleting from users gave %, expected 42501',
+      coalesce(v_state, 'no error (the delete was allowed)');
   END IF;
 END $$;
 
@@ -514,17 +519,20 @@ BEGIN
   END IF;
 END $$;
 
--- Like G, an UPDATE against a row the caller cannot see is silently filtered,
--- so the assertion is on the row count, not on an error.
+-- `users` has no client UPDATE grant, so anon is rejected at the grant layer.
 DO $$
 DECLARE
-  v_rows int;
+  v_state text;
 BEGIN
-  UPDATE public.users SET email = 'anon-edit@rls-test.local' WHERE id = 9001;
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  BEGIN
+    UPDATE public.users SET email = 'anon-edit@rls-test.local' WHERE id = 9001;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE;
+  END;
 
-  IF v_rows <> 0 THEN
-    RAISE EXCEPTION 'I failed: anon update reached % users row(s)', v_rows;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'I failed: anon update of users gave %, expected 42501',
+      coalesce(v_state, 'no error (the update was allowed)');
   END IF;
 END $$;
 

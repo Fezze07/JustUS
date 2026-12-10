@@ -524,8 +524,7 @@ BEGIN
       ('user_profiles',       'profiles_insert_self'),
       ('user_profiles',       'profiles_update_self'),
       ('user_roles',          'Users can view their own roles'),
-      ('users',               'users_insert_self'),
-      ('users',               'users_update_self')
+      ('users',               'users_select_self')
     ) AS t(tbl, pol)
   LOOP
     SELECT count(*) INTO v_count
@@ -665,6 +664,109 @@ BEGIN
   END IF;
 END $$;
 
+-- ---------------------------------------------------------------------------
+-- 13: read-only client objects.
+--
+--     39.6 turned game_question_bank, roles, user_roles, users and the two
+--     security_invoker views into SELECT-only objects for clients, removed the
+--     self INSERT/UPDATE policies on users, and closed users_id_seq. postgres
+--     and service_role keep the full set for provisioning, triggers and the
+--     backend.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  r        record;
+  v_role   text;
+  v_priv   text;
+  v_count  int;
+  v_bad    text := '';
+BEGIN
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('game_question_bank'), ('roles'), ('user_roles'), ('users'),
+      ('v_active_partnership'), ('v_drive_dashboard')
+    ) AS t(obj)
+  LOOP
+    FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated']
+    LOOP
+      IF NOT has_table_privilege(v_role, format('public.%I', r.obj), 'SELECT') THEN
+        v_bad := v_bad || r.obj || ' ' || v_role || ' missing SELECT, ';
+      END IF;
+
+      FOREACH v_priv IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE',
+                                    'REFERENCES', 'TRIGGER', 'MAINTAIN']
+      LOOP
+        IF has_table_privilege(v_role, format('public.%I', r.obj), v_priv) THEN
+          v_bad := v_bad || r.obj || ' ' || v_role || ' still has ' || v_priv || ', ';
+        END IF;
+      END LOOP;
+    END LOOP;
+
+    FOREACH v_role IN ARRAY ARRAY['service_role', 'postgres']
+    LOOP
+      FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE',
+                                    'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']
+      LOOP
+        IF NOT has_table_privilege(v_role, format('public.%I', r.obj), v_priv) THEN
+          v_bad := v_bad || r.obj || ' ' || v_role || ' missing ' || v_priv || ', ';
+        END IF;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+
+  -- users keeps only the service_role provisioning policy and self read.
+  SELECT count(*) INTO v_count
+  FROM pg_policies
+  WHERE schemaname = 'public' AND tablename = 'users'
+    AND policyname IN ('users_insert_self', 'users_update_self');
+
+  IF v_count <> 0 THEN
+    v_bad := v_bad || 'users still has a removed self-write policy, ';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'users'
+      AND policyname = 'users_insert_service_role'
+      AND roles::text LIKE '%service_role%'
+  ) THEN
+    v_bad := v_bad || 'users_insert_service_role is missing, ';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'users'
+      AND policyname = 'users_select_self'
+      AND roles::text LIKE '%authenticated%'
+  ) THEN
+    v_bad := v_bad || 'users_select_self is missing, ';
+  END IF;
+
+  FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated']
+  LOOP
+    FOREACH v_priv IN ARRAY ARRAY['SELECT', 'UPDATE', 'USAGE']
+    LOOP
+      IF has_sequence_privilege(v_role, 'public.users_id_seq', v_priv) THEN
+        v_bad := v_bad || v_role || ' still has users_id_seq ' || v_priv || ', ';
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  FOREACH v_role IN ARRAY ARRAY['service_role', 'postgres']
+  LOOP
+    FOREACH v_priv IN ARRAY ARRAY['SELECT', 'UPDATE', 'USAGE']
+    LOOP
+      IF NOT has_sequence_privilege(v_role, 'public.users_id_seq', v_priv) THEN
+        v_bad := v_bad || v_role || ' missing users_id_seq ' || v_priv || ', ';
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  IF v_bad <> '' THEN
+    RAISE EXCEPTION '13 failed: read-only object privilege mismatch: %', v_bad;
+  END IF;
+END $$;
+
 ROLLBACK;
 
-SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only, 11 identity policies authenticated-only, 12 backend-only tables and sequence closed to clients)' AS result;
+SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only, 11 identity policies authenticated-only, 12 backend-only tables and sequence closed to clients, 13 read-only tables/views/sequence)' AS result;
