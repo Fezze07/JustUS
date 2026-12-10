@@ -58,3 +58,5 @@ REVOKE INSERT ON TABLE "public"."partnerships" FROM "anon";
 GRANT DELETE, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."partnerships" TO "anon", "authenticated", "postgres", "service_role";
 GRANT INSERT ON TABLE "public"."partnerships" TO "authenticated", "postgres", "service_role";
 REVOKE DELETE, TRUNCATE ON TABLE "public"."partnerships" FROM "anon";
+
+REVOKE TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON TABLE "public"."partnerships" FROM "anon", "authenticated";

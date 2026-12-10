@@ -21,3 +21,5 @@ CREATE POLICY "favorites_own" ON "public"."favorites"
   WHERE ((drive_items.id = favorites.item_id) AND public.partnership_is_member(drive_items.partnership_id)))));
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."favorites" TO "anon", "authenticated", "postgres", "service_role";
+
+REVOKE TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON TABLE "public"."favorites" FROM "anon", "authenticated";

@@ -161,6 +161,25 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
+-- A0: the tables swept in A keep their anon SELECT grant, so the 0-row result
+--     proves RLS filtering rather than a missing privilege. Tables that deny at
+--     the grant layer are covered separately in A2-A5.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  v_table text;
+BEGIN
+  FOREACH v_table IN ARRAY ARRAY['users', 'user_profiles', 'partnerships',
+                                 'bucket_items', 'game_answers', 'favorites',
+                                 'drive_item_reactions', 'user_roles']
+  LOOP
+    IF NOT has_table_privilege('anon', format('public.%I', v_table), 'SELECT') THEN
+      RAISE EXCEPTION 'A0 failed: anon has no SELECT on %, so section A cannot distinguish RLS filtering from a grant denial', v_table;
+    END IF;
+  END LOOP;
+END $$;
+
+-- ---------------------------------------------------------------------------
 -- A: as anon, every seeded user-data table reads empty
 -- ---------------------------------------------------------------------------
 SET LOCAL ROLE anon;
@@ -468,4 +487,4 @@ END $$;
 
 ROLLBACK;
 
-SELECT 'rls-anon-blocked: passed (pre-flight, A 8 seeded tables read empty, A2 user_devices backend-only, A3 drive_items read-only, A4 game_questions/missyou/moods/emojis read-only, A5 backend-only tables closed at the grant layer, B views blocked, C roles readable, D writes denied, E-post)' AS result;
+SELECT 'rls-anon-blocked: passed (pre-flight, A0 anon SELECT grants present before the RLS sweep, A 8 seeded tables read empty, A2 user_devices backend-only, A3 drive_items read-only, A4 game_questions/missyou/moods/emojis read-only, A5 backend-only tables closed at the grant layer, B views blocked, C roles readable, D writes denied, E-post)' AS result;

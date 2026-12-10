@@ -47,7 +47,10 @@
 --   14. new objects created by postgres inherit no PUBLIC/anon/authenticated
 --       default privileges, globally and in public, while service_role keeps
 --       the grants its flows need in public. supabase_admin is platform-managed
---       and keeps its documented baseline (todo 39.7).
+--       and keeps its documented baseline (todo 39.7);
+--   15. the tables clients still write to keep the DML their RLS policies use,
+--       no client role holds TRUNCATE/REFERENCES/TRIGGER/MAINTAIN (TRUNCATE
+--       bypasses RLS), and service_role/postgres keep the full set (todo 39.8).
 -- =============================================================================
 
 BEGIN;
@@ -336,7 +339,8 @@ BEGIN
       v_policy.policyname, v_policy.cmd, v_policy.qual, v_policy.with_check;
   END IF;
 
-  FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']
+  FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE',
+                                'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']
   LOOP
     IF has_table_privilege('anon', 'public.user_devices', v_priv)
        OR has_table_privilege('authenticated', 'public.user_devices', v_priv) THEN
@@ -400,7 +404,8 @@ BEGIN
     v_bad := v_bad || 'authenticated missing SELECT, ';
   END IF;
 
-  FOREACH v_write IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']
+  FOREACH v_write IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE',
+                                 'REFERENCES', 'TRIGGER', 'MAINTAIN']
   LOOP
     IF has_table_privilege('authenticated', 'public.drive_items', v_write)
        OR has_table_privilege('anon', 'public.drive_items', v_write) THEN
@@ -412,7 +417,8 @@ BEGIN
     v_bad := v_bad || 'anon still has SELECT, ';
   END IF;
 
-  FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']
+  FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE',
+                                'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']
   LOOP
     IF NOT has_table_privilege('service_role', 'public.drive_items', v_priv) THEN
       v_bad := v_bad || 'service_role missing ' || v_priv || ', ';
@@ -471,7 +477,8 @@ BEGIN
       v_bad := v_bad || v_table || ' authenticated missing SELECT, ';
     END IF;
 
-    FOREACH v_priv IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']
+    FOREACH v_priv IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE',
+                                  'REFERENCES', 'TRIGGER', 'MAINTAIN']
     LOOP
       IF has_table_privilege('authenticated', 'public.' || v_table, v_priv)
          OR has_table_privilege('anon', 'public.' || v_table, v_priv) THEN
@@ -483,7 +490,8 @@ BEGIN
       v_bad := v_bad || v_table || ' anon still has SELECT, ';
     END IF;
 
-    FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']
+    FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE',
+                                  'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']
     LOOP
       IF NOT has_table_privilege('service_role', 'public.' || v_table, v_priv) THEN
         v_bad := v_bad || v_table || ' service_role missing ' || v_priv || ', ';
@@ -975,6 +983,74 @@ BEGIN
   END IF;
 END $$;
 
+-- ---------------------------------------------------------------------------
+-- 15: the tables clients still write to keep only the DML their policies use.
+--
+--     These are the tables where RLS, not the grant layer, is the control:
+--     authenticated keeps the DML its policies expose (partnerships has no
+--     INSERT policy, user_profiles no DELETE policy, so those grants are not
+--     required). anon keeps SELECT because its read path is RLS-filtered, not
+--     privilege-denied. None of the client roles may hold TRUNCATE, REFERENCES,
+--     TRIGGER or MAINTAIN: TRUNCATE bypasses RLS entirely, and none of the four
+--     is used by any client flow. service_role/postgres keep the full set for
+--     the backend, triggers and migrations.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  r       record;
+  v_role  text;
+  v_priv  text;
+  v_bad   text := '';
+BEGIN
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('bucket_items',         ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
+      ('drive_item_reactions', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
+      ('favorites',            ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
+      ('game_answers',         ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
+      ('user_profiles',        ARRAY['SELECT', 'INSERT', 'UPDATE']),
+      ('partnerships',         ARRAY['SELECT', 'UPDATE', 'DELETE'])
+    ) AS t(tbl, wanted)
+  LOOP
+    FOREACH v_priv IN ARRAY r.wanted::text[]
+    LOOP
+      IF NOT has_table_privilege('authenticated',
+                                 format('public.%I', r.tbl), v_priv) THEN
+        v_bad := v_bad || r.tbl || ' authenticated missing ' || v_priv || ', ';
+      END IF;
+    END LOOP;
+
+    IF NOT has_table_privilege('anon', format('public.%I', r.tbl), 'SELECT') THEN
+      v_bad := v_bad || r.tbl || ' anon lost its RLS-filtered SELECT, ';
+    END IF;
+
+    FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated']
+    LOOP
+      FOREACH v_priv IN ARRAY ARRAY['TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']
+      LOOP
+        IF has_table_privilege(v_role, format('public.%I', r.tbl), v_priv) THEN
+          v_bad := v_bad || r.tbl || ' ' || v_role || ' still has ' || v_priv || ', ';
+        END IF;
+      END LOOP;
+    END LOOP;
+
+    FOREACH v_role IN ARRAY ARRAY['service_role', 'postgres']
+    LOOP
+      FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE',
+                                    'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']
+      LOOP
+        IF NOT has_table_privilege(v_role, format('public.%I', r.tbl), v_priv) THEN
+          v_bad := v_bad || r.tbl || ' ' || v_role || ' missing ' || v_priv || ', ';
+        END IF;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+
+  IF v_bad <> '' THEN
+    RAISE EXCEPTION '15 failed: client-writable privilege mismatch: %', v_bad;
+  END IF;
+END $$;
+
 DROP FUNCTION public.rls_default_acl_probe_fn();
 DROP SEQUENCE public.rls_default_acl_probe_seq;
 DROP TABLE public.rls_default_acl_probe_table;
@@ -982,4 +1058,4 @@ DROP SCHEMA rls_default_acl_probe CASCADE;
 
 ROLLBACK;
 
-SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only, 11 identity policies authenticated-only, 12 backend-only tables and sequence closed to clients, 13 read-only tables/views/sequence, 14 restrictive postgres defaults and platform supabase_admin baseline)' AS result;
+SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only, 11 identity policies authenticated-only, 12 backend-only tables and sequence closed to clients, 13 read-only tables/views/sequence, 14 restrictive postgres defaults and platform supabase_admin baseline, 15 client-writable tables keep DML only)' AS result;

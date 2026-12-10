@@ -53,3 +53,5 @@ CREATE POLICY "drive_item_reactions_update_own" ON "public"."drive_item_reaction
   WHERE ((drive_items.id = drive_item_reactions.item_id) AND public.partnership_is_member(drive_items.partnership_id)))));
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."drive_item_reactions" TO "anon", "authenticated", "postgres", "service_role";
+
+REVOKE TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON TABLE "public"."drive_item_reactions" FROM "anon", "authenticated";

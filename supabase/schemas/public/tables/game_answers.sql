@@ -48,6 +48,8 @@ CREATE POLICY "game_answers_update_own" ON "public"."game_answers"
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."game_answers" TO "anon", "authenticated", "postgres", "service_role";
 
+REVOKE TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON TABLE "public"."game_answers" FROM "anon", "authenticated";
+
 CREATE OR REPLACE TRIGGER tr_game_answers_update_question_status
   AFTER INSERT OR UPDATE ON public.game_answers
   FOR EACH ROW

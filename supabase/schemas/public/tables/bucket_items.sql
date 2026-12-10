@@ -32,3 +32,5 @@ CREATE POLICY "bucket_items_partnership_access" ON "public"."bucket_items"
   WITH CHECK (public.partnership_is_member(partnership_id));
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."bucket_items" TO "anon", "authenticated", "postgres", "service_role";
+
+REVOKE TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON TABLE "public"."bucket_items" FROM "anon", "authenticated";
