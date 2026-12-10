@@ -1,12 +1,17 @@
 const mockDispatchNotification = jest.fn();
+const mockGetReminderCooldown = jest.fn();
 
 jest.mock("../all_imports", () => ({
   asyncHandler: (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next),
   dispatchNotification: (...args) => mockDispatchNotification(...args),
+  getReminderCooldown: (...args) => mockGetReminderCooldown(...args),
   AppError: jest.requireActual("../core/errors/AppError").AppError,
 }));
 
-const { sendNotificationController } = require("../features/notifications/notify.controller");
+const {
+  sendNotificationController,
+  getReminderCooldownController,
+} = require("../features/notifications/notify.controller");
 
 function response() {
   return {
@@ -18,6 +23,7 @@ function response() {
 
 beforeEach(() => {
   mockDispatchNotification.mockReset();
+  mockGetReminderCooldown.mockReset();
 });
 
 test("sendNotificationController returns 202 queued response immediately", async () => {
@@ -150,6 +156,33 @@ test("cooldown metadata is visible even when ENABLE_ERROR_DETAILS is disabled", 
     if (previous === undefined) delete process.env.ENABLE_ERROR_DETAILS;
     else process.env.ENABLE_ERROR_DETAILS = previous;
   }
+});
+
+test("getReminderCooldownController returns the authenticated sender's cooldown", async () => {
+  const availableAt = new Date(Date.now() + 10 * 60_000).toISOString();
+  mockGetReminderCooldown.mockResolvedValueOnce({ availableAt });
+
+  const req = {
+    user: { profileId: 42 },
+    query: { senderId: "99" },
+    body: { senderId: 99 },
+  };
+  const res = response();
+
+  await getReminderCooldownController(req, res, jest.fn());
+
+  expect(mockGetReminderCooldown).toHaveBeenCalledWith(42);
+  expect(res.json).toHaveBeenCalledWith({ success: true, availableAt });
+});
+
+test("getReminderCooldownController returns null when no active cooldown exists", async () => {
+  mockGetReminderCooldown.mockResolvedValueOnce({ availableAt: null });
+
+  const res = response();
+
+  await getReminderCooldownController({ user: { profileId: 42 } }, res, jest.fn());
+
+  expect(res.json).toHaveBeenCalledWith({ success: true, availableAt: null });
 });
 
 test("a deduplicated reminder is a 202, not a cooldown rejection", async () => {

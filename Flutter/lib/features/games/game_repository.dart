@@ -73,6 +73,12 @@ class GameRepository extends BaseRepository {
     );
   }
 
+  /// Reads the sender's authoritative reminder cooldown so the caller can
+  /// restore it after a restart or activity on another device.
+  Future<ResultWrapper<DateTime?>> fetchReminderCooldown() {
+    return ApiService().getReminderCooldown();
+  }
+
   /// Read-only: returns the active question for the couple, or `Success(null)`
   /// when none exists. Never inserts and never notifies the partner — the
   /// "create if missing" behaviour lives in [fetchNewGameQuestion].

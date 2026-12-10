@@ -15,6 +15,7 @@ const { enqueueNotification } = require("./notificationOutbox.service");
 const { triggerNotificationWorker } = require("./notificationWorker");
 
 const FCM_DEVICE_TYPES = new Set(["android", "ios", "web"]);
+const ANSWER_REMINDER_COOLDOWN_MS = 30 * 60 * 1000;
 
 async function safeLogNotification(record) {
   if (typeof logNotification === "function") {
@@ -140,6 +141,30 @@ async function resolveNotificationTarget(type, body, senderId) {
   return { receiverId: partnerId, notificationKey, params };
 }
 
+async function getReminderCooldown(senderId) {
+  const row = assertDbSuccess(
+    await adminSupabase
+      .from("notification_outbox")
+      .select("created_at")
+      .eq("sender_id", senderId)
+      .eq("notification_key", "answerReminder")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    "DB_READ_001"
+  );
+
+  if (!row) return { availableAt: null };
+
+  const availableAtMs =
+    new Date(row.created_at).getTime() + ANSWER_REMINDER_COOLDOWN_MS;
+
+  return {
+    availableAt:
+      availableAtMs > Date.now() ? new Date(availableAtMs).toISOString() : null,
+  };
+}
+
 async function dispatchNotification({ type, senderId, payload, idempotencyKey = null }) {
   const target = await resolveNotificationTarget(type, payload, senderId);
   const { job, deduplicated, cooldown, availableAt } = await enqueueNotification({
@@ -181,6 +206,7 @@ async function dispatchNotification({ type, senderId, payload, idempotencyKey = 
 
 module.exports = {
   dispatchNotification,
+  getReminderCooldown,
   resolveNotificationTarget,
   sendNotificationToUser,
   fetchUserDevices,

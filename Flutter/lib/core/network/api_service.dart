@@ -591,6 +591,17 @@ class ApiService {
     );
   }
 
+  /// Reads the sender's authoritative reminder cooldown. `null` means no
+  /// active cooldown (or the last one already expired).
+  Future<ResultWrapper<DateTime?>> getReminderCooldown() {
+    return _get(
+      ApiRoutes.notifyReminderCooldown,
+      fromJson: (json) =>
+          DateTime.tryParse(json['availableAt']?.toString() ?? ''),
+      label: 'Get Reminder Cooldown',
+    );
+  }
+
   Future<ResultWrapper<Map<String, dynamic>>> acceptPartnershipCancellation({
     required int partnershipId,
   }) {

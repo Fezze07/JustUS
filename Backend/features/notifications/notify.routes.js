@@ -1,7 +1,7 @@
 const express = require("express");
 
 const router = express.Router();
-const { sendNotificationController } = require("../../all_imports");
+const { sendNotificationController, getReminderCooldownController } = require("../../all_imports");
 const { createIpUserRateLimit } = require("../../utils/auth/rateLimitPresets");
 const {
   chain,
@@ -28,6 +28,12 @@ router.post(
     validated({ body: notifySchema })
   ),
   sendNotificationController
+);
+
+router.get(
+  "/reminder-cooldown",
+  ...chain(authenticated()),
+  getReminderCooldownController
 );
 
 module.exports = router;

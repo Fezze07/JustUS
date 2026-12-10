@@ -2,27 +2,55 @@
 // exercised as behaviour (a filtered delete), not as a mocked call chain.
 const mockDb = { rows: [], outbox: [] };
 
-const handleOutboxQuery = (state, builder) => ({
+const handleOutboxQuery = (state, builder, filters) => ({
   insert: (row) => {
     state.op = "insert";
     state.payload = { id: mockDb.outbox.length + 1, ...row };
     return builder;
   },
   single: () => builder,
-  maybeSingle: () => builder,
+  maybeSingle: () => {
+    state.single = true;
+    return builder;
+  },
+  order: (column, { ascending } = {}) => {
+    state.order = { column, ascending: ascending !== false };
+    return builder;
+  },
+  limit: (count) => {
+    state.limit = count;
+    return builder;
+  },
   then: (resolve) => {
     if (state.op === "insert") {
       mockDb.outbox.push(state.payload);
       return resolve({ data: state.payload, error: null });
     }
-    return resolve({ data: null, error: null });
+    let rows = mockDb.outbox.filter((row) =>
+      filters.eq.every(([column, value]) => row[column] === value)
+    );
+    if (state.order) {
+      const { column, ascending } = state.order;
+      rows = [...rows].sort((a, b) => {
+        const diff = new Date(a[column]).getTime() - new Date(b[column]).getTime();
+        return ascending ? diff : -diff;
+      });
+    }
+    if (state.limit) rows = rows.slice(0, state.limit);
+    return resolve({ data: state.single ? (rows[0] ?? null) : rows, error: null });
   },
 });
 
 const mockQueryBuilder = (table) => {
   const filters = { eq: [], in: [] };
   let deleting = false;
-  const outboxState = { op: "select", payload: null };
+  const outboxState = {
+    op: "select",
+    payload: null,
+    order: null,
+    limit: null,
+    single: false,
+  };
   const builder = {
     delete: () => {
       deleting = true;
@@ -39,7 +67,7 @@ const mockQueryBuilder = (table) => {
       return builder;
     },
     ...(table === "notification_outbox"
-      ? handleOutboxQuery(outboxState, null)
+      ? handleOutboxQuery(outboxState, null, filters)
       : {
           then: (resolve) => {
             if (table !== "user_devices") return resolve({ data: null, error: null });
@@ -56,7 +84,7 @@ const mockQueryBuilder = (table) => {
         }),
   };
   if (table === "notification_outbox") {
-    Object.assign(builder, handleOutboxQuery(outboxState, builder));
+    Object.assign(builder, handleOutboxQuery(outboxState, builder, filters));
   }
   return builder;
 };
@@ -161,6 +189,7 @@ jest.mock("../all_imports", () => ({
 const {
   deleteInvalidInstallations,
   dispatchNotification,
+  getReminderCooldown,
   resolveNotificationTarget,
   sendNotificationToUser,
 } = require("../features/notifications/notification.service");
@@ -324,6 +353,91 @@ describe("dispatchNotification answerReminder cooldown", () => {
     });
     expect(mockDb.outbox).toHaveLength(1);
     expect(mockTriggerNotificationWorker).not.toHaveBeenCalled();
+  });
+});
+
+describe("getReminderCooldown", () => {
+  const minutesAgo = (minutes) =>
+    new Date(Date.now() - minutes * 60_000).toISOString();
+
+  const reminderRow = (overrides = {}) => ({
+    id: 1,
+    sender_id: 42,
+    notification_key: "answerReminder",
+    status: "pending",
+    created_at: minutesAgo(10),
+    ...overrides,
+  });
+
+  const expirationOf = (createdAt) =>
+    new Date(new Date(createdAt).getTime() + 30 * 60_000).toISOString();
+
+  test("returns the expiration of the sender's latest active reminder", async () => {
+    mockDb.outbox = [reminderRow()];
+
+    await expect(getReminderCooldown(42)).resolves.toEqual({
+      availableAt: expirationOf(mockDb.outbox[0].created_at),
+    });
+  });
+
+  test("uses the latest reminder when several exist", async () => {
+    const latest = reminderRow({ id: 2, created_at: minutesAgo(5) });
+    mockDb.outbox = [reminderRow({ id: 1, created_at: minutesAgo(20) }), latest];
+
+    await expect(getReminderCooldown(42)).resolves.toEqual({
+      availableAt: expirationOf(latest.created_at),
+    });
+  });
+
+  test("ignores another sender's newer reminder", async () => {
+    const mine = reminderRow({ created_at: minutesAgo(20) });
+    mockDb.outbox = [
+      mine,
+      reminderRow({ id: 2, sender_id: 99, created_at: minutesAgo(1) }),
+    ];
+
+    await expect(getReminderCooldown(42)).resolves.toEqual({
+      availableAt: expirationOf(mine.created_at),
+    });
+  });
+
+  test("ignores other notification keys", async () => {
+    const mine = reminderRow({ created_at: minutesAgo(20) });
+    mockDb.outbox = [
+      mine,
+      reminderRow({
+        id: 2,
+        notification_key: "missyou",
+        created_at: minutesAgo(1),
+      }),
+    ];
+
+    await expect(getReminderCooldown(42)).resolves.toEqual({
+      availableAt: expirationOf(mine.created_at),
+    });
+  });
+
+  test.each(["pending", "processing", "sent", "exhausted"])(
+    "counts a %s reminder toward the cooldown",
+    async (status) => {
+      mockDb.outbox = [reminderRow({ status, created_at: minutesAgo(5) })];
+
+      const { availableAt } = await getReminderCooldown(42);
+
+      expect(availableAt).not.toBeNull();
+    },
+  );
+
+  test("returns null when the last reminder has expired", async () => {
+    mockDb.outbox = [reminderRow({ created_at: minutesAgo(31) })];
+
+    await expect(getReminderCooldown(42)).resolves.toEqual({ availableAt: null });
+  });
+
+  test("returns null when the sender has no reminder", async () => {
+    mockDb.outbox = [];
+
+    await expect(getReminderCooldown(42)).resolves.toEqual({ availableAt: null });
   });
 });
 

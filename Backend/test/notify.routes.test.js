@@ -49,12 +49,16 @@ jest.mock("../features/notifications/notify.controller", () => ({
   sendNotificationController: jest.fn((req, res) => {
     res.status(200).json({ success: true });
   }),
+  getReminderCooldownController: jest.fn((req, res) => {
+    res.status(200).json({ success: true, availableAt: null });
+  }),
 }));
 
 const { resetRateLimitState } = require("../all_imports");
-const { sendNotificationController } = jest.requireMock(
-  "../features/notifications/notify.controller",
-);
+const {
+  sendNotificationController,
+  getReminderCooldownController,
+} = jest.requireMock("../features/notifications/notify.controller");
 
 const { createApp } = require("../app");
 
@@ -106,6 +110,28 @@ describe("notify routes", () => {
     expect(sendNotificationController.mock.calls[0][0].body.notificationKey).toBe(
       "notify.partner.miss_you",
     );
+  });
+
+  test("rejects an unauthenticated cooldown lookup", async () => {
+    const app = createApp();
+    const response = await request(app).get("/api/v1/notify/reminder-cooldown");
+
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe("AUTH-FAIL-002");
+    expect(getReminderCooldownController).not.toHaveBeenCalled();
+  });
+
+  test("returns the authenticated user's cooldown and ignores query sender ids", async () => {
+    const app = createApp();
+    const response = await request(app)
+      .get("/api/v1/notify/reminder-cooldown?senderId=99")
+      .set("Authorization", "Bearer fake-token")
+      .set("x-test-profile-id", "5001");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ success: true, availableAt: null });
+    expect(getReminderCooldownController).toHaveBeenCalledTimes(1);
+    expect(getReminderCooldownController.mock.calls[0][0].user.profileId).toBe(5001);
   });
 
   test("rejects an unknown notification type instead of dispatching it", async () => {

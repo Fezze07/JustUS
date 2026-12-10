@@ -23,6 +23,8 @@ class ApiRoutes {
   static const String mediaDelete = '$apiPrefix/media/delete';
 
   static const String notifyPartner = '$apiPrefix/notify/partner';
+  static const String notifyReminderCooldown =
+      '$apiPrefix/notify/reminder-cooldown';
 
   static const String partnershipCancelAccept =
       '$apiPrefix/partnership/cancel/accept';

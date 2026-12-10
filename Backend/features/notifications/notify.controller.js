@@ -1,6 +1,7 @@
 const {
   asyncHandler,
   dispatchNotification,
+  getReminderCooldown,
   AppError,
 } = require("../../all_imports");
 
@@ -58,4 +59,9 @@ const sendNotificationController = asyncHandler(async (req, res) => {
   res.status(202).json(buildSuccessBody(req, result));
 });
 
-module.exports = { sendNotificationController };
+const getReminderCooldownController = asyncHandler(async (req, res) => {
+  const { availableAt } = await getReminderCooldown(req.user.profileId);
+  res.json({ success: true, availableAt });
+});
+
+module.exports = { sendNotificationController, getReminderCooldownController };

@@ -137,6 +137,12 @@ The Flutter client uses a **hybrid architecture** by design:
 - **Receiver authorization**: the receiver is resolved from the partnership, never from the request body — a sender without an accepted partner gets `403 AUTH-FAIL-004`; a body `receiverId` is ignored.
 - **Cancellation Push Partner**: `cancellationRequested` resolves via `getCancellationPartnerId` (uses `partnership_get_cancellation_partner`); `cancellationAccepted` is dispatched directly by the acceptance endpoint via `sendNotificationToUser`.
 
+#### `GET /api/v1/notify/reminder-cooldown`
+- **Controller**: `getReminderCooldownController` ([`notify.routes.js`](file:///f:/JustUS/Backend/features/notifications/notify.routes.js), [`notify.controller.js`](file:///f:/JustUS/Backend/features/notifications/notify.controller.js))
+- **Middleware Chain**: `authenticated()` only — a read, so no signature, rate limiter or body validation.
+- **Behavior**: reads the latest `public.notification_outbox.created_at` for `req.user.profileId` and `notification_key = 'answerReminder'` across every delivery state, using the partial index `idx_notification_outbox_answer_reminder`. Adds the 30-minute cooldown and returns `200 { success: true, availableAt }`; `availableAt` is ISO-8601, or `null` when the sender has no reminder or the window already expired. The sender is taken exclusively from the verified token (query/body `senderId` is ignored), and the read never inserts or modifies an outbox job.
+- **Flutter Consumer**: `GameRepository.fetchReminderCooldown()` → `ApiService.getReminderCooldown()`; the game screen does not call it yet.
+
 ---
 
 ### 4. User Domain Operations
