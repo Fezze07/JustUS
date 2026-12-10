@@ -200,7 +200,7 @@ The game engages linked couples with relationship quiz questions ("Who is more l
 
 - The header bell is enabled only when the active question has `hasAnswered == true`, `partnerAnswered == false`, no reminder was already sent for that question, and no send is in flight (`GameState.canRemindPartner`).
 - Tap → `GameState.remindPartner()` → `GameRepository.sendAnswerReminder()` → `POST /notify/partner` with `notificationKey: 'answerReminder'` and `{partnerName}`. Success shows `game_reminderSent`; on another question or after the local 30-minute cooldown the bell re-enables.
-- The backend applies the same 30-minute window per sender through a key-scoped limiter, so a modified client cannot nudge faster; a repeat inside the window returns `SEC-BLOCK-001`, which the app localizes as a rate-limit error.
+- The backend enforces one reminder per 30 minutes per sender in the `notification_outbox_enqueue` RPC (persistent across restarts and backend instances, serialized by an advisory lock), so a modified client cannot nudge faster. A repeat inside the window inserts nothing and returns `429 SEC-BLOCK-001` with a `Retry-After` header and `error.details.availableAt`; the app localizes it as a rate-limit error.
 - The receiver gets the localized push (server map + client ARB) and tapping it opens the Game tab.
 
 ---
@@ -222,6 +222,6 @@ The game engages linked couples with relationship quiz questions ("Who is more l
 | Partner A/B option mapping | **IMPLEMENTED** | Random creator/partner order; display names |
 | Realtime answer sync + FIFO burst handling | **IMPLEMENTED** | `GameRealtimeHandler` + `GameEventBuffer` |
 | Server-side completion trigger | **IMPLEMENTED** | `tr_game_answers_update_question_status` → `'both_answered'` |
-| Partner answer reminder (bell) | **IMPLEMENTED** | Waiting-state gate, 30-minute client cooldown, backend 1/30 min key-scoped limit |
+| Partner answer reminder (bell) | **IMPLEMENTED** | Waiting-state gate, local 30-minute cooldown, backend persistent 1/30 min cooldown (`429` + `Retry-After`) |
 | History "Show more" | **IMPLEMENTED** | Server-side paging by game: 5 per page, next page fetched on tap (`mood_showMore` label) |
 | Catalog seed in the repository | **NOT IMPLEMENTED** | Rows must be loaded into `game_question_bank` out-of-band |

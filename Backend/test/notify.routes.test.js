@@ -210,45 +210,20 @@ describe("notify routes", () => {
     expect(other.status).toBe(200);
   });
 
-  test("caps answer reminders at one per 30 minutes without blocking other keys", async () => {
+  test("answer reminders rely on the database cooldown, not an in-memory route limiter", async () => {
     const app = createApp();
-    const send = (notificationKey) =>
-      request(app)
-        .post("/api/v1/notify/partner")
-        .set("Authorization", "Bearer fake-token")
-        .set("x-test-profile-id", "3501")
-        .send(validPayload({ notificationKey }));
-
-    expect((await send("answerReminder")).status).toBe(200);
-
-    const blocked = await send("answerReminder");
-    expect(blocked.status).toBe(429);
-    expect(blocked.body.error.code).toBe("SEC-BLOCK-001");
-    expect(blocked.headers["retry-after"]).toBeDefined();
-
-    // The reminder rule is key-scoped: another notification still passes.
-    expect((await send("missyou")).status).toBe(200);
-
-    // Only the two accepted sends reached the controller.
-    expect(sendNotificationController).toHaveBeenCalledTimes(2);
-  });
-
-  test("allows the answer reminder again after its 30-minute cooldown", async () => {
-    const app = createApp();
-    let now = 1_000_000;
-    jest.spyOn(Date, "now").mockImplementation(() => now);
     const send = () =>
       request(app)
         .post("/api/v1/notify/partner")
         .set("Authorization", "Bearer fake-token")
-        .set("x-test-profile-id", "3502")
+        .set("x-test-profile-id", "3501")
         .send(validPayload({ notificationKey: "answerReminder" }));
 
+    // The route no longer blocks repeats itself: both requests reach the
+    // controller, whose cooldown decision comes from the database RPC.
     expect((await send()).status).toBe(200);
-    expect((await send()).status).toBe(429);
-
-    now += 30 * 60_000 + 1;
     expect((await send()).status).toBe(200);
+    expect(sendNotificationController).toHaveBeenCalledTimes(2);
   });
 
   // notify.send is createIpUserRateLimit({ ipMax: 30, userMax: 12 }): the user
