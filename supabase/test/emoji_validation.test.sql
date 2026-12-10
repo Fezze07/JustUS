@@ -28,6 +28,8 @@ BEGIN
   RETURN v_state;
 END $$;
 
+GRANT EXECUTE ON FUNCTION pg_temp.emoji_try(text) TO PUBLIC;
+
 -- ---------------------------------------------------------------------------
 -- A. the validator accepts one emoji grapheme, including compound sequences
 -- ---------------------------------------------------------------------------

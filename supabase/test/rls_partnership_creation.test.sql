@@ -51,6 +51,8 @@ BEGIN
   RETURN v_state;
 END $$;
 
+GRANT EXECUTE ON FUNCTION pg_temp.rls_try(text) TO PUBLIC;
+
 -- ---------------------------------------------------------------------------
 -- Fixtures (inserted as superuser, which bypasses RLS)
 --   9001 alice  : free, profile code ALICE1

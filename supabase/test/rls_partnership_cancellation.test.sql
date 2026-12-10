@@ -73,6 +73,8 @@ BEGIN
   RETURN v_state;
 END $$;
 
+GRANT EXECUTE ON FUNCTION pg_temp.rls_try(text) TO PUBLIC;
+
 -- ---------------------------------------------------------------------------
 -- Fixtures (inserted as superuser, which bypasses RLS)
 --   9101 alice / 9102 bob / 9103 carol / 9104 dave / 9105 erin / 9106 frank

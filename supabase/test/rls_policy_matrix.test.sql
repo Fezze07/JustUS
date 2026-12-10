@@ -41,7 +41,13 @@
 --       predicate alone (todo 39.4);
 --   12. the backend-only tables grant anon/authenticated nothing, keep the
 --       service_role access their flows need, and the notifications sequence is
---       closed to client roles (todo 39.5).
+--       closed to client roles (todo 39.5);
+--   13. the read-only tables and views grant clients SELECT only, and
+--       users_id_seq is closed to them (todo 39.6);
+--   14. new objects created by postgres inherit no PUBLIC/anon/authenticated
+--       default privileges, globally and in public, while service_role keeps
+--       the grants its flows need in public. supabase_admin is platform-managed
+--       and keeps its documented baseline (todo 39.7).
 -- =============================================================================
 
 BEGIN;
@@ -767,6 +773,213 @@ BEGIN
   END IF;
 END $$;
 
+-- ---------------------------------------------------------------------------
+-- 14: default privileges for new objects.
+--
+--     postgres must not hand PUBLIC/anon/authenticated anything on new tables,
+--     sequences or functions, both through the global defaults and the
+--     public-schema defaults. The global function revoke is the one that cannot
+--     be replaced by a schema-specific REVOKE: PostgreSQL's built-in PUBLIC
+--     EXECUTE applies in every schema. service_role keeps the grants its flows
+--     need in public.
+--
+--     supabase_admin is a Supabase-managed role: postgres cannot alter its
+--     defaults (42501), and Supabase reserves its memberships. It owns no
+--     objects in public because every extension lives in extensions,
+--     pg_catalog or vault. Its public defaults are asserted as the documented
+--     platform baseline, not as something this migration can restrict.
+-- ---------------------------------------------------------------------------
+CREATE SCHEMA rls_default_acl_probe;
+CREATE TABLE rls_default_acl_probe.probe_table (id int);
+CREATE SEQUENCE rls_default_acl_probe.probe_seq;
+CREATE FUNCTION rls_default_acl_probe.probe_fn() RETURNS int LANGUAGE sql AS 'SELECT 1';
+
+CREATE TABLE public.rls_default_acl_probe_table (id int);
+CREATE SEQUENCE public.rls_default_acl_probe_seq;
+CREATE FUNCTION public.rls_default_acl_probe_fn() RETURNS int LANGUAGE sql AS 'SELECT 1';
+
+DO $$
+DECLARE
+  r         record;
+  v_role    text;
+  v_priv    text;
+  v_fn      oid;
+  v_pub_fn  oid;
+  v_bad     text := '';
+BEGIN
+  -- postgres global defaults: no PUBLIC or client grants.
+  IF EXISTS (
+    SELECT 1
+    FROM pg_default_acl d
+    CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
+    WHERE d.defaclrole = 'postgres'::regrole
+      AND d.defaclnamespace = 0
+      AND (acl.grantee = 0
+           OR acl.grantee = 'anon'::regrole::oid
+           OR acl.grantee = 'authenticated'::regrole::oid)
+  ) THEN
+    v_bad := v_bad || 'postgres global default still grants a client role, ';
+  END IF;
+
+  -- postgres public defaults: no PUBLIC or client grants.
+  IF EXISTS (
+    SELECT 1
+    FROM pg_default_acl d
+    CROSS JOIN LATERAL aclexplode(d.defaclacl) acl
+    WHERE d.defaclrole = 'postgres'::regrole
+      AND d.defaclnamespace = 'public'::regnamespace
+      AND d.defaclobjtype IN ('r', 'S', 'f')
+      AND (acl.grantee = 0
+           OR acl.grantee = 'anon'::regrole::oid
+           OR acl.grantee = 'authenticated'::regrole::oid)
+  ) THEN
+    v_bad := v_bad || 'postgres public default still grants a client role, ';
+  END IF;
+
+  -- Effective global defaults: objects created in a fresh schema.
+  FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated']
+  LOOP
+    FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE',
+                                  'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']
+    LOOP
+      IF has_table_privilege(v_role, 'rls_default_acl_probe.probe_table', v_priv) THEN
+        v_bad := v_bad || v_role || ' inherited new-table ' || v_priv || ', ';
+      END IF;
+    END LOOP;
+
+    FOREACH v_priv IN ARRAY ARRAY['SELECT', 'UPDATE', 'USAGE']
+    LOOP
+      IF has_sequence_privilege(v_role, 'rls_default_acl_probe.probe_seq', v_priv) THEN
+        v_bad := v_bad || v_role || ' inherited new-sequence ' || v_priv || ', ';
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  IF EXISTS (
+    SELECT 1
+    FROM pg_class c
+    CROSS JOIN LATERAL aclexplode(coalesce(
+      c.relacl,
+      acldefault((CASE WHEN c.relkind = 'S' THEN 'S' ELSE 'r' END)::"char", c.relowner)
+    )) acl
+    WHERE c.oid IN ('rls_default_acl_probe.probe_table'::regclass,
+                    'rls_default_acl_probe.probe_seq'::regclass)
+      AND acl.grantee = 0
+  ) THEN
+    v_bad := v_bad || 'PUBLIC inherited a new table/sequence grant, ';
+  END IF;
+
+  SELECT p.oid INTO v_fn
+  FROM pg_proc p
+  WHERE p.pronamespace = 'rls_default_acl_probe'::regnamespace
+    AND p.proname = 'probe_fn';
+
+  IF has_function_privilege('anon', v_fn, 'EXECUTE')
+     OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
+    v_bad := v_bad || 'a client role inherited new-function EXECUTE, ';
+  END IF;
+
+  -- Effective public defaults: the same, for objects in public, plus the
+  -- service_role grants the backend relies on.
+  FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE',
+                                'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']
+  LOOP
+    IF NOT has_table_privilege('service_role',
+                               'public.rls_default_acl_probe_table', v_priv) THEN
+      v_bad := v_bad || 'service_role missing new-table ' || v_priv || ', ';
+    END IF;
+  END LOOP;
+
+  FOREACH v_priv IN ARRAY ARRAY['SELECT', 'UPDATE', 'USAGE']
+  LOOP
+    IF NOT has_sequence_privilege('service_role',
+                                  'public.rls_default_acl_probe_seq', v_priv) THEN
+      v_bad := v_bad || 'service_role missing new-sequence ' || v_priv || ', ';
+    END IF;
+  END LOOP;
+
+  SELECT p.oid INTO v_pub_fn
+  FROM pg_proc p
+  WHERE p.pronamespace = 'public'::regnamespace
+    AND p.proname = 'rls_default_acl_probe_fn';
+
+  IF NOT has_function_privilege('service_role', v_pub_fn, 'EXECUTE') THEN
+    v_bad := v_bad || 'service_role missing new-function EXECUTE, ';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM pg_proc p
+    CROSS JOIN LATERAL aclexplode(coalesce(
+      p.proacl,
+      acldefault('f'::"char", p.proowner)
+    )) acl
+    WHERE p.oid IN (v_fn, v_pub_fn)
+      AND acl.grantee = 0
+      AND acl.privilege_type = 'EXECUTE'
+  ) THEN
+    v_bad := v_bad || 'PUBLIC can execute a new function, ';
+  END IF;
+
+  -- supabase_admin baseline: platform-managed, not restricted by this schema.
+  IF (SELECT count(*)
+      FROM pg_default_acl
+      WHERE defaclrole = 'supabase_admin'::regrole
+        AND defaclnamespace = 'public'::regnamespace
+        AND defaclobjtype IN ('r', 'S', 'f')) <> 3 THEN
+    v_bad := v_bad || 'supabase_admin public baseline rows changed, ';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_default_acl
+    WHERE defaclrole = 'supabase_admin'::regrole
+      AND defaclnamespace = 0
+  ) THEN
+    v_bad := v_bad || 'supabase_admin gained a global default, ';
+  END IF;
+
+  FOR r IN
+    SELECT defaclobjtype, defaclacl
+    FROM pg_default_acl
+    WHERE defaclrole = 'supabase_admin'::regrole
+      AND defaclnamespace = 'public'::regnamespace
+  LOOP
+    IF NOT EXISTS (SELECT 1 FROM aclexplode(r.defaclacl) a
+                   WHERE a.grantee = 'anon'::regrole::oid)
+       OR NOT EXISTS (SELECT 1 FROM aclexplode(r.defaclacl) a
+                      WHERE a.grantee = 'authenticated'::regrole::oid)
+       OR NOT EXISTS (SELECT 1 FROM aclexplode(r.defaclacl) a
+                      WHERE a.grantee = 'service_role'::regrole::oid) THEN
+      v_bad := v_bad || 'supabase_admin baseline changed for ' ||
+        r.defaclobjtype || ', ';
+    END IF;
+  END LOOP;
+
+  IF EXISTS (
+    SELECT 1
+    FROM pg_class c
+    WHERE c.relnamespace = 'public'::regnamespace
+      AND c.relowner = 'supabase_admin'::regrole
+      AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+    UNION ALL
+    SELECT 1
+    FROM pg_proc p
+    WHERE p.pronamespace = 'public'::regnamespace
+      AND p.proowner = 'supabase_admin'::regrole
+  ) THEN
+    v_bad := v_bad || 'supabase_admin owns objects in public, ';
+  END IF;
+
+  IF v_bad <> '' THEN
+    RAISE EXCEPTION '14 failed: default privilege mismatch: %', v_bad;
+  END IF;
+END $$;
+
+DROP FUNCTION public.rls_default_acl_probe_fn();
+DROP SEQUENCE public.rls_default_acl_probe_seq;
+DROP TABLE public.rls_default_acl_probe_table;
+DROP SCHEMA rls_default_acl_probe CASCADE;
+
 ROLLBACK;
 
-SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only, 11 identity policies authenticated-only, 12 backend-only tables and sequence closed to clients, 13 read-only tables/views/sequence)' AS result;
+SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only, 11 identity policies authenticated-only, 12 backend-only tables and sequence closed to clients, 13 read-only tables/views/sequence, 14 restrictive postgres defaults and platform supabase_admin baseline)' AS result;

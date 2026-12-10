@@ -167,9 +167,20 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 
 ---
 
+## Default Privileges
+
+Two roles create objects in this database, and only one of them is application-owned:
+
+- **`postgres` — application-owned.** `supabase/schemas/public/default_privileges.sql` revokes every default table and sequence privilege, and default function `EXECUTE`, from `PUBLIC`, `anon` and `authenticated`, both globally (no `IN SCHEMA`) and in `public`. The global function revoke is required because PostgreSQL's built-in `PUBLIC` `EXECUTE` applies to every schema; a `public`-only `REVOKE` cannot remove it. `service_role` keeps its `public` defaults (`SELECT`/`INSERT`/`UPDATE`/`DELETE`/`TRUNCATE`/`REFERENCES`/`TRIGGER`/`MAINTAIN` on tables, `SELECT`/`UPDATE`/`USAGE` on sequences, `EXECUTE` on functions) for backend-created objects. Schema-specific `postgres` defaults in Supabase-managed schemas (`storage`) are left untouched because no application object is created there.
+- **`supabase_admin` — Supabase-managed.** Supabase creates this role's `public` default ACLs and reserves membership in it; `postgres` cannot alter them (`42501: permission denied to change default privileges`), and `SET ROLE` / `GRANT supabase_admin` do not work. They grant `anon`, `authenticated` and `service_role` the full set on tables, sequences and functions created by `supabase_admin`, plus PostgreSQL's built-in `PUBLIC` `EXECUTE` on new functions. They matter only for objects `supabase_admin` creates in `public`; this project has none, because every extension is installed in `extensions`, `pg_catalog` or `vault` (the invariant 14 test asserts that). Keep new extensions out of `public` (`CREATE EXTENSION … WITH SCHEMA extensions`); the official explanation is https://supabase.com/kb/troubleshooting/cant-change-the-default-privileges-of-supabase_admin-in-the-public-schema-448af9.
+- **Existing objects are not changed by these defaults.** The GRANTs on current tables, views, sequences and functions are pinned in their own schema files; the default ACLs apply only to objects created afterwards.
+
+---
+
 ## Implementation Status
 
 - **RLS Activation on All Tables:** **100% IMPLEMENTED** (23/23 tables)
+- **Restrictive Default Privileges for Application Objects:** **IMPLEMENTED** (new objects created by `postgres` inherit no `PUBLIC`/`anon`/`authenticated` privilege on tables, sequences or functions, globally and in `public`; `service_role` keeps the grants the backend needs in `public`. The `supabase_admin` defaults are platform-managed and unchanged, and `supabase_admin` owns no objects in `public`)
 - **Backend Infrastructure Protection:** **100% IMPLEMENTED** (`session_bindings`, `request_nonces`, the five `logs_*` tables and `user_devices` are backend-only: `anon` and `authenticated` hold no table privilege, RLS keeps the deny policies on five of them, `logs_notifications` has no policy, and `logs_auth_failures` targets `service_role` only. `service_role` keeps just the privileges its flows use — `SELECT`/`INSERT`/`DELETE` on `request_nonces` and the five `logs_*` tables (`SELECT` is required by the retention `DELETE ... WHERE created_at/expires_at` filters), and `SELECT`/`INSERT`/`UPDATE` on `session_bindings`. The `notifications_logs_id_seq` sequence is closed to client roles and grants `USAGE` to `service_role` only)
 - **Security Invoker Views:** **100% IMPLEMENTED** (`v_active_partnership`, `v_drive_dashboard` are `SELECT`-only for clients; `anon` and `authenticated` hold no write grant)
 - **Strict Relationship Validation (`status = 'accepted'`):** **IMPLEMENTED** (`partnership_is_member`, `partnership_is_partner`, and `private.is_related_user` all require `status = 'accepted'`)

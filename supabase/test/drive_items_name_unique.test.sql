@@ -31,6 +31,8 @@ BEGIN
   RETURN v_state;
 END $$;
 
+GRANT EXECUTE ON FUNCTION pg_temp.rls_try(text) TO PUBLIC;
+
 -- ---------------------------------------------------------------------------
 -- A: the constraint exists on public.drive_items(name).
 -- ---------------------------------------------------------------------------

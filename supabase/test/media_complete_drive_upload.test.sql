@@ -20,6 +20,8 @@ BEGIN
   RETURN v_state;
 END $$;
 
+GRANT EXECUTE ON FUNCTION pg_temp.rls_try(text) TO PUBLIC;
+
 INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-0000-0000-000000000401', 'alice@drive-complete-test.local'),
   ('00000000-0000-0000-0000-000000000402', 'bob@drive-complete-test.local'),

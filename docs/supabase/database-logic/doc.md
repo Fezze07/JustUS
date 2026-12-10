@@ -318,7 +318,7 @@ This document provides a technical specification and analysis of all **Supabase-
    - Views `v_active_partnership` and `v_drive_dashboard` enforce `security_invoker = true`. If a policy on `partnerships` or `drive_items` changes, view output immediately reflects the modified RLS restriction without rebuilding the view definition.
 
 4. **Function ACLs are pinned in each function's schema file:**
-   - `default_privileges.sql` grants `anon` EXECUTE on every function `postgres` creates after it takes effect, and a `REVOKE … FROM PUBLIC` does not remove that named grant. Each function file therefore revokes `PUBLIC` and `anon` itself; apply order is never the control.
+   - `default_privileges.sql` revokes the global `PUBLIC` EXECUTE default from `postgres` and grants `EXECUTE` only to `service_role` in `public`, so a new function starts with no client access. Each function file still revokes `PUBLIC`/`anon` and grants its intended roles explicitly; the default is defence in depth, and apply order is never the control.
 
 ---
 
