@@ -32,7 +32,9 @@ Tests are colocated inside each stack (`Backend/test/`, `Flutter/test/`, and `su
 ├── scripts/                        # Automation Scripts
 │   ├── test-all.sh                 # Unified validation runner (`npm run validate`)
 │   ├── run-sql-tests.sh            # Supabase SQL test runner (uses psql + DB URL)
-│   ├── test-partnership-concurrency.sh  # Two-session acceptance + request serialization test (34.3/34.4)
+│   ├── concurrency/                # Two-session psql tests (own DB sessions)
+│   │   ├── test-partnership-concurrency.sh       # Acceptance + request serialization (34.3/34.4)
+│   │   └── test-notification-outbox-concurrency.sh  # answerReminder cooldown (40.1)
 │   ├── generate_pgdelta_manifest.js
 │   └── analyze_report.js
 └── .env.test                       # Committed test-specific environment variables
@@ -74,15 +76,16 @@ flutter test
 # Supabase SQL tests
 bash scripts/run-sql-tests.sh
 
-# Two-session partnership acceptance + request serialization (34.3/34.4)
-bash scripts/test-partnership-concurrency.sh
+# Two-session concurrency tests (also run by a full run-sql-tests.sh pass)
+bash scripts/concurrency/test-partnership-concurrency.sh
+bash scripts/concurrency/test-notification-outbox-concurrency.sh
 ```
 
 ## Isolation & Mocking Strategy
 
 - **Backend (Jest + Supertest)**: External modules are mocked at the module boundary via `jest.mock(...)` (for example `../config/db` / Supabase, `r2Service` / `@aws-sdk/*`, and `firebase-admin`). `Backend/test/support/mockSupabase.js` is fail-closed: an unconfigured `upsert`/`maybeSingle`/`single`, or awaiting a query builder without `awaitResult`, rejects with `MOCK-SUPABASE-UNCONFIGURED`. Every reachable terminal result must be configured explicitly.
 - **Flutter**: Platform channels and plugins are mocked via `TestDefaultBinaryMessengerBinding` handlers (`installMockSecureStorage`, `installMockPathProvider`) and plugin platform fakes (`FakeFilePickerPlatform`, `SharedPreferences.setMockInitialValues`, `PackageInfo.setMockInitialValues`). See `.agents/skills/test-writing` for async-zone and test-fidelity rules.
-- **Supabase SQL**: Each `supabase/test/*.test.sql` runs inside a transaction and rolls back at the end using `psql -v ON_ERROR_STOP=1`. The two-session concurrency test (`scripts/test-partnership-concurrency.sh`) is the exception: it commits a real fixture pairing from two parallel `psql` sessions to prove serialization, then deletes its fixture `auth.users` rows on exit.
+- **Supabase SQL**: Each `supabase/test/*.test.sql` runs inside a transaction and rolls back at the end using `psql -v ON_ERROR_STOP=1`. The two-session scripts in `scripts/concurrency/` (`test-partnership-concurrency.sh`, `test-notification-outbox-concurrency.sh`) are the exception: they commit real fixtures from two parallel `psql` sessions to prove serialization/cooldown behavior, then delete their fixture `auth.users` rows on exit. `scripts/run-sql-tests.sh` runs every `scripts/concurrency/*.sh` on a full pass.
 
 ## Environment Integrity
 

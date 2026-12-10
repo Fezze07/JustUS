@@ -14,7 +14,7 @@
 # connection (psql).
 #
 # Usage:
-#   scripts/test-notification-outbox-concurrency.sh
+#   scripts/concurrency/test-notification-outbox-concurrency.sh
 #
 # Connection resolution and skip behaviour match scripts/run-sql-tests.sh:
 #   DATABASE_URL, or SUPABASE_DB_URL, or SUPABASE_URL + SUPABASE_DB_PASSWORD.

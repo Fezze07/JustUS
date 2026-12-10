@@ -24,6 +24,12 @@
 #
 # Each file is run with -v ON_ERROR_STOP=1 and the variable __sql_test_name set,
 # so a script can interpolate its own name into failure messages.
+#
+# TWO-SESSION CONCURRENCY TESTS:
+#   scripts/concurrency/*.sh own their psql processes (advisory-lock and
+#   serialization checks), so they are not *.test.sql files. A full run (no
+#   arguments) executes every one of them after the SQL files; an explicit
+#   subset runs only the named *.test.sql files.
 # =============================================================================
 set -uo pipefail
 
@@ -137,15 +143,25 @@ for file in "${FILES[@]}"; do
 done
 
 # -----------------------------------------------------------------------------
-# Two-session concurrency test. It needs its own psql processes, so it is not a
-# *.test.sql file; run it only for a full run (no explicit test subset).
+# Two-session concurrency tests. They need their own psql processes, so they are
+# not *.test.sql files; run every script in scripts/concurrency/ for a full run.
 # -----------------------------------------------------------------------------
 if [ "$#" -eq 0 ]; then
-  log "-- notification_outbox_concurrency"
-  if DATABASE_URL="$DB_URL" bash "$SCRIPT_DIR/test-notification-outbox-concurrency.sh"; then
-    PASSED+=("notification_outbox_concurrency")
-  else
-    FAILED+=("notification_outbox_concurrency")
+  CONCURRENCY_DIR="$SCRIPT_DIR/concurrency"
+  shopt -s nullglob
+  CONCURRENCY_TESTS=("$CONCURRENCY_DIR"/*.sh)
+  shopt -u nullglob
+
+  if [ "${#CONCURRENCY_TESTS[@]}" -gt 0 ]; then
+    for file in "${CONCURRENCY_TESTS[@]}"; do
+      name="$(basename "$file" .sh)"
+      log "-- concurrency/$name"
+      if DATABASE_URL="$DB_URL" bash "$file"; then
+        PASSED+=("concurrency/$name")
+      else
+        FAILED+=("concurrency/$name")
+      fi
+    done
   fi
 fi
 

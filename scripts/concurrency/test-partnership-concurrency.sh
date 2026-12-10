@@ -23,7 +23,7 @@
 # removed on exit. The script needs a `postgres`-role connection (psql).
 #
 # Usage:
-#   scripts/test-partnership-concurrency.sh
+#   scripts/concurrency/test-partnership-concurrency.sh
 #
 # Connection resolution and skip behaviour match scripts/run-sql-tests.sh:
 #   DATABASE_URL, or SUPABASE_DB_URL, or SUPABASE_URL + SUPABASE_DB_PASSWORD.
