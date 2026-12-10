@@ -1601,6 +1601,12 @@ abstract class AppLocalizations {
   /// **'Promemoria inviato!'**
   String get game_reminderSent;
 
+  /// No description provided for @game_reminderAvailableIn.
+  ///
+  /// In it, this message translates to:
+  /// **'Disponibile di nuovo tra {time}'**
+  String game_reminderAvailableIn(String time);
+
   /// No description provided for @game_noQuestionAvailable.
   ///
   /// In it, this message translates to:

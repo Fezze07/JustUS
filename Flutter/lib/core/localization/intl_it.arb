@@ -302,6 +302,14 @@
   "game_answerSent": "Risposta inviata!",
   "game_remindPartner": "Invia un promemoria",
   "game_reminderSent": "Promemoria inviato!",
+  "game_reminderAvailableIn": "Disponibile di nuovo tra {time}",
+  "@game_reminderAvailableIn": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "game_noQuestionAvailable": "Nessuna domanda disponibile",
   "game_allQuestionsCompleted": "Avete terminato tutte le domande, attendete nuovi aggiornamenti.",
   "update_availableTitle": "Aggiornamento disponibile!",

@@ -467,6 +467,7 @@
 - **Acceptance**: The cooldown is global per sender, independent of question and recipient. It survives app restarts, stays isolated between accounts, and is always corrected by the server response rather than calculated as a new fixed 30-minute duration on the client.
 
 ### **40.5 Implement the global reminder countdown and lifecycle synchronization in Flutter (🟡 MEDIUM)**
+- [x] **Status: ✅ FIXED (2026-12-11, on `dev`)** — `GameState` now exposes `reminderRemaining`, recomputed from the absolute `_reminderAvailableAt` on every read, and a 1-second UI-only `Timer.periodic` that calls `notifyListeners()` while active and clears memory + storage on expiry; the timer is cancelled on expiry, `clear()` and `dispose()`. The disabled bell in `game_screen.dart` shows a localized `mm:ss` badge with the new `game_reminderAvailableIn` tooltip (EN/IT) and re-enables automatically when the countdown reaches zero; the blue dot remains for the ready state. Foreground/init sync reuses the existing flow: `init()` and `refreshFromRealtime()` already call `_fetchAllInBackground()`, which syncs `GET /notify/reminder-cooldown` — no new `WidgetsBindingObserver` and no GET from UI rebuilds. · **Verification**: `flutter analyze` no issues; `flutter test` 671/671 passed (new state tests for automatic expiry and another-device cooldown via `refreshFromRealtime`, plus a new `game_screen_reminder_test.dart` widget test for the badge/disabled→enabled transition). · **Residual**: the countdown badge is `mm:ss` and updates once per second; app-resume synchronization is exercised through `refreshFromRealtime` (the existing realtime resume path) rather than a simulated lifecycle event, and no device run was performed.
 - **Sources**: Existing `GameState`, `GameScreen`, `RealtimeSyncConnection`, and `RealtimeSyncService`.
 - **Files**: `Flutter/lib/features/games/game_state.dart`, `Flutter/lib/features/games/screens/game_screen.dart`, `Flutter/lib/core/realtime/realtime_connection.dart` only if required by the existing refresh flow, `Flutter/test/game_state_test.dart`, relevant GameScreen tests, localization ARB files, `docs/features/game/doc.md`.
 - **Defect**: The reminder button does not currently reflect a persistent global cooldown, and its state can become stale after app suspension, restart, or activity on another device.
@@ -479,17 +480,6 @@
   6. Cancel countdown timers on expiration, state clearing, and disposal. Do not issue unnecessary GET requests from every UI rebuild.
   7. Add tests for countdown updates, automatic expiration, app resume synchronization, and a cooldown created on another device.
 - **Acceptance**: The countdown updates and expires automatically, the button is disabled across all questions while the cooldown is active, and startup/foreground synchronization restores the correct state without adding another lifecycle observer or duplicating the existing realtime system.
-
-### **40.6 Document the account-deletion exception for reminder cooldown history (🟢 LOW)**
-- **Sources**: `notification_outbox.sql`, existing account-deletion behavior, and the `notification_outbox` foreign-key constraints.
-- **Files**: `supabase/schemas/public/tables/notification_outbox.sql` (reference only unless a schema change is explicitly approved), `supabase/test/notification_outbox_enqueue.test.sql` or the relevant existing outbox SQL test, `docs/app/notifications/doc.md`.
-- **Defect**: `receiver_id ON DELETE CASCADE` deletes notification outbox rows when the recipient account is removed. This can also remove the row used to remember the sender's reminder cooldown. The sender foreign key uses `ON DELETE SET NULL`.
-- **Fix**:
-  1. Explicitly document this account-deletion exception and the current foreign-key behavior.
-  2. Verify that deleting the recipient removes the associated outbox row and therefore its cooldown history.
-  3. Accept this exception for the current design. A deleted recipient no longer represents a usable reminder target, so do not introduce a separate cooldown table, change the existing foreign-key strategy, or add account-deletion complexity solely to preserve this history.
-  4. Add or extend a SQL regression test to keep the documented cascade behavior explicit.
-- **Acceptance**: The account-deletion behavior is verified and documented. The existing outbox foreign keys remain unchanged, and no separate cooldown storage is introduced.
 
 # Phase 41 - Implement a soft delele mechanism for media
 

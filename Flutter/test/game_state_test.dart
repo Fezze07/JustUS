@@ -61,6 +61,23 @@ class FakeGameRepository extends GameRepository {
       reminderCooldownResult;
 }
 
+class WaitingQuestionGameRepository extends FakeGameRepository {
+  @override
+  Future<ResultWrapper<GameNewQuestionResponse?>> fetchActiveQuestion() async =>
+      Success<GameNewQuestionResponse?>(
+        GameNewQuestionResponse(
+          id: 101,
+          question: 'Chi dei due organizza meglio i test?',
+          optionA: 'Fede',
+          optionB: 'Claretta',
+          userIdA: 42,
+          userIdB: 77,
+          status: 'waiting',
+          hasAnswered: true,
+        ),
+      );
+}
+
 class GatedReminderGameRepository extends FakeGameRepository {
   int questionId = 101;
   final Completer<ResultWrapper<Map<String, dynamic>>> _reminder =
@@ -441,6 +458,50 @@ void main() {
 
     expect(restarted.reminderAvailableAt, isNotNull);
     expect(restarted.reminderAvailableAt!.isAtSameMomentAs(stored!), isTrue);
+  });
+
+  test('the countdown expires and re-enables the reminder automatically',
+      () async {
+    await StorageService.saveUserId(42);
+    final availableAt = DateTime.now().add(const Duration(milliseconds: 400));
+    final repo = FakeGameRepository()
+      ..reminderResult = Success<Map<String, dynamic>>({
+        'reminderAvailableAt': availableAt.toIso8601String(),
+      });
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.fetchNewQuestion();
+    await state.submitAnswer('A');
+    await state.remindPartner();
+
+    expect(state.reminderRemaining, isNotNull);
+    expect(state.canRemindPartner, isFalse);
+
+    await Future<void>.delayed(const Duration(milliseconds: 1300));
+
+    expect(state.reminderRemaining, isNull);
+    expect(state.reminderAvailableAt, isNull,
+        reason: 'expiry clears the absolute expiration too');
+    expect(state.canRemindPartner, isTrue);
+    expect(await StorageService.getReminderAvailableAt(42), isNull);
+  });
+
+  test('the realtime refresh picks up a cooldown created on another device',
+      () async {
+    await StorageService.saveUserId(42);
+    final availableAt = DateTime.now().add(const Duration(minutes: 8));
+    final repo = WaitingQuestionGameRepository()
+      ..reminderCooldownResult = Success<DateTime?>(availableAt);
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.refreshFromRealtime();
+
+    expect(state.reminderAvailableAt!.isAtSameMomentAs(availableAt), isTrue);
+    expect(state.canRemindPartner, isFalse,
+        reason: 'the server says another device already sent one');
+    expect(await StorageService.getReminderAvailableAt(42), isNotNull);
   });
 
   test('the cached cooldown is isolated between user accounts', () async {

@@ -20,6 +20,7 @@ class GameState extends BaseState with CheckpointMixin {
 
   @override
   void dispose() {
+    _reminderCountdownTimer?.cancel();
     _languageProvider?.removeListener(_onLanguageChanged);
     super.dispose();
   }
@@ -72,6 +73,7 @@ class GameState extends BaseState with CheckpointMixin {
   bool _allQuestionsCompleted = false;
   int? _currentUserId;
   DateTime? _reminderAvailableAt;
+  Timer? _reminderCountdownTimer;
   bool _isSendingReminder = false;
 
   int _checkpointToken = 0;
@@ -89,6 +91,15 @@ class GameState extends BaseState with CheckpointMixin {
   /// no cooldown is active. Authoritative: replaced by 202/429 responses and
   /// by the GET synchronization, never calculated from a fixed local duration.
   DateTime? get reminderAvailableAt => _reminderAvailableAt;
+
+  /// Remaining cooldown, recomputed from the absolute server expiration so a
+  /// suspended app resumes with the correct value. Null when inactive/expired.
+  Duration? get reminderRemaining {
+    final availableAt = _reminderAvailableAt;
+    if (availableAt == null) return null;
+    final left = availableAt.difference(DateTime.now());
+    return left > Duration.zero ? left : null;
+  }
 
   bool get _isReminderCoolingDown {
     final availableAt = _reminderAvailableAt;
@@ -182,12 +193,14 @@ class GameState extends BaseState with CheckpointMixin {
     final uid = _currentUserId;
     if (uid == null) {
       _reminderAvailableAt = null;
+      _restartReminderCountdown();
       return;
     }
 
     final cached = await StorageService.getReminderAvailableAt(uid);
     final active = cached != null && cached.isAfter(DateTime.now());
     _reminderAvailableAt = active ? cached : null;
+    _restartReminderCountdown();
     if (cached != null && !active) {
       await StorageService.saveReminderAvailableAt(uid, null);
     }
@@ -218,7 +231,24 @@ class GameState extends BaseState with CheckpointMixin {
     if (uid != null) {
       await StorageService.saveReminderAvailableAt(uid, active);
     }
+    _restartReminderCountdown();
     notifyListeners();
+  }
+
+  /// Drives the UI countdown only; the server remains authoritative. Recreated
+  /// from the absolute expiration, so suspension never stretches the window.
+  void _restartReminderCountdown() {
+    _reminderCountdownTimer?.cancel();
+    _reminderCountdownTimer = null;
+    if (_reminderAvailableAt == null) return;
+
+    _reminderCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (reminderRemaining == null) {
+        unawaited(_setReminderAvailableAt(null));
+      } else {
+        notifyListeners();
+      }
+    });
   }
 
   DateTime? _cooldownFromErrorDetails(dynamic details) {
@@ -755,6 +785,8 @@ class GameState extends BaseState with CheckpointMixin {
     _noQuestionAvailable = true;
     _allQuestionsCompleted = false;
     _reminderAvailableAt = null;
+    _reminderCountdownTimer?.cancel();
+    _reminderCountdownTimer = null;
     _isSendingReminder = false;
     notifyListeners();
   }

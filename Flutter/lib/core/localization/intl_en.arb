@@ -272,6 +272,14 @@
   "game_answerSent": "Answer sent!",
   "game_remindPartner": "Send a reminder",
   "game_reminderSent": "Reminder sent!",
+  "game_reminderAvailableIn": "Available again in {time}",
+  "@game_reminderAvailableIn": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "game_noQuestionAvailable": "No question available",
   "game_allQuestionsCompleted": "You've completed all the questions, wait for new updates.",
   "update_availableTitle": "Update available!",

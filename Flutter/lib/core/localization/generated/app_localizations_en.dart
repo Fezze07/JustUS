@@ -797,6 +797,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get game_reminderSent => 'Reminder sent!';
 
   @override
+  String game_reminderAvailableIn(String time) {
+    return 'Available again in $time';
+  }
+
+  @override
   String get game_noQuestionAvailable => 'No question available';
 
   @override
