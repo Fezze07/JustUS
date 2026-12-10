@@ -405,7 +405,241 @@
   - Tests continue to verify the readability of public catalogs and RLS isolation on other tables.
   - Both files remain executable within a transaction with rollback of test data, without modifying real data.
 
-## Known non-bugs & deliberate test isolation
+# Phase 40 — Persistent game reminder cooldown
+
+### **40.1 Enforce the `answerReminder` cooldown atomically in the notification outbox (🟡 MEDIUM)**
+- **Sources**: `notification_outbox_enqueue.sql`, `notificationOutbox.service.js`, existing outbox SQL and backend tests.
+- **Files**: `supabase/schemas/public/functions/notification_outbox_enqueue.sql`, `supabase/schemas/public/tables/notification_outbox.sql`, `supabase/test/notification_outbox_enqueue.test.sql`, `Backend/features/notifications/notificationOutbox.service.js`, `Backend/features/notifications/notification.service.js`, `Backend/test/notificationOutbox.test.js`, `Backend/test/notification.service.test.js`, `scripts/test-notification-outbox-concurrency.sh` (new), `scripts/run-sql-tests.sh`, `docs/app/notifications/doc.md`.
+- **Defect**: The 30-minute `answerReminder` cooldown is currently enforced by an in-memory limiter. Concurrent requests or multiple backend instances can bypass it, and the cooldown does not survive backend restarts.
+- **Fix**:
+  1. Extend the existing `notification_outbox_enqueue()` RPC to enforce the cooldown only when `p_notification_key = 'answerReminder'`. Do not introduce another RPC, table, column, or separate cooldown mechanism.
+  2. Require a non-null `p_sender_id` for `answerReminder` and acquire a namespaced `pg_advisory_xact_lock()` using the sender ID, so concurrent requests from the same sender are serialized while different senders remain independent.
+  3. Preserve idempotency before applying the cooldown: an existing `p_idempotency_key` must still return its original job with `deduplicated = true`, even when the sender is currently inside the cooldown.
+  4. After acquiring the lock, use `clock_timestamp()` as the reference time. Check the latest `created_at` for that sender and `notification_key = 'answerReminder'`, without filtering by recipient, question, or delivery status. If the last reminder is less than 30 minutes old, return a cooldown result with `available_at` and do not insert a job.
+  5. For an accepted reminder, explicitly store the same post-lock database timestamp in `created_at` and return the resulting `available_at` (30 minutes after that timestamp). Keep the existing `{ job, deduplicated }` behavior unchanged for other notification types and preserve NULL idempotency-key behavior.
+  6. Extend `notificationOutbox.service.js` and `notification.service.js` to propagate the cooldown result. Trigger `triggerNotificationWorker()` only when a new job was inserted; never wake it for cooldown rejections or idempotency duplicates.
+  7. Add a partial index on `(sender_id, created_at DESC)` restricted to `notification_key = 'answerReminder'` and non-null `sender_id`.
+  8. Extend the existing SQL tests for idempotency, NULL keys, different senders, different recipients and questions, every delivery state (`pending`, `processing`, `sent`, `exhausted`), and the exact 30-minute boundary.
+  9. Create a two-session concurrency test that issues simultaneous reminders for the same sender and verifies that only one is accepted. Wire the new script into the existing SQL-test runner so `scripts/test-all.sh` executes it when a database is configured, while preserving the runner's existing offline skip behavior.
+  10. Update the notification architecture documentation to describe the database-enforced cooldown and its relationship with the outbox worker.
+- **Acceptance**: Concurrent reminders from the same sender produce at most one new job within 30 minutes. Different senders remain independent. Repeated requests with the same idempotency key return the original job. All delivery states count toward the cooldown, backend restarts do not reset it, and existing outbox behavior remains unchanged for other notification types.
+
+### **40.2 Return persistent cooldown metadata through the notification API (🟡 MEDIUM)**
+- **Sources**: `notify.routes.js`, `notify.controller.js`, `notification.service.js`, existing API response and error-handling conventions.
+- **Files**: `Backend/features/notifications/notify.routes.js`, `Backend/features/notifications/notify.controller.js`, `Backend/test/notify.routes.test.js`, `Backend/test/notify.controller.test.js`, `Backend/test/notification.service.test.js`, `docs/backend/api-architecture/doc.md`, `docs/features/game/doc.md`, `docs/app/notifications/doc.md`.
+- **Defect**: The API currently relies on the in-memory `reminderRateLimit`, which is not persistent or shared between backend instances. The existing error handler also hides `AppError.details` when `ENABLE_ERROR_DETAILS` is disabled.
+- **Fix**:
+  1. Remove `reminderRateLimit` and its now-unused `createCompositeRateLimit` import from `notify.routes.js`. Keep the existing general `notifyRateLimit` unchanged.
+  2. Handle the cooldown result returned by `dispatchNotification()` directly in `sendNotificationController`.
+  3. Return HTTP `429` with code `SEC-BLOCK-001`, the `Retry-After` header, and `availableAt` plus `retryAfterSeconds` inside `error.details`. Build this response explicitly in the controller rather than relying on the global error handler, so the metadata remains available even when `ENABLE_ERROR_DETAILS` is disabled.
+  4. Preserve the existing HTTP `202` response for successfully enqueued notifications. For `answerReminder`, add `reminderAvailableAt`, derived from the database result. Do not change the response contract for other notification types.
+  5. Preserve the existing idempotency response behavior: a duplicate request returns the original job as deduplicated and is not treated as a cooldown rejection.
+  6. Add regression tests for accepted reminders, cooldown rejections, idempotency duplicates, `Retry-After`, and metadata visibility with error details disabled.
+  7. Update the API and Game documentation to describe the persistent cooldown and the response fields.
+- **Acceptance**: Reminder requests rely exclusively on the database cooldown. The API returns the correct `202` or `429` response with database-derived timestamps, while the general notification rate limit and all other rate-limited routes remain unchanged.
+
+### **40.3 Add an authenticated reminder cooldown synchronization endpoint (🟡 MEDIUM)**
+- **Sources**: Existing notification routes, authentication middleware, and `notification_outbox` schema.
+- **Files**: `Backend/features/notifications/notify.routes.js`, `Backend/features/notifications/notify.controller.js`, `Backend/features/notifications/notification.service.js`, `Backend/test/notify.routes.test.js`, `Backend/test/notify.controller.test.js`, `Backend/test/notification.service.test.js`, `docs/backend/api-architecture/doc.md`, `Flutter/lib/core/network/api_routes.dart`, `Flutter/lib/core/network/api_service.dart`, `Flutter/lib/features/games/game_repository.dart`.
+- **Defect**: A device cannot currently retrieve the cooldown established by another device or recover the authoritative expiration after an app restart.
+- **Fix**:
+  1. Add `GET /notify/reminder-cooldown`, protected by the existing authentication middleware.
+  2. Scope the lookup exclusively to `req.user.profileId`. Never accept a sender ID from query parameters or the request body.
+  3. Read the latest `answerReminder` `created_at` directly from `notification_outbox`, considering all delivery states and using the partial index introduced in 40.1.
+  4. Calculate the 30-minute expiration and return `{ success: true, availableAt }`. Return `availableAt: null` when no active cooldown exists or the last cooldown has expired.
+  5. Do not add a separate cooldown RPC or table. Avoid reusing the POST notification limiter for this read endpoint.
+  6. Add route, controller, and service tests for authentication, user isolation, all delivery states, expired cooldowns, and `null` results.
+  7. Add the GET route to `ApiRoutes` and expose it through `ApiService` and `GameRepository`.
+- **Acceptance**: Any authenticated device can retrieve the current sender's authoritative cooldown without exposing or accepting another user's ID. The endpoint correctly returns an expiration or `null` and does not create or modify outbox jobs.
+
+### **40.4 Replace the local reminder cooldown with API-driven persisted state (🟡 MEDIUM)**
+- **Sources**: Existing `GameState`, `GameRepository`, `ApiService`, and `StorageService`.
+- **Files**: `Flutter/lib/features/games/game_state.dart`, `Flutter/lib/features/games/game_repository.dart`, `Flutter/lib/core/network/api_service.dart`, `Flutter/lib/core/network/api_routes.dart`, `Flutter/lib/core/local_storage/storage_service.dart`, `Flutter/test/game_state_test.dart`, relevant StorageService tests.
+- **Defect**: `_remindedQuestionId` and the fixed 30-minute client-side cooldown duplicate backend logic, are tied to individual questions, and can become inconsistent across devices.
+- **Fix**:
+  1. Remove `_remindedQuestionId` and the fixed 30-minute cooldown timer from `GameState`.
+  2. Use a single `DateTime? _reminderAvailableAt` as the authoritative client-side representation of the cooldown.
+  3. Read the cached value at startup, then synchronize it through the GET endpoint from 40.3. Also update it from successful `202` responses (`reminderAvailableAt`) and cooldown `429` responses (`error.details.availableAt`).
+  4. Preserve the existing localized error handling for failed requests while extracting the cooldown metadata from the parsed `AppError.details`. Updating the cooldown must not depend on the active question still having the same ID when the request completes.
+  5. Persist the timestamp through the existing `StorageService` using a key scoped to the authenticated user ID, not the partnership ID. Use the existing SharedPreferences storage; no new storage abstraction or secure-storage secret is needed.
+  6. Clear the stored value when the server returns `null` or an expired cooldown. Keep different user accounts isolated.
+  7. Update `GameRepository` to expose the synchronization endpoint and keep reminder sending through the existing `ApiService.notifyPartner()` call.
+  8. Update the existing reminder tests to cover server-provided timestamps, persistence, account isolation, question changes during an in-flight request, and cooldown metadata returned with HTTP `429`.
+- **Acceptance**: The cooldown is global per sender, independent of question and recipient. It survives app restarts, stays isolated between accounts, and is always corrected by the server response rather than calculated as a new fixed 30-minute duration on the client.
+
+### **40.5 Implement the global reminder countdown and lifecycle synchronization in Flutter (🟡 MEDIUM)**
+- **Sources**: Existing `GameState`, `GameScreen`, `RealtimeSyncConnection`, and `RealtimeSyncService`.
+- **Files**: `Flutter/lib/features/games/game_state.dart`, `Flutter/lib/features/games/screens/game_screen.dart`, `Flutter/lib/core/realtime/realtime_connection.dart` only if required by the existing refresh flow, `Flutter/test/game_state_test.dart`, relevant GameScreen tests, localization ARB files, `docs/features/game/doc.md`.
+- **Defect**: The reminder button does not currently reflect a persistent global cooldown, and its state can become stale after app suspension, restart, or activity on another device.
+- **Fix**:
+  1. Disable the reminder button whenever `_reminderAvailableAt` is in the future, regardless of the active question ID.
+  2. Display the remaining cooldown time using localized UI text. Update the countdown while active and automatically re-enable the button when the expiration is reached.
+  3. Recalculate the remaining duration from the absolute server-provided expiration at startup and after synchronization; do not rely on a timer that assumes the app remained active for the whole 30-minute period.
+  4. Synchronize the cooldown when `GameState` initializes and when the existing Realtime refresh flow runs after the app returns to the foreground. Reuse `RealtimeSyncConnection` and `RealtimeSyncService`; do not add another `WidgetsBindingObserver` to `GameState`.
+  5. Keep the countdown timer limited to UI updates. The server remains authoritative, and a fresh GET synchronization must correct local state after foregrounding or when another device sends a reminder.
+  6. Cancel countdown timers on expiration, state clearing, and disposal. Do not issue unnecessary GET requests from every UI rebuild.
+  7. Add tests for countdown updates, automatic expiration, app resume synchronization, and a cooldown created on another device.
+- **Acceptance**: The countdown updates and expires automatically, the button is disabled across all questions while the cooldown is active, and startup/foreground synchronization restores the correct state without adding another lifecycle observer or duplicating the existing realtime system.
+
+### **40.6 Document the account-deletion exception for reminder cooldown history (🟢 LOW)**
+- **Sources**: `notification_outbox.sql`, existing account-deletion behavior, and the `notification_outbox` foreign-key constraints.
+- **Files**: `supabase/schemas/public/tables/notification_outbox.sql` (reference only unless a schema change is explicitly approved), `supabase/test/notification_outbox_enqueue.test.sql` or the relevant existing outbox SQL test, `docs/app/notifications/doc.md`.
+- **Defect**: `receiver_id ON DELETE CASCADE` deletes notification outbox rows when the recipient account is removed. This can also remove the row used to remember the sender's reminder cooldown. The sender foreign key uses `ON DELETE SET NULL`.
+- **Fix**:
+  1. Explicitly document this account-deletion exception and the current foreign-key behavior.
+  2. Verify that deleting the recipient removes the associated outbox row and therefore its cooldown history.
+  3. Accept this exception for the current design. A deleted recipient no longer represents a usable reminder target, so do not introduce a separate cooldown table, change the existing foreign-key strategy, or add account-deletion complexity solely to preserve this history.
+  4. Add or extend a SQL regression test to keep the documented cascade behavior explicit.
+- **Acceptance**: The account-deletion behavior is verified and documented. The existing outbox foreign keys remain unchanged, and no separate cooldown storage is introduced.
+
+# Phase 41 - Implement a soft delele mechanism for media
+
+### 41.1 Add a nullable soft-delete timestamp to `drive_items` (🟡 MEDIUM)
+- [ ] **Status: OPEN — `drive_items` has no `deleted_at` column, preventing the database from storing a persistent soft-deletion timestamp.**
+- **Sources**:
+  - `supabase/schemas/public/tables/drive_items.sql`
+  - `docs/supabase/schema/doc.md` — `drive_items` schema.
+  - `docs/features/shared-drive/doc.md` — Database Layer.
+- **Files**:
+  - `supabase/schemas/public/tables/drive_items.sql`
+  - `supabase/test/updated_at_triggers.test.sql`
+  - `docs/supabase/schema/doc.md`
+  - `docs/features/shared-drive/doc.md`
+- **Defect**:
+  - `public.drive_items` currently has no `deleted_at` column.
+  - The database cannot persist a deletion timestamp while retaining the original row.
+  - The table already has an existing `BEFORE UPDATE` trigger (`set_public_drive_items_updated_at`) that automatically updates `updated_at` through `util_set_updated_at()`.
+- **Fix**:
+  1. Add a nullable `deleted_at TIMESTAMPTZ` column to `public.drive_items`, following the existing schema formatting conventions.
+  2. Do not assign a non-NULL default. Existing rows and newly inserted rows must have `deleted_at = NULL` unless explicitly updated.
+  3. Preserve the existing `set_public_drive_items_updated_at` trigger without introducing another trigger or manually managing `updated_at`.
+  4. Extend `supabase/test/updated_at_triggers.test.sql` to verify:
+     - `deleted_at` exists with type `timestamp with time zone`.
+     - The column is nullable and has no default value.
+     - Existing and newly inserted records have `deleted_at = NULL` when no value is supplied.
+     - Updating `deleted_at` automatically advances `updated_at` through the existing trigger.
+     - The existing trigger remains enabled.
+  5. Update the Supabase schema documentation and Shared Drive documentation to include the new nullable column and its purpose.
+  6. Apply the schema change to the linked Supabase database and verify that the remote schema matches the repository definition.
+  7. Do not modify existing deletion routes, RLS policies, views or client-side filtering in this item; those changes belong to separate phases.
+- **Acceptance**:
+  - `public.drive_items.deleted_at` exists as a nullable `TIMESTAMPTZ` column without a non-NULL default.
+  - Existing records remain unchanged and have `deleted_at = NULL`.
+  - New records default to `deleted_at = NULL`.
+  - Updating `deleted_at` automatically updates `updated_at` through `set_public_drive_items_updated_at`.
+  - No additional timestamp trigger or duplicated timestamp-management logic is introduced.
+  - `supabase/test/updated_at_triggers.test.sql` passes, with all test fixtures rolled back.
+  - The linked Supabase database and repository schema are consistent.
+  - Both affected documentation files accurately describe the new column.
+
+### 41.2 Create separate active and deleted Drive views (🟡 MEDIUM)
+- [ ] **Status: OPEN — `v_drive_dashboard` does not distinguish active and soft-deleted Drive items.**
+- **Sources**:
+  - `supabase/schemas/public/views/v_drive_dashboard.sql`
+  - `supabase/schemas/public/tables/drive_items.sql` (41.1)
+- **Files**:
+  - `supabase/schemas/public/views/v_drive_active_items.sql`
+  - `supabase/schemas/public/views/v_drive_deleted_items.sql`
+  - `supabase/schemas/public/functions/drive_change_probe.sql`
+  - `supabase/test/rls_accepted_partnership_only.test.sql`
+  - `supabase/test/rls_anon_blocked.test.sql`
+  - `docs/supabase/schema/doc.md`
+  - `docs/supabase/database-logic/doc.md`
+- **Defect**: The existing Drive view returns all partnership items without distinguishing soft-deleted records.
+- **Fix**:
+  1. Create `v_drive_active_items` with `deleted_at IS NULL`.
+  2. Create `v_drive_deleted_items` with `deleted_at IS NOT NULL`.
+  3. Preserve the existing view's output structure, including `is_favorite` and aggregated `reactions`.
+  4. Enable `security_invoker = true` on both views and preserve the existing partnership membership restrictions through RLS.
+  5. Grant only the required read access to client roles.
+  6. Update `drive_change_probe()` to calculate `max_updated_at` and `item_count` using active items only.
+  7. Extend SQL tests to verify filtering, partnership isolation, view security and anonymous access denial.
+  8. Document both views and their responsibilities.
+  9. Keep `v_drive_dashboard` temporarily to avoid breaking existing consumers before Phase 41.3.
+- **Acceptance**:
+  - Both views return exclusively their respective deletion states.
+  - Both expose compatible columns and preserve favorites/reactions.
+  - Partnership RLS restrictions apply to both views.
+  - Anonymous access remains denied.
+  - `drive_change_probe()` counts only active items.
+  - Relevant SQL tests pass and documentation matches the new schema.
+
+  ### 41.3 Migrate Drive consumers and remove `v_drive_dashboard` (🟡 MEDIUM)
+- [ ] **Status: OPEN — Flutter, tests, documentation and schema metadata still reference the legacy Drive view.**
+- **Sources**:
+  - `Flutter/lib/features/drive/drive_repository.dart`
+  - `supabase/schemas/public/views/v_drive_dashboard.sql`
+  - `.pgdelta-export.json`
+- **Files**:
+  - `Flutter/lib/features/drive/drive_repository.dart`
+  - `Flutter/lib/features/drive/drive_models.dart`
+  - `Flutter/test/drive_incremental_cursor_test.dart`
+  - `supabase/test/drive_reaction_touch.test.sql`
+  - `supabase/test/rls_accepted_partnership_only.test.sql`
+  - `supabase/test/rls_anon_blocked.test.sql`
+  - `supabase/schemas/public/views/v_drive_dashboard.sql` (remove)
+  - `supabase/schemas/.pgdelta-export.json`
+  - `docs/features/shared-drive/doc.md`
+  - `docs/supabase/rls/doc.md`
+  - `docs/app/realtime/doc.md`
+  - `docs/app/architecture/doc.md`
+  - `docs/backend/api-architecture/doc.md`
+- **Defect**: Existing application consumers and project metadata still depend on `v_drive_dashboard`, preventing the new views from becoming the canonical Drive data interface.
+- **Fix**:
+  1. Migrate all active Drive gallery, incremental synchronization, favorites and fallback probe queries in Flutter to `v_drive_active_items`.
+  2. Update model comments and repository tests to reference the new active view.
+  3. Update SQL tests and documentation to use the replacement views.
+  4. Remove `v_drive_dashboard.sql`.
+  5. Remove the old view from `loadOrder` and `files` in `.pgdelta-export.json`, adding both replacement views in the correct order.
+  6. Remove obsolete references from current documentation, tests and application code. Preserve historical references in `docs/fixing-phase-log.md`.
+  7. Regenerate and validate the pgdelta manifest.
+  8. Apply the final schema changes to the linked Supabase database and verify both replacement views.
+- **Acceptance**:
+  - All existing active Drive functionality uses `v_drive_active_items`.
+  - No active application, test, documentation or schema metadata references to `v_drive_dashboard` remain.
+  - Both replacement views are present in the pgdelta manifest.
+  - The remote database no longer contains the legacy view.
+  - Flutter tests, SQL tests and manifest validation pass.
+  - Current documentation accurately describes the new database architecture.
+
+  ### 41.4 Replace physical Drive deletion with backend soft deletion (🟡 MEDIUM)
+- [ ] **Status: OPEN — `deleteMediaController` permanently deletes Drive database rows and their R2 objects instead of marking them as deleted.**
+- **Sources**:
+  - `Backend/features/media/media.controller.js` — `deleteMediaController()`.
+  - `Backend/features/media/media.routes.js` — existing DELETE endpoint middleware chain.
+  - `docs/audits/media-delete-audit.md`.
+- **Files**:
+  - `Backend/features/media/media.controller.js`
+  - `Backend/test/media.routes.test.js`
+  - `docs/features/shared-drive/doc.md`
+  - `docs/backend/api-architecture/doc.md`
+- **Defect**:
+  - `deleteMediaController()` currently executes a physical `DELETE` on `drive_items`, triggering cascades on related records.
+  - It subsequently calls `purgeR2Object()`, permanently deleting the original media file and its thumbnail.
+  - This behavior is incompatible with the new soft-delete model introduced by `deleted_at` (41.1), which must preserve deleted records and their media until permanent cleanup.
+- **Fix**:
+  1. Include `deleted_at` in the initial `drive_items` lookup.
+  2. Preserve the existing idempotent behavior: a missing or already soft-deleted item must return HTTP 200 without repeating deletion operations.
+  3. Preserve the existing partnership membership validation (`isPartnershipMember`) and `AUTH-FAIL-004` error handling.
+  4. Replace the database `DELETE` with an `UPDATE` setting `deleted_at` to a non-NULL timestamp. Reassert both the item ID and partnership ID in the update predicate, and avoid overwriting an existing deletion timestamp.
+  5. Preserve the existing `DB-WRITE-001` error handling for failed database updates.
+  6. Remove the immediate `purgeR2Object()` call from the soft-delete operation. Preserve the original R2 object and thumbnail for the deleted-items lifecycle and subsequent permanent cleanup.
+  7. Keep the existing endpoint, request payload, response contract and middleware chain unchanged: authentication, capability, rate limiting, HMAC signature and request validation.
+  8. Extend `Backend/test/media.routes.test.js` to verify successful soft deletion, idempotency, partnership isolation, database errors and the absence of R2 deletion.
+  9. Update the Shared Drive and backend API documentation to describe the new behavior.
+- **Acceptance**:
+  - `POST /api/v1/media/delete` continues using the same endpoint and security middleware.
+  - Authorized requests update `deleted_at` instead of physically deleting the database row.
+  - The partnership ID is reasserted in the UPDATE predicate.
+  - Missing and already deleted records return HTTP 200 without additional mutations.
+  - Unauthorized requests return `AUTH-FAIL-004` without modifying database records or R2 objects.
+  - The original R2 object and thumbnail remain available after soft deletion.
+  - Existing favorites and reactions are not removed through foreign-key cascades.
+  - Database failures preserve the existing structured error response.
+  - Backend regression tests pass and affected documentation reflects the new lifecycle.
+
+
+# Known non-bugs & deliberate test isolation
 
 - **Direct PartnerState method tests** — calling `fetchPartnership()` or `refreshFromRealtime()` is valid in state-unit tests that explicitly test those methods. The issue tracked in 32.x is using such calls to replace a screen or app bootstrap flow.
 - **DriveItemScreen preloaded item fixtures** — seeding `DriveState.singleItem` before mounting the detail screen represents the parent-to-detail handoff; the detail screen consumes that selected item rather than owning its initial fetch. Do not remove this setup unless the production ownership of the load changes.
