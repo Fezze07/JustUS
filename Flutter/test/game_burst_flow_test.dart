@@ -28,6 +28,10 @@ class GameBurstFakeRepository extends GameRepository {
   }
 
   @override
+  Future<ResultWrapper<DateTime?>> fetchReminderCooldown() async =>
+      const Success<DateTime?>(null);
+
+  @override
   Future<ResultWrapper<void>> submitAnswer(
       int questionId, int selectedOption) async {
     return const Success<void>(null);

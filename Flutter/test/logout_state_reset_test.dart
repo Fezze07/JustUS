@@ -43,6 +43,10 @@ class _CacheOnlyGameRepository extends GameRepository {
       const Success<List<GameHistoryItem>>([]);
 
   @override
+  Future<ResultWrapper<DateTime?>> fetchReminderCooldown() async =>
+      const Success<DateTime?>(null);
+
+  @override
   Future<String?> fetchMaxTimestamp({
     required String table,
     required String field,

@@ -10,6 +10,10 @@ import 'test_helpers/mock_secure_storage.dart';
 
 class FakeGameRepository extends GameRepository {
   int reminderCalls = 0;
+  ResultWrapper<Map<String, dynamic>> reminderResult =
+      const Success<Map<String, dynamic>>({});
+  ResultWrapper<DateTime?> reminderCooldownResult =
+      const Success<DateTime?>(null);
 
   @override
   Future<ResultWrapper<GameNewQuestionResponse>> fetchNewGameQuestion() async {
@@ -27,6 +31,13 @@ class FakeGameRepository extends GameRepository {
   }
 
   @override
+  Future<ResultWrapper<GameNewQuestionResponse?>> fetchActiveQuestion() async =>
+      const Success<GameNewQuestionResponse?>(null);
+
+  @override
+  Future<Map<String, dynamic>?> getActivePartnership() async => null;
+
+  @override
   Future<ResultWrapper<List<GameHistoryItem>>> fetchGameHistory(
       {int limit = GameRepository.historyPageSize, int offset = 0}) async {
     return const Success<List<GameHistoryItem>>([]);
@@ -42,7 +53,42 @@ class FakeGameRepository extends GameRepository {
   Future<ResultWrapper<Map<String, dynamic>>> sendAnswerReminder() async {
     reminderCalls++;
 
-    return const Success<Map<String, dynamic>>({});
+    return reminderResult;
+  }
+
+  @override
+  Future<ResultWrapper<DateTime?>> fetchReminderCooldown() async =>
+      reminderCooldownResult;
+}
+
+class GatedReminderGameRepository extends FakeGameRepository {
+  int questionId = 101;
+  final Completer<ResultWrapper<Map<String, dynamic>>> _reminder =
+      Completer<ResultWrapper<Map<String, dynamic>>>();
+
+  @override
+  Future<ResultWrapper<GameNewQuestionResponse>> fetchNewGameQuestion() async {
+    return Success(
+      GameNewQuestionResponse(
+        id: questionId,
+        question: 'Question $questionId',
+        optionA: 'Fede',
+        optionB: 'Claretta',
+        userIdA: 42,
+        userIdB: 77,
+        status: 'pending',
+      ),
+    );
+  }
+
+  @override
+  Future<ResultWrapper<Map<String, dynamic>>> sendAnswerReminder() {
+    reminderCalls++;
+    return _reminder.future;
+  }
+
+  void completeReminder(ResultWrapper<Map<String, dynamic>> result) {
+    _reminder.complete(result);
   }
 }
 
@@ -294,9 +340,14 @@ void main() {
     expect(state.currentQuestion?.status, 'waiting');
   });
 
-  test('the reminder is available only while waiting and once per question',
+  test('the reminder waits for the answer and follows the server cooldown',
       () async {
-    final repo = FakeGameRepository();
+    final availableAt = DateTime.now().add(const Duration(minutes: 30));
+    final repo = FakeGameRepository()
+      ..reminderResult = Success<Map<String, dynamic>>({
+        'queued': true,
+        'reminderAvailableAt': availableAt.toIso8601String(),
+      });
     final state = GameState(repository: repo);
     addTearDown(state.dispose);
 
@@ -314,11 +365,126 @@ void main() {
     await state.remindPartner();
     expect(repo.reminderCalls, 1);
     expect(state.message, loc.game_reminderSent);
+    expect(state.reminderAvailableAt, isNotNull);
     expect(state.canRemindPartner, isFalse,
-        reason: 'one reminder per question, then the cooldown applies');
+        reason: 'the server-provided cooldown blocks the bell');
 
     await state.remindPartner();
     expect(repo.reminderCalls, 1, reason: 'the gate blocks a second send');
+  });
+
+  test('a cooldown rejection applies the server availableAt from the 429',
+      () async {
+    final availableAt = DateTime.now().add(const Duration(minutes: 12));
+    final repo = FakeGameRepository()
+      ..reminderResult = GenericError<Map<String, dynamic>>(
+        code: 429,
+        message: 'Too many requests',
+        details: AppError(
+          code: ErrorCodes.secBlock001,
+          message: 'Too many requests',
+          details: {
+            'availableAt': availableAt.toIso8601String(),
+            'retryAfterSeconds': 720,
+          },
+        ),
+      );
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.fetchNewQuestion();
+    await state.submitAnswer('A');
+    await state.remindPartner();
+
+    expect(state.reminderAvailableAt!.isAtSameMomentAs(availableAt), isTrue);
+    expect(state.canRemindPartner, isFalse);
+  });
+
+  test('an expired cooldown is cleared and never restored', () async {
+    final expired = DateTime.now().subtract(const Duration(minutes: 1));
+    await StorageService.saveUserId(42);
+    await StorageService.saveReminderAvailableAt(42, expired);
+
+    final state = GameState(repository: FakeGameRepository());
+    addTearDown(state.dispose);
+
+    await state.init();
+
+    expect(state.reminderAvailableAt, isNull);
+    expect(await StorageService.getReminderAvailableAt(42), isNull);
+  });
+
+  test('the server cooldown is cached per user and restored on restart',
+      () async {
+    await StorageService.saveUserId(42);
+    final availableAt = DateTime.now().add(const Duration(minutes: 20));
+    final repo = FakeGameRepository()
+      ..reminderResult = Success<Map<String, dynamic>>({
+        'reminderAvailableAt': availableAt.toIso8601String(),
+      });
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.fetchNewQuestion();
+    await state.submitAnswer('A');
+    await state.remindPartner();
+
+    final stored = await StorageService.getReminderAvailableAt(42);
+    expect(stored, isNotNull);
+
+    final restartRepo = FakeGameRepository()
+      ..reminderCooldownResult = Success<DateTime?>(availableAt);
+    final restarted = GameState(repository: restartRepo);
+    addTearDown(restarted.dispose);
+    await restarted.init();
+    await pumpEventQueue();
+
+    expect(restarted.reminderAvailableAt, isNotNull);
+    expect(restarted.reminderAvailableAt!.isAtSameMomentAs(stored!), isTrue);
+  });
+
+  test('the cached cooldown is isolated between user accounts', () async {
+    final availableAt = DateTime.now().add(const Duration(minutes: 20));
+    await StorageService.saveReminderAvailableAt(42, availableAt);
+
+    expect(await StorageService.getReminderAvailableAt(42), isNotNull);
+    expect(await StorageService.getReminderAvailableAt(99), isNull);
+
+    await StorageService.saveUserId(99);
+    final state = GameState(repository: FakeGameRepository());
+    addTearDown(state.dispose);
+
+    await state.init();
+
+    expect(state.reminderAvailableAt, isNull);
+  });
+
+  test('a reminder response updates the cooldown after the question changes',
+      () async {
+    final repo = GatedReminderGameRepository();
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.fetchNewQuestion();
+    await state.submitAnswer('A');
+
+    final pending = state.remindPartner();
+
+    // The active question changes before the reminder response lands.
+    repo.questionId = 202;
+    await state.fetchNewQuestion();
+
+    final availableAt = DateTime.now().add(const Duration(minutes: 30));
+    repo.completeReminder(Success<Map<String, dynamic>>({
+      'reminderAvailableAt': availableAt.toIso8601String(),
+    }));
+    await pending;
+
+    expect(state.reminderAvailableAt!.isAtSameMomentAs(availableAt), isTrue);
+
+    await state.submitAnswer('A');
+    expect(state.canRemindPartner, isFalse,
+        reason: 'the cooldown belongs to the sender, not to a question');
   });
 
   test('history pages are fetched on demand and stop at the end', () async {
@@ -594,6 +760,10 @@ class ColdStartGameRepository extends GameRepository {
   }
 
   @override
+  Future<ResultWrapper<DateTime?>> fetchReminderCooldown() async =>
+      const Success<DateTime?>(null);
+
+  @override
   Future<String?> fetchMaxTimestamp({
     required String table,
     required String field,
@@ -681,6 +851,10 @@ class LocaleRefreshGameRepository extends GameRepository {
       ),
     ]);
   }
+
+  @override
+  Future<ResultWrapper<DateTime?>> fetchReminderCooldown() async =>
+      const Success<DateTime?>(null);
 
   @override
   Future<String?> fetchMaxTimestamp({
@@ -785,6 +959,10 @@ class AvailabilityGameRepository extends GameRepository {
     if (!historyFetched.isCompleted) historyFetched.complete();
     return const Success<List<GameHistoryItem>>([]);
   }
+
+  @override
+  Future<ResultWrapper<DateTime?>> fetchReminderCooldown() async =>
+      const Success<DateTime?>(null);
 
   @override
   Future<String?> fetchMaxTimestamp({

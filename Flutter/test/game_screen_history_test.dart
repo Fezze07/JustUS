@@ -43,6 +43,10 @@ class _HistoryGameRepository extends GameRepository {
   }
 
   @override
+  Future<ResultWrapper<DateTime?>> fetchReminderCooldown() async =>
+      const Success<DateTime?>(null);
+
+  @override
   Future<bool> hasNewGameActivity(
       int uid, int partnerId, int? partnershipId) async {
     return true;

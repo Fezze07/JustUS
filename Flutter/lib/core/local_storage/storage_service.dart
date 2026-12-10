@@ -36,6 +36,7 @@ class StorageService {
   static const String _keyBucketList = 'bucket_list';
   static const String _keyGameQuestion = 'game_question';
   static const String _keyGameHistory = 'game_history';
+  static const String _keyReminderAvailableAt = 'game_reminder_available_at';
   static const String _keyDriveCache = 'drive_cache';
   static const String _keyFavoritesCache = 'favorites_cache';
   static const String _keyFavoritesHasMore = 'favorites_has_more';
@@ -335,6 +336,25 @@ class StorageService {
 
   static Future<List<GameHistoryItem>> getGameHistory() async {
     return _getJsonList(_feat(_keyGameHistory), GameHistoryItem.fromJson);
+  }
+
+  /// Caches the server-provided reminder expiration for [userId]. The key is
+  /// user scoped (not partnership scoped): the backend cooldown belongs to the
+  /// sender, independent of the recipient/partnership.
+  static Future<void> saveReminderAvailableAt(
+      int userId, DateTime? availableAt) async {
+    final p = await prefs;
+    final key = '$_keyReminderAvailableAt:$userId';
+    if (availableAt == null) {
+      await p.remove(key);
+    } else {
+      await p.setString(key, availableAt.toIso8601String());
+    }
+  }
+
+  static Future<DateTime?> getReminderAvailableAt(int userId) async {
+    final raw = (await prefs).getString('$_keyReminderAvailableAt:$userId');
+    return raw != null ? DateTime.tryParse(raw) : null;
   }
 
   // -------------------- Drive --------------------

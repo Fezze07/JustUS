@@ -20,7 +20,6 @@ class GameState extends BaseState with CheckpointMixin {
 
   @override
   void dispose() {
-    _reminderCooldown?.cancel();
     _languageProvider?.removeListener(_onLanguageChanged);
     super.dispose();
   }
@@ -72,8 +71,7 @@ class GameState extends BaseState with CheckpointMixin {
   bool _noQuestionAvailable = true;
   bool _allQuestionsCompleted = false;
   int? _currentUserId;
-  Timer? _reminderCooldown;
-  int? _remindedQuestionId;
+  DateTime? _reminderAvailableAt;
   bool _isSendingReminder = false;
 
   int _checkpointToken = 0;
@@ -87,8 +85,18 @@ class GameState extends BaseState with CheckpointMixin {
   bool get noQuestionAvailable => _noQuestionAvailable;
   bool get allQuestionsCompleted => _allQuestionsCompleted;
 
-  /// True only while the user is waiting for the partner's answer and has not
-  /// already sent a reminder for this question.
+  /// The server-provided end of the current reminder cooldown, or null when
+  /// no cooldown is active. Authoritative: replaced by 202/429 responses and
+  /// by the GET synchronization, never calculated from a fixed local duration.
+  DateTime? get reminderAvailableAt => _reminderAvailableAt;
+
+  bool get _isReminderCoolingDown {
+    final availableAt = _reminderAvailableAt;
+    return availableAt != null && availableAt.isAfter(DateTime.now());
+  }
+
+  /// True only while the user is waiting for the partner's answer and no
+  /// sender-wide reminder cooldown is active.
   bool get canRemindPartner {
     final question = _currentQuestion;
 
@@ -96,12 +104,13 @@ class GameState extends BaseState with CheckpointMixin {
         question.hasAnswered &&
         !question.partnerAnswered &&
         !_isSendingReminder &&
-        _remindedQuestionId != question.id;
+        !_isReminderCoolingDown;
   }
 
   Future<void> init() async {
     final epoch = CacheService.checkpointEpoch;
     _currentUserId = await StorageService.getUserId();
+    await _loadReminderCooldown();
     await loadWithChangeDetection(
       loadFromCache: _loadFromCache,
       hasChanges: _hasGameChanges,
@@ -167,11 +176,64 @@ class GameState extends BaseState with CheckpointMixin {
     return _repo.hasNewGameActivity(uid, partnerId, partnershipId);
   }
 
+  /// Loads the persisted cooldown at startup, dropping (and erasing) an
+  /// already-expired value.
+  Future<void> _loadReminderCooldown() async {
+    final uid = _currentUserId;
+    if (uid == null) {
+      _reminderAvailableAt = null;
+      return;
+    }
+
+    final cached = await StorageService.getReminderAvailableAt(uid);
+    final active = cached != null && cached.isAfter(DateTime.now());
+    _reminderAvailableAt = active ? cached : null;
+    if (cached != null && !active) {
+      await StorageService.saveReminderAvailableAt(uid, null);
+    }
+  }
+
+  /// Replaces the local cooldown with the server's authoritative value.
+  Future<void> _syncReminderCooldown() async {
+    final uid = _currentUserId ?? await StorageService.getUserId();
+    if (uid == null) return;
+    _currentUserId = uid;
+
+    final result = await _repo.fetchReminderCooldown();
+    if (result case Success<DateTime?>(:final value)) {
+      await _setReminderAvailableAt(value);
+    }
+  }
+
+  /// Applies [availableAt] to the UI and the per-user cache. A missing or
+  /// past value clears both, so an expired cooldown never survives a restart.
+  Future<void> _setReminderAvailableAt(DateTime? availableAt) async {
+    final uid = _currentUserId ?? await StorageService.getUserId();
+    _currentUserId = uid;
+
+    final active = availableAt != null && availableAt.isAfter(DateTime.now())
+        ? availableAt
+        : null;
+    _reminderAvailableAt = active;
+    if (uid != null) {
+      await StorageService.saveReminderAvailableAt(uid, active);
+    }
+    notifyListeners();
+  }
+
+  DateTime? _cooldownFromErrorDetails(dynamic details) {
+    if (details is! AppError) return null;
+    final data = details.details;
+    if (data is! Map) return null;
+    return DateTime.tryParse(data['availableAt']?.toString() ?? '');
+  }
+
   Future<void> _fetchAllInBackground({required int epoch}) async {
     final token = _beginCheckpointToken();
     await Future.wait([
       fetchHistory(epoch: epoch, token: token),
       _fetchActiveQuestion(epoch: epoch, token: token),
+      _syncReminderCooldown(),
     ]);
     if (_currentQuestion == null) {
       await _checkQuestionAvailability();
@@ -433,11 +495,10 @@ class GameState extends BaseState with CheckpointMixin {
   }
 
   /// Sends a nudge to the partner while their answer is still missing. The
-  /// bell disables itself until the 30-minute cooldown expires; the backend
-  /// enforces the same window.
+  /// bell stays disabled until the server-provided cooldown expires; the
+  /// backend owns the 30-minute window.
   Future<void> remindPartner() async {
-    final question = _currentQuestion;
-    if (question == null || !canRemindPartner) return;
+    if (!canRemindPartner) return;
 
     _isSendingReminder = true;
     notifyListeners();
@@ -445,21 +506,23 @@ class GameState extends BaseState with CheckpointMixin {
     final result = await _repo.sendAnswerReminder();
     _isSendingReminder = false;
 
-    await result.handleAsync(
-      onSuccess: (_) async {
-        if (_currentQuestion?.id != question.id) return;
-
-        _remindedQuestionId = question.id;
-        _reminderCooldown?.cancel();
-        _reminderCooldown = Timer(const Duration(minutes: 30), () {
-          if (_remindedQuestionId == question.id) {
-            _remindedQuestionId = null;
-            notifyListeners();
-          }
-        });
+    switch (result) {
+      case Success<Map<String, dynamic>>(:final value):
+        final availableAt = DateTime.tryParse(
+            value['reminderAvailableAt']?.toString() ?? '');
+        if (availableAt != null) {
+          await _setReminderAvailableAt(availableAt);
+        }
         setMessage(LanguageHelper.appLoc.game_reminderSent);
-      },
-    );
+      case GenericError<Map<String, dynamic>>(:final details):
+        final availableAt = _cooldownFromErrorDetails(details);
+        if (availableAt != null) {
+          await _setReminderAvailableAt(availableAt);
+        }
+        ErrorHandler.handle(result);
+      case NetworkError<Map<String, dynamic>>():
+        ErrorHandler.handle(AppError.network());
+    }
     notifyListeners();
   }
 
@@ -691,8 +754,7 @@ class GameState extends BaseState with CheckpointMixin {
     _isFetchingQuestion = false;
     _noQuestionAvailable = true;
     _allQuestionsCompleted = false;
-    _reminderCooldown?.cancel();
-    _remindedQuestionId = null;
+    _reminderAvailableAt = null;
     _isSendingReminder = false;
     notifyListeners();
   }
