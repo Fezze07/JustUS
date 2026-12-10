@@ -136,6 +136,19 @@ for file in "${FILES[@]}"; do
   fi
 done
 
+# -----------------------------------------------------------------------------
+# Two-session concurrency test. It needs its own psql processes, so it is not a
+# *.test.sql file; run it only for a full run (no explicit test subset).
+# -----------------------------------------------------------------------------
+if [ "$#" -eq 0 ]; then
+  log "-- notification_outbox_concurrency"
+  if DATABASE_URL="$DB_URL" bash "$SCRIPT_DIR/test-notification-outbox-concurrency.sh"; then
+    PASSED+=("notification_outbox_concurrency")
+  else
+    FAILED+=("notification_outbox_concurrency")
+  fi
+fi
+
 log ""
 log "-- SQL summary: ${#PASSED[@]} passed, ${#FAILED[@]} failed"
 for name in "${FAILED[@]:-}"; do

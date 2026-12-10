@@ -65,6 +65,11 @@ const mockSendMulticast = jest.fn();
 const mockGetPartnerId = jest.fn();
 const mockGetCancellationPartnerId = jest.fn();
 const mockLogNotification = jest.fn();
+const mockTriggerNotificationWorker = jest.fn();
+
+jest.mock("../features/notifications/notificationWorker", () => ({
+  triggerNotificationWorker: (...args) => mockTriggerNotificationWorker(...args),
+}));
 
 jest.mock("../all_imports", () => ({
   adminSupabase: {
@@ -73,6 +78,47 @@ jest.mock("../all_imports", () => ({
       if (fnName !== "notification_outbox_enqueue") {
         return Promise.resolve({ data: null, error: null });
       }
+      if (params.p_notification_key === "answerReminder" && params.p_sender_id == null) {
+        return Promise.resolve({
+          data: null,
+          error: { message: "answerReminder requires a sender" },
+        });
+      }
+      if (params.p_idempotency_key) {
+        const existing = mockDb.outbox.find(
+          (row) => row.idempotency_key === params.p_idempotency_key
+        );
+        if (existing) {
+          return Promise.resolve({
+            data: { job: { ...existing }, deduplicated: true },
+            error: null,
+          });
+        }
+      }
+      if (params.p_notification_key === "answerReminder") {
+        const last = mockDb.outbox
+          .filter(
+            (row) =>
+              row.notification_key === "answerReminder" &&
+              row.sender_id === params.p_sender_id
+          )
+          .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+        if (last) {
+          const availableAtMs = new Date(last.created_at).getTime() + 30 * 60_000;
+          if (Date.now() < availableAtMs) {
+            return Promise.resolve({
+              data: {
+                job: null,
+                deduplicated: false,
+                cooldown: true,
+                available_at: new Date(availableAtMs).toISOString(),
+              },
+              error: null,
+            });
+          }
+        }
+      }
+      const createdAt = new Date().toISOString();
       const job = {
         id: mockDb.outbox.length + 1,
         receiver_id: params.p_receiver_id,
@@ -84,9 +130,21 @@ jest.mock("../all_imports", () => ({
         status: "pending",
         attempts: 0,
         max_attempts: params.p_max_attempts,
+        created_at: createdAt,
       };
       mockDb.outbox.push(job);
-      return Promise.resolve({ data: { job, deduplicated: false }, error: null });
+      return Promise.resolve({
+        data: {
+          job,
+          deduplicated: false,
+          ...(params.p_notification_key === "answerReminder" && {
+            available_at: new Date(
+              new Date(createdAt).getTime() + 30 * 60_000
+            ).toISOString(),
+          }),
+        },
+        error: null,
+      });
     },
   },
   sendMulticastNotification: (...args) => mockSendMulticast(...args),
@@ -117,6 +175,7 @@ beforeEach(() => {
   mockGetPartnerId.mockReset();
   mockGetCancellationPartnerId.mockReset();
   mockLogNotification.mockReset();
+  mockTriggerNotificationWorker.mockReset();
 });
 
 describe("deleteInvalidInstallations user scoping", () => {
@@ -206,6 +265,65 @@ describe("resolveNotificationTarget receiver authorization", () => {
         1,
       ),
     ).rejects.toMatchObject({ code: "AUTH-FAIL-004" });
+  });
+});
+
+describe("dispatchNotification answerReminder cooldown", () => {
+  const reminder = () => ({
+    type: "partner",
+    senderId: 42,
+    payload: { notificationKey: "answerReminder" },
+  });
+
+  test("returns the database available_at and wakes the worker only for a new job", async () => {
+    mockGetPartnerId.mockResolvedValue(77);
+
+    const queued = await dispatchNotification(reminder());
+
+    expect(queued).toMatchObject({ queued: true, deduplicated: false, jobId: 1 });
+    expect(queued.availableAt).toBeTruthy();
+    expect(mockTriggerNotificationWorker).toHaveBeenCalledTimes(1);
+  });
+
+  test("returns a cooldown result without inserting or waking the worker", async () => {
+    mockGetPartnerId.mockResolvedValue(77);
+    const first = await dispatchNotification(reminder());
+    mockTriggerNotificationWorker.mockClear();
+
+    const second = await dispatchNotification(reminder());
+
+    expect(second).toEqual({
+      queued: false,
+      deduplicated: false,
+      jobId: null,
+      status: null,
+      availableAt: first.availableAt,
+      cooldown: true,
+    });
+    expect(mockDb.outbox).toHaveLength(1);
+    expect(mockTriggerNotificationWorker).not.toHaveBeenCalled();
+  });
+
+  test("a deduplicated reminder keeps the original job and does not wake the worker", async () => {
+    mockGetPartnerId.mockResolvedValue(77);
+    const first = await dispatchNotification({
+      ...reminder(),
+      idempotencyKey: "reminder:1",
+    });
+    mockTriggerNotificationWorker.mockClear();
+
+    const duplicate = await dispatchNotification({
+      ...reminder(),
+      idempotencyKey: "reminder:1",
+    });
+
+    expect(duplicate).toMatchObject({
+      queued: true,
+      deduplicated: true,
+      jobId: first.jobId,
+    });
+    expect(mockDb.outbox).toHaveLength(1);
+    expect(mockTriggerNotificationWorker).not.toHaveBeenCalled();
   });
 });
 

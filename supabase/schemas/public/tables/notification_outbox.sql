@@ -42,6 +42,10 @@ CREATE INDEX idx_notification_outbox_processing_lease
 CREATE INDEX idx_notification_outbox_receiver_id
   ON public.notification_outbox USING btree (receiver_id);
 
+CREATE INDEX idx_notification_outbox_answer_reminder
+  ON public.notification_outbox USING btree (sender_id, created_at DESC)
+  WHERE (notification_key = 'answerReminder'::text AND sender_id IS NOT NULL);
+
 CREATE INDEX idx_notification_outbox_status_updated_at
   ON public.notification_outbox USING btree (status, updated_at);
 

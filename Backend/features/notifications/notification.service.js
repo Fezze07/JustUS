@@ -142,7 +142,7 @@ async function resolveNotificationTarget(type, body, senderId) {
 
 async function dispatchNotification({ type, senderId, payload, idempotencyKey = null }) {
   const target = await resolveNotificationTarget(type, payload, senderId);
-  const { job, deduplicated } = await enqueueNotification({
+  const { job, deduplicated, cooldown, availableAt } = await enqueueNotification({
     receiverId: target.receiverId,
     senderId,
     type,
@@ -155,13 +155,27 @@ async function dispatchNotification({ type, senderId, payload, idempotencyKey = 
     idempotencyKey,
   });
 
-  triggerNotificationWorker();
+  if (cooldown) {
+    return {
+      queued: false,
+      deduplicated,
+      jobId: null,
+      status: null,
+      availableAt,
+      cooldown: true,
+    };
+  }
+
+  if (!deduplicated) {
+    triggerNotificationWorker();
+  }
 
   return {
     queued: true,
     deduplicated,
     jobId: job?.id ?? null,
-    status: job?.status ?? "pending",
+    status: job?.status ?? null,
+    ...(availableAt ? { availableAt } : {}),
   };
 }
 

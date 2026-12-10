@@ -79,9 +79,15 @@ async function enqueueNotification(options) {
     notification_key: record.notification_key,
     upload_id: record.payload?.uploadId ?? null,
     deduplicated: Boolean(result.deduplicated),
+    cooldown: Boolean(result.cooldown),
   });
 
-  return { job: result.job, deduplicated: result.deduplicated };
+  return {
+    job: result.job ?? null,
+    deduplicated: Boolean(result.deduplicated),
+    cooldown: Boolean(result.cooldown),
+    availableAt: result.available_at ?? null,
+  };
 }
 
 async function claimOutboxBatch({

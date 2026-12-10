@@ -123,15 +123,54 @@ function enqueueFromMockOutbox({
   p_max_attempts = 5,
   p_next_attempt_at = null,
 }) {
+  if (p_notification_key === "answerReminder" && p_sender_id == null) {
+    return { data: null, error: { message: "answerReminder requires a sender" } };
+  }
+
   if (p_idempotency_key) {
     const existing = mockOutbox.rows.find(
       (row) => row.idempotency_key === p_idempotency_key
     );
     if (existing) {
-      return { data: { job: cloneRow(existing), deduplicated: true }, error: null };
+      return {
+        data: {
+          job: cloneRow(existing),
+          deduplicated: true,
+          ...(existing.notification_key === "answerReminder" && {
+            available_at: new Date(
+              new Date(existing.created_at).getTime() + 30 * 60_000
+            ).toISOString(),
+          }),
+        },
+        error: null,
+      };
     }
   }
 
+  if (p_notification_key === "answerReminder") {
+    const last = mockOutbox.rows
+      .filter(
+        (row) =>
+          row.notification_key === "answerReminder" && row.sender_id === p_sender_id
+      )
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+    if (last) {
+      const availableAtMs = new Date(last.created_at).getTime() + 30 * 60_000;
+      if (Date.now() < availableAtMs) {
+        return {
+          data: {
+            job: null,
+            deduplicated: false,
+            cooldown: true,
+            available_at: new Date(availableAtMs).toISOString(),
+          },
+          error: null,
+        };
+      }
+    }
+  }
+
+  const createdAt = new Date().toISOString();
   const created = {
     id: mockOutbox.nextId++,
     receiver_id: p_receiver_id,
@@ -143,12 +182,23 @@ function enqueueFromMockOutbox({
     status: "pending",
     attempts: 0,
     max_attempts: p_max_attempts,
-    next_attempt_at: p_next_attempt_at || new Date().toISOString(),
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
+    next_attempt_at: p_next_attempt_at || createdAt,
+    created_at: createdAt,
+    updated_at: createdAt,
   };
   mockOutbox.rows.push(created);
-  return { data: { job: cloneRow(created), deduplicated: false }, error: null };
+  return {
+    data: {
+      job: cloneRow(created),
+      deduplicated: false,
+      ...(p_notification_key === "answerReminder" && {
+        available_at: new Date(
+          new Date(createdAt).getTime() + 30 * 60_000
+        ).toISOString(),
+      }),
+    },
+    error: null,
+  };
 }
 
 function claimFromMockOutbox({ p_worker_id, p_limit = 10, p_lease_seconds = 60 }) {
@@ -295,6 +345,55 @@ describe("notification outbox persistence, claiming, backoff and exhaustion", ()
     expect(duplicate.job.id).toBe(first.job.id);
     expect(tapOne.job.id).not.toBe(tapTwo.job.id);
     expect(mockOutbox.rows).toHaveLength(3);
+  });
+
+  test("enforces the answerReminder cooldown per sender and returns available_at", async () => {
+    const first = await enqueueNotification({
+      receiverId: 77,
+      senderId: 42,
+      notificationKey: "answerReminder",
+    });
+    const second = await enqueueNotification({
+      receiverId: 88,
+      senderId: 42,
+      notificationKey: "answerReminder",
+    });
+    const otherSender = await enqueueNotification({
+      receiverId: 77,
+      senderId: 43,
+      notificationKey: "answerReminder",
+    });
+
+    expect(first.cooldown).toBe(false);
+    expect(first.availableAt).toBeTruthy();
+    expect(second).toMatchObject({
+      cooldown: true,
+      job: null,
+      deduplicated: false,
+      availableAt: first.availableAt,
+    });
+    expect(otherSender.cooldown).toBe(false);
+    expect(mockOutbox.rows).toHaveLength(2);
+  });
+
+  test("resolves a repeated answerReminder idempotency key before the cooldown", async () => {
+    const first = await enqueueNotification({
+      receiverId: 77,
+      senderId: 42,
+      notificationKey: "answerReminder",
+      idempotencyKey: "reminder:1",
+    });
+    const duplicate = await enqueueNotification({
+      receiverId: 88,
+      senderId: 42,
+      notificationKey: "answerReminder",
+      idempotencyKey: "reminder:1",
+    });
+
+    expect(duplicate.deduplicated).toBe(true);
+    expect(duplicate.cooldown).toBe(false);
+    expect(duplicate.job.id).toBe(first.job.id);
+    expect(mockOutbox.rows).toHaveLength(1);
   });
 
   test("propagates the uploadId from the outbox payload into enqueue and delivery logs", async () => {
