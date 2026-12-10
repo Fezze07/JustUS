@@ -28,9 +28,13 @@ void main() {
     ApiService.onSessionExpired = null;
     ApiService.onMissingBindingSecret = null;
     ApiService.tokenRefreshHandler = null;
-    ApiService.readAccessTokenForTest = null;
+    ApiService.readAccessTokenForTest = () => null;
     mockClient = MockHttpClient();
     apiService = ApiService(client: mockClient);
+  });
+
+  tearDown(() {
+    ApiService.readAccessTokenForTest = null;
   });
 
   // Counts every onMissingBindingSecret round trip so the tests can prove the

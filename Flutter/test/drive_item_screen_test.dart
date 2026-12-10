@@ -235,11 +235,16 @@ void main() {
     installMockPathProvider();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
+    ApiService.readAccessTokenForTest = () => null;
     _audioCalls.clear();
     _pdfCalls.clear();
     GlobalAudioplayersPlatformInterface.instance = _FakeGlobalAudioPlatform();
     _mockAudioChannels();
     _mockPdfChannel();
+  });
+
+  tearDown(() {
+    ApiService.readAccessTokenForTest = null;
   });
 
   testWidgets('deleting the open item shows the deleted state, not a spinner',

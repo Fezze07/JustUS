@@ -20,6 +20,7 @@ void main() {
     installMockPathProvider();
     installMockSecureStorage();
     ApiService.clearHeadersCache();
+    ApiService.readAccessTokenForTest = () => null;
     await MediaCacheService().clear();
   });
 

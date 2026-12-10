@@ -16,6 +16,8 @@ const _allowedRootBackgrounds = <String>{
 };
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   final themes = <(String, ThemeData, AppPalette)>[
     ('dark', AppTheme.dark, AppPalette.dark),
     ('light', AppTheme.light, AppPalette.light),
