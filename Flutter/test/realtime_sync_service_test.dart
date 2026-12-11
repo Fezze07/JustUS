@@ -83,6 +83,7 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(_MockRealtimeChannel() as sb.RealtimeChannel);
+    registerFallbackValue(const <DriveItemTombstone>[]);
   });
 
   late _MockSupabaseClient client;
@@ -212,6 +213,8 @@ void main() {
     when(() => game.refreshFromRealtime()).thenAnswer((_) async {});
     driveState = _MockDriveState();
     when(driveState.refreshFromRealtime).thenAnswer((_) async {});
+    when(() => driveState.applyTombstones(any()))
+        .thenAnswer((_) async => true);
     profileState = _MockProfileState();
     when(() => profileState.loadProfile(force: any(named: 'force')))
         .thenAnswer((_) async {});
@@ -433,6 +436,83 @@ void main() {
       verify(partnerState.refreshFromRealtime).called(1);
       verify(authState.refreshPartnershipFromRealtime).called(1);
       verify(profileState.refreshFromRealtime).called(1);
+    });
+  });
+
+  group('RealtimeSyncService drive tombstone batching (41.8)', () {
+    Map<String, dynamic> softDeleted(int id, {String? name}) => {
+          'id': id,
+          'partnership_id': 9001,
+          'name': name ?? 'uploads/$id.png',
+          'deleted_at': '2026-02-01T00:00:00.000Z',
+        };
+
+    test('a tombstone-only burst reaches applyTombstones without a refresh',
+        () async {
+      await connect();
+      clearInteractions(driveState);
+
+      emit('drive_items', sb.PostgresChangeEvent.update,
+          newRecord: softDeleted(1),
+          oldRecord: {'id': 1, 'partnership_id': 9001},
+          at: DateTime.utc(2026, 2));
+      emit('drive_items', sb.PostgresChangeEvent.update,
+          newRecord: softDeleted(2),
+          oldRecord: {'id': 2, 'partnership_id': 9001},
+          at: DateTime.utc(2026, 2, 2));
+      await Future<void>.delayed(_afterDebounce);
+
+      final captured =
+          verify(() => driveState.applyTombstones(captureAny())).captured;
+      expect(captured, hasLength(1));
+      final batch = captured.single as Iterable<DriveItemTombstone>;
+      expect(batch.map((t) => t.id).toSet(), {1, 2});
+      verifyNever(driveState.refreshFromRealtime);
+    });
+
+    test('a mixed tombstone and insert burst refreshes exactly once', () async {
+      await connect();
+      clearInteractions(driveState);
+
+      emit('drive_items', sb.PostgresChangeEvent.update,
+          newRecord: softDeleted(3),
+          oldRecord: {'id': 3, 'partnership_id': 9001},
+          at: DateTime.utc(2026, 3));
+      emit('drive_items', sb.PostgresChangeEvent.insert,
+          newRecord: {'id': 4, 'partnership_id': 9001, 'name': 'uploads/4.png'},
+          at: DateTime.utc(2026, 3, 2));
+      await Future<void>.delayed(_afterDebounce);
+
+      verify(() => driveState.applyTombstones(any())).called(1);
+      verify(driveState.refreshFromRealtime).called(1);
+    });
+
+    test('suppress() drops a pending tombstone batch', () async {
+      await connect();
+      clearInteractions(driveState);
+
+      emit('drive_items', sb.PostgresChangeEvent.update,
+          newRecord: softDeleted(5),
+          oldRecord: {'id': 5, 'partnership_id': 9001},
+          at: DateTime.utc(2026, 4));
+      service.suppress();
+      await Future<void>.delayed(_afterDebounce);
+
+      verifyNever(() => driveState.applyTombstones(any()));
+    });
+
+    test('an identity change drops a pending tombstone batch', () async {
+      await connect();
+      clearInteractions(driveState);
+
+      emit('drive_items', sb.PostgresChangeEvent.update,
+          newRecord: softDeleted(6),
+          oldRecord: {'id': 6, 'partnership_id': 9001},
+          at: DateTime.utc(2026, 5));
+      service.configure(userId: 42, partnerId: 78, partnershipId: 9002);
+      await Future<void>.delayed(_afterDebounce);
+
+      verifyNever(() => driveState.applyTombstones(any()));
     });
   });
 

@@ -6,10 +6,9 @@ import 'package:justus/all_imports.dart';
 /// Trailing-edge debounce that collapses a burst of events into **one** full
 /// refetch.
 ///
-/// This is the strategy of every order-insensitive full-refresh feature
-/// (`partnerships`, `drive_items`/`drive_item_reactions`, `user_profiles`).
-/// Those features were three near-identical handlers; this class replaces the
-/// three so the timer lifecycle lives once. Construction in
+/// This is the strategy of the order-insensitive full-refresh features
+/// (`partnerships`, `user_profiles`). Those features had identical handlers;
+/// this class shares the timer lifecycle once. Construction in
 /// [RealtimeSyncService] wires the per-feature pieces:
 ///
 /// - [isRelevant] — the session relevance predicate (plus any event-type

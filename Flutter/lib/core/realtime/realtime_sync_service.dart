@@ -66,10 +66,9 @@ class RealtimeSyncService {
         BucketRealtimeHandler(session: _session, bucketState: _bucketState);
     _gameHandler =
         GameRealtimeHandler(session: _session, gameState: _gameState);
-    _driveHandler = RefetchRealtimeHandler(
+    _driveHandler = DriveRealtimeHandler(
       session: _session,
-      isRelevant: _session.isRelevantDrive,
-      refetch: () => _driveState.refreshFromRealtime(),
+      driveState: _driveState,
     );
     _userProfileHandler = RefetchRealtimeHandler(
       session: _session,
@@ -127,7 +126,7 @@ class RealtimeSyncService {
   late final MissYouRealtimeHandler _missYouHandler;
   late final BucketRealtimeHandler _bucketHandler;
   late final GameRealtimeHandler _gameHandler;
-  late final RefetchRealtimeHandler _driveHandler;
+  late final DriveRealtimeHandler _driveHandler;
   late final RefetchRealtimeHandler _userProfileHandler;
   late final List<RealtimeTableBinding> _unpairedBindings;
   late final List<RealtimeTableBinding> _pairedBindings;
@@ -164,6 +163,7 @@ class RealtimeSyncService {
     _session.suppressProcessing = true;
     _gameHandler.clear();
     _moodHandler.clear();
+    _driveHandler.clear();
   }
 
   void resume({bool refresh = true}) {
