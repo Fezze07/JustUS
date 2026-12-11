@@ -25,13 +25,35 @@ This document provides a technical specification and analysis of all **Supabase-
 
 ### `v_drive_dashboard`
 * **SQL Source:** `supabase/schemas/public/views/v_drive_dashboard.sql`
-* **Purpose:** Aggregates drive files and folders with current user bookmark status (`is_favorite`) and aggregated user emoji reactions (`reactions`).
+* **Purpose:** Aggregates drive files and folders with current user bookmark status (`is_favorite`) and aggregated user emoji reactions (`reactions`). Kept unchanged for the Flutter gallery until 41.3 migrates it.
 * **Security Context:** `WITH (security_invoker = true)`
 * **Inputs:** Implicitly relies on `public.user_current_id()`.
 * **Outputs:** `id`, `partnership_id`, `name`, `original_name`, `type`, `size`, `created_at`, `updated_at`, `is_favorite` (boolean), `reactions` (JSON array of `{ user_id, emoji_char }`), `metadata` (JSONB).
 * **Tables Touched:** `public.drive_items` (READ), `public.favorites` (READ), `public.drive_item_reactions` (READ), `public.emojis` (READ).
 * **Execution Condition:** Filtered by `public.partnership_is_member(d.partnership_id)`.
 * **Caller:** Flutter Frontend ([drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart)).
+* **Side Effects:** None (Read-only view).
+
+---
+
+### `v_drive_active_items`
+* **SQL Source:** `supabase/schemas/public/views/v_drive_active_items.sql`
+* **Purpose:** Gallery view for active Drive rows only; excludes soft-deleted tombstones while preserving `is_favorite` and aggregated `reactions`.
+* **Security Context:** `WITH (security_invoker = true)`; `SELECT` granted to `authenticated` only.
+* **Outputs:** `id`, `partnership_id`, `name`, `original_name`, `type`, `size`, `created_at`, `updated_at`, `is_favorite` (boolean), `reactions` (JSON array of `{ user_id, emoji_char }`), `metadata` (JSONB).
+* **Tables Touched:** `public.drive_items` (READ), `public.favorites` (READ), `public.drive_item_reactions` (READ), `public.emojis` (READ).
+* **Execution Condition:** `public.partnership_is_member(d.partnership_id) AND d.deleted_at IS NULL`.
+* **Side Effects:** None (Read-only view).
+
+---
+
+### `v_drive_deleted_items`
+* **SQL Source:** `supabase/schemas/public/views/v_drive_deleted_items.sql`
+* **Purpose:** Lightweight tombstone feed for incremental reconciliation and media-cache invalidation; no favorites or reaction aggregation.
+* **Security Context:** `WITH (security_invoker = true)`; `SELECT` granted to `authenticated` only.
+* **Outputs:** `id`, `partnership_id`, `name`, `metadata` (JSONB, thumbnail key), `updated_at`, `deleted_at`.
+* **Tables Touched:** `public.drive_items` (READ).
+* **Execution Condition:** `public.partnership_is_member(d.partnership_id) AND d.deleted_at IS NOT NULL`.
 * **Side Effects:** None (Read-only view).
 
 ---
@@ -315,7 +337,7 @@ This document provides a technical specification and analysis of all **Supabase-
    - Deleting a user in `public.users` cascades to `user_profiles`, `user_roles`, `user_devices`, `partnerships`, `moods`, `favorites`, `game_answers`, `drive_item_reactions`, and `logs_notifications` (`logs_auth_failures` uses `ON DELETE SET NULL`).
 
 3. **View Security Invoker Policy Resolution:**
-   - Views `v_active_partnership` and `v_drive_dashboard` enforce `security_invoker = true`. If a policy on `partnerships` or `drive_items` changes, view output immediately reflects the modified RLS restriction without rebuilding the view definition.
+   - Views `v_active_partnership`, `v_drive_dashboard`, `v_drive_active_items` and `v_drive_deleted_items` enforce `security_invoker = true`. If a policy on `partnerships` or `drive_items` changes, view output immediately reflects the modified RLS restriction without rebuilding the view definition.
 
 4. **Function ACLs are pinned in each function's schema file:**
    - `default_privileges.sql` revokes the global `PUBLIC` EXECUTE default from `postgres` and grants `EXECUTE` only to `service_role` in `public`, so a new function starts with no client access. Each function file still revokes `PUBLIC`/`anon` and grants its intended roles explicitly; the default is defence in depth, and apply order is never the control.
@@ -327,6 +349,6 @@ This document provides a technical specification and analysis of all **Supabase-
 - **Automated Sign-Up Trigger (`user_create_from_auth`):** **100% IMPLEMENTED**
 - **Game Completion Trigger (`game_update_question_status`):** **100% IMPLEMENTED**
 - **Drive Reaction Cursor Trigger (`touch_drive_item_from_reaction`):** **100% IMPLEMENTED**
-- **Security Invoker Views (`v_active_partnership`, `v_drive_dashboard`):** **100% IMPLEMENTED**
+- **Security Invoker Views (`v_active_partnership`, `v_drive_dashboard`, `v_drive_active_items`, `v_drive_deleted_items`):** **100% IMPLEMENTED**
 - **RPC Stored Procedures & Validation:** **100% IMPLEMENTED**
 - **Log Cleanup (`logs_cleanup(p_days)`):** **IMPLEMENTED** (parameterized, `DEFAULT 90`; not `pg_cron`-scheduled — Node `retentionJob.js` is the single active driver)

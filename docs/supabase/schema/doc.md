@@ -175,8 +175,20 @@ All five log tables carry a btree index on `created_at`, and `request_nonces` ca
 ### 2. `v_drive_dashboard`
 - **SQL Source:** `supabase/schemas/public/views/v_drive_dashboard.sql`
 - **Security:** `WITH (security_invoker = true)`.
-- **Query:** Joins `drive_items` with `favorites` and the aggregated `drive_item_reactions` / `emojis` reactions, filtered by active partnership.
+- **Query:** Joins `drive_items` with `favorites` and the aggregated `drive_item_reactions` / `emojis` reactions, filtered by active partnership. Kept unchanged for the Flutter gallery until 41.3 migrates it.
 - **Grants:** read-only for clients (39.6, see `docs/fixing-phase-log.md` § Item index) — `anon`/`authenticated` hold `SELECT` only.
+
+### 3. `v_drive_active_items`
+- **SQL Source:** `supabase/schemas/public/views/v_drive_active_items.sql`
+- **Security:** `WITH (security_invoker = true)`.
+- **Query:** The `v_drive_dashboard` query restricted to `drive_items.deleted_at IS NULL`; exposes `id`, `partnership_id`, `name`, `original_name`, `type`, `size`, `created_at`, `updated_at`, `is_favorite`, `reactions`, `metadata`.
+- **Grants:** `authenticated` holds `SELECT` only; `PUBLIC`/`anon` hold no privilege.
+
+### 4. `v_drive_deleted_items`
+- **SQL Source:** `supabase/schemas/public/views/v_drive_deleted_items.sql`
+- **Security:** `WITH (security_invoker = true)`.
+- **Query:** Tombstones from `drive_items` (`deleted_at IS NOT NULL`) for the caller's accepted partnership; exposes only `id`, `partnership_id`, `name`, `metadata`, `updated_at`, `deleted_at` for incremental tombstone reconciliation and media-cache invalidation.
+- **Grants:** `authenticated` holds `SELECT` only; `PUBLIC`/`anon` hold no privilege.
 
 ---
 

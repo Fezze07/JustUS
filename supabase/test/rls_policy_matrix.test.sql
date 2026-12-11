@@ -782,6 +782,54 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
+-- 13b: the purpose-specific Drive views (41.2) are authenticated-only SELECT
+--      and security_invoker, so the view grants and drive_items RLS agree.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  r       record;
+  v_priv  text;
+  v_bad   text := '';
+BEGIN
+  FOR r IN
+    SELECT * FROM (VALUES ('v_drive_active_items'), ('v_drive_deleted_items')) AS t(obj)
+  LOOP
+    IF has_table_privilege('anon', format('public.%I', r.obj), 'SELECT') THEN
+      v_bad := v_bad || r.obj || ' anon still has SELECT, ';
+    END IF;
+    IF NOT has_table_privilege('authenticated', format('public.%I', r.obj), 'SELECT') THEN
+      v_bad := v_bad || r.obj || ' authenticated missing SELECT, ';
+    END IF;
+    IF NOT has_table_privilege('service_role', format('public.%I', r.obj), 'SELECT') THEN
+      v_bad := v_bad || r.obj || ' service_role missing SELECT, ';
+    END IF;
+
+    FOREACH v_priv IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE',
+                                  'REFERENCES', 'TRIGGER', 'MAINTAIN']
+    LOOP
+      IF has_table_privilege('authenticated', format('public.%I', r.obj), v_priv) THEN
+        v_bad := v_bad || r.obj || ' authenticated has ' || v_priv || ', ';
+      END IF;
+      IF has_table_privilege('anon', format('public.%I', r.obj), v_priv) THEN
+        v_bad := v_bad || r.obj || ' anon has ' || v_priv || ', ';
+      END IF;
+    END LOOP;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_class
+      WHERE oid = format('public.%I', r.obj)::regclass
+        AND 'security_invoker=true' = ANY (coalesce(reloptions, ARRAY[]::text[]))
+    ) THEN
+      v_bad := v_bad || r.obj || ' is not security_invoker, ';
+    END IF;
+  END LOOP;
+
+  IF v_bad <> '' THEN
+    RAISE EXCEPTION '13b failed: Drive view privilege mismatch: %', v_bad;
+  END IF;
+END $$;
+
+-- ---------------------------------------------------------------------------
 -- 14: default privileges for new objects.
 --
 --     postgres must not hand PUBLIC/anon/authenticated anything on new tables,
@@ -1058,4 +1106,4 @@ DROP SCHEMA rls_default_acl_probe CASCADE;
 
 ROLLBACK;
 
-SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only, 11 identity policies authenticated-only, 12 backend-only tables and sequence closed to clients, 13 read-only tables/views/sequence, 14 restrictive postgres defaults and platform supabase_admin baseline, 15 client-writable tables keep DML only)' AS result;
+SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only, 11 identity policies authenticated-only, 12 backend-only tables and sequence closed to clients, 13 read-only tables/views/sequence, 13b Drive views authenticated-only and security_invoker, 14 restrictive postgres defaults and platform supabase_admin baseline, 15 client-writable tables keep DML only)' AS result;

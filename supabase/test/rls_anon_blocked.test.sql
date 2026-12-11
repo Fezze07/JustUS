@@ -388,6 +388,28 @@ BEGIN
     RAISE EXCEPTION 'B failed: v_drive_dashboard read gave %, expected 42501',
       coalesce(v_state, 'no error (the read was allowed)');
   END IF;
+
+  v_state := NULL;
+  BEGIN
+    PERFORM count(*) FROM public.v_drive_active_items;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE;
+  END;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'B failed: v_drive_active_items read gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
+  END IF;
+
+  v_state := NULL;
+  BEGIN
+    PERFORM count(*) FROM public.v_drive_deleted_items;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE;
+  END;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'B failed: v_drive_deleted_items read gave %, expected 42501',
+      coalesce(v_state, 'no error (the read was allowed)');
+  END IF;
 END $$;
 
 -- ---------------------------------------------------------------------------
