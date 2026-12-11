@@ -161,10 +161,13 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- C: alice's favorites probe keeps the favorite on the tombstone for the
---    timestamp but counts only the favorite on the active item; bob's
---    favorite is not visible.
+-- C: alice's favorites probe ignores the favorite on the tombstone: only the
+--    active favorite contributes the timestamp and the count; bob's favorite
+--    is not visible.
 -- ---------------------------------------------------------------------------
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims TO '{"sub":"00000000-0000-0000-0000-000000000201"}';
+
 DO $$
 DECLARE
   v_max   timestamptz;
@@ -173,8 +176,8 @@ BEGIN
   SELECT p.max_updated_at, p.item_count INTO v_max, v_count
   FROM public.favorites_change_probe() p;
 
-  IF v_max IS DISTINCT FROM '2022-01-01T00:00:00Z'::timestamptz THEN
-    RAISE EXCEPTION 'C failed: favorites max_updated_at is %', v_max;
+  IF v_max IS DISTINCT FROM '2020-02-01T00:00:00Z'::timestamptz THEN
+    RAISE EXCEPTION 'C failed: favorites max_updated_at is %, expected the active favorite timestamp', v_max;
   END IF;
   IF v_count <> 1 THEN
     RAISE EXCEPTION 'C failed: favorites item_count is %, expected 1 active favorite', v_count;
@@ -233,8 +236,8 @@ BEGIN
 
   SELECT p.max_updated_at, p.item_count INTO v_fav_max, v_fav_count
   FROM public.favorites_change_probe() p;
-  IF v_fav_max IS DISTINCT FROM '2022-02-01T00:00:00Z'::timestamptz THEN
-    RAISE EXCEPTION 'E failed: carol favorites max_updated_at is %', v_fav_max;
+  IF v_fav_max IS NOT NULL THEN
+    RAISE EXCEPTION 'E failed: carol favorites max_updated_at is %, expected NULL for a tombstone-only favorite', v_fav_max;
   END IF;
   IF v_fav_count <> 0 THEN
     RAISE EXCEPTION 'E failed: carol favorites item_count is %, expected 0', v_fav_count;
@@ -260,4 +263,4 @@ END $$;
 
 ROLLBACK;
 
-SELECT 'drive-change-probes: passed (A signature/security/grants, B drive timestamp keeps tombstone + count active-only, C favorites timestamp keeps tombstone favorite + count active-only, D caller favorite isolation, E zero-count partnerships)' AS result;
+SELECT 'drive-change-probes: passed (A signature/security/grants, B drive timestamp keeps tombstone + count active-only, C favorites timestamp and count active-only, D caller favorite isolation, E zero-count partnerships)' AS result;

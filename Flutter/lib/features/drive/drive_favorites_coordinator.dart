@@ -224,8 +224,9 @@ class DriveFavoritesCoordinator {
     if (checkpoint == null || checkpoint == CacheService.kCheckpointEmpty) {
       return true;
     }
-    if (serverMax == null) return false;
-    return checkpoint != '$serverMax|${serverCount ?? ''}';
+    // A probe with no active favorites has a null timestamp; compare the same
+    // `max|count` shape that load() saves so a drop to zero still refreshes.
+    return checkpoint != '${serverMax ?? ''}|${serverCount ?? ''}';
   }
 
   Future<DriveChangeProbe?> _fetchProbe() async {

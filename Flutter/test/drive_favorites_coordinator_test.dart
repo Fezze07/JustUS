@@ -10,7 +10,7 @@ class _FakeFavoritesRepository extends DriveRepository {
   List<DriveItem> favoriteItems = [];
   int probeCalls = 0;
   int favoriteFetchCalls = 0;
-  String maxUpdatedAt = '2026-01-31T00:00:00.000Z';
+  String? maxUpdatedAt = '2026-01-31T00:00:00.000Z';
   int itemCount = 0;
 
   @override
@@ -138,5 +138,30 @@ void main() {
     );
     expect(coordinator.items, hasLength(DriveRepository.drivePageSize - 1));
     expect(coordinator.offset, DriveRepository.drivePageSize - 1);
+  });
+
+  test(
+      'a probe with no active favorites (null timestamp) still refetches when '
+      'the checkpoint differs', () async {
+    final repo = _FakeFavoritesRepository()
+      ..favoriteItems = [_item(1)]
+      ..itemCount = 1;
+
+    final first = _coordinator(repo);
+    await first.load();
+    expect(await CacheService.getCheckpoint(CacheService.kFavoritesItems),
+        '2026-01-31T00:00:00.000Z|1');
+
+    // The only favorited item is now a tombstone: the probe reports no active
+    // favorites (null timestamp, zero count).
+    repo.favoriteItems = [];
+    repo.maxUpdatedAt = null;
+    repo.itemCount = 0;
+
+    final restored = _coordinator(repo);
+    await restored.load();
+
+    expect(repo.favoriteFetchCalls, 2);
+    expect(restored.items, isEmpty);
   });
 }

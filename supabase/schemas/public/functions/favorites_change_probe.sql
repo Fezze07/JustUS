@@ -9,15 +9,15 @@ CREATE FUNCTION public.favorites_change_probe ()
   AS $function$
   -- Revalidation gate for the favorites screen: ONE round trip instead of
   -- separate timestamp/count requests.
-  --   * max(created_at) -> detects favorite inserts/reinsertions; it still
-  --                        includes favorites whose item is now a tombstone,
-  --                        matching the previous behavior
+  --   * max(created_at) FILTER (deleted_at IS NULL) -> detects favorite
+  --                        inserts/reinsertions on items the favorites screen
+  --                        can show; a favorite on a tombstone is excluded
   --   * count(*) FILTER (deleted_at IS NULL) -> only favorites whose item is
   --                        still active, matching v_drive_active_items
   -- Reads `favorites` joined to `drive_items` and filters through the
   -- partnership membership guard. RLS + SECURITY INVOKER keep the result
   -- self-scoped.
-  SELECT max(f.created_at),
+  SELECT max(f.created_at) FILTER (WHERE d.deleted_at IS NULL),
          count(*) FILTER (WHERE d.deleted_at IS NULL)::bigint
   FROM public.favorites f
   JOIN public.drive_items d ON d.id = f.item_id
