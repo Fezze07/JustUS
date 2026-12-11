@@ -141,6 +141,26 @@ void main() {
   });
 
   test(
+      'tombstone removal loads the persisted cache, deduplicates IDs and rewinds '
+      'the offset by the rows actually removed', () async {
+    final stored = [_item(1), _item(2), _item(3)];
+    await StorageService.saveFavoriteItems(stored, true);
+
+    final repo = _FakeFavoritesRepository();
+    final coordinator = _coordinator(repo);
+
+    expect(await coordinator.removeTombstonedItems([2, 2, 99]), isTrue);
+    expect(coordinator.isLoaded, isTrue,
+        reason: 'the persisted cache is loaded even without the screen');
+    expect(coordinator.items.map((item) => item.id).toSet(), {1, 3});
+    expect(coordinator.offset, 2);
+    expect(await coordinator.removeTombstonedItems([99]), isFalse,
+        reason: 'an unknown ID changes nothing');
+    expect(coordinator.offset, 2);
+    expect(repo.favoriteFetchCalls, 0);
+  });
+
+  test(
       'a probe with no active favorites (null timestamp) still refetches when '
       'the checkpoint differs', () async {
     final repo = _FakeFavoritesRepository()

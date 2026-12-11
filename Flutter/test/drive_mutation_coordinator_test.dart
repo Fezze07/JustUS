@@ -83,6 +83,7 @@ void main() {
       onChanged: () {},
       onResultError: (_) async {},
       onApplyFavoriteChanges: (_) {},
+      onRemoveFavoriteItems: (_) async => false,
       onPersistFavorites: () async {},
       onInvalidateFavoriteProbe: () {},
     );

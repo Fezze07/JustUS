@@ -15,6 +15,7 @@ class _FakeDriveRepository extends DriveRepository {
   int serverCount = 0;
   int probeCalls = 0;
   int fullFetchCalls = 0;
+  final List<int> fullFetchOffsets = [];
   int incrementalFetchCalls = 0;
   String maxUpdatedAt = '2026-01-31T00:00:00.000Z';
   List<DriveItem> fullSnapshot = [];
@@ -35,6 +36,8 @@ class _FakeDriveRepository extends DriveRepository {
     int offset = 0,
   }) async {
     fullFetchCalls += 1;
+    fullFetchOffsets.add(offset);
+
     return Success(fullSnapshot.skip(offset).take(limit).toList());
   }
 
@@ -45,6 +48,23 @@ class _FakeDriveRepository extends DriveRepository {
   }) async {
     incrementalFetchCalls += 1;
     return Success(incrementalResult.skip(offset).take(limit).toList());
+  }
+
+  List<DriveItemTombstone> tombstones = [];
+  int tombstoneFetchCalls = 0;
+  ResultWrapper<List<DriveItemTombstone>>? tombstoneResult;
+
+  @override
+  Future<ResultWrapper<List<DriveItemTombstone>>>
+      fetchDeletedDriveItemsIncremental({
+    int limit = DriveRepository.drivePageSize,
+    int offset = 0,
+  }) async {
+    tombstoneFetchCalls += 1;
+    final failure = tombstoneResult;
+    if (failure != null) return failure;
+
+    return Success(tombstones.skip(offset).take(limit).toList());
   }
 
   @override
@@ -86,6 +106,16 @@ DriveItem _item(int id, String name, String updatedAt,
   });
 }
 
+DriveItemTombstone _tombstone(int id, String name, {String? thumb}) {
+  return DriveItemTombstone(
+    id: id,
+    content: name,
+    contentThumb: thumb,
+    updatedAt: '2026-02-01T00:00:00.000Z',
+    deletedAt: '2026-02-01T00:00:00.000Z',
+  );
+}
+
 final Uint8List _bytes = Uint8List.fromList(List<int>.generate(64, (i) => i));
 
 void main() {
@@ -100,18 +130,18 @@ void main() {
   });
 
   test(
-      'F-SC7: a server-side deletion is detected on refresh and the stale '
-      'local row is dropped by a full refetch', () async {
+      'F-SC7: a partner soft delete moves the probe cursor and the tombstone '
+      'drops the stale local row and advances the checkpoint', () async {
     final repo = _FakeDriveRepository()
       ..serverCount = 1
-      ..maxUpdatedAt = '2026-01-31T00:00:00.000Z'
-      ..fullSnapshot = [_item(1, 'kept.png', '2026-02-01T00:00:00.000Z')]
-      ..incrementalResult = [];
+      ..maxUpdatedAt = '2026-02-01T00:00:00.000Z'
+      ..fullSnapshot = [_item(1, 'kept.png', '2026-01-31T00:00:00.000Z')]
+      ..incrementalResult = []
+      ..tombstones = [_tombstone(2, 'uploads/1/deleted-by-partner.png')];
     await StorageService.saveDriveItems([
       _item(1, 'kept.png', '2026-01-31T00:00:00.000Z'),
       _item(2, 'deleted-by-partner.png', '2026-01-31T00:00:00.000Z'),
     ]);
-    // The cursor is up to date, so only the row count can reveal the deletion.
     await CacheService.saveCheckpoint(
         CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
 
@@ -119,25 +149,26 @@ void main() {
     await state.initialLoad();
     await settleMicrotasks();
 
-    // The count mismatch triggered a full refetch inside the initial load,
-    // whose wholesale replace dropped the locally-deleted row.
     expect(state.driveItems.map((i) => i.id), [1]);
-    expect(repo.fullFetchCalls, 1);
-    expect(repo.incrementalFetchCalls, 0);
+    expect(repo.fullFetchCalls, 0);
+    expect(repo.incrementalFetchCalls, 1);
+    expect(repo.tombstoneFetchCalls, 1);
     final persisted = await StorageService.getDriveItems();
     expect(persisted.map((i) => i.id), [1]);
-    // The revalidation gate and the deletion check share ONE probe.
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-02-01T00:00:00.000Z');
+    // The revalidation gate and the sync share one probe.
     expect(repo.probeCalls, 1);
 
     state.clear();
   });
 
   test(
-      'F-SC7: matching row counts keep the incremental cursor path '
+      'F-SC7: active changes keep the incremental cursor path '
       '(no full refetch)', () async {
     final repo = _FakeDriveRepository()
       ..serverCount = 2
-      ..maxUpdatedAt = '2026-01-31T00:00:00.000Z'
+      ..maxUpdatedAt = '2026-02-02T00:00:00.000Z'
       ..incrementalResult = [
         _item(2, 'updated.png', '2026-02-02T00:00:00.000Z')
       ]
@@ -151,7 +182,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await state.syncDriveItems();
+    await settleMicrotasks();
 
     expect(state.driveItems.map((i) => i.id).toSet(), {1, 2});
     expect(
@@ -160,7 +191,9 @@ void main() {
     );
     expect(repo.incrementalFetchCalls, 1);
     expect(repo.fullFetchCalls, 0);
-    // initialLoad + syncDriveItems share the memoized probe: one round trip.
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-02-02T00:00:00.000Z');
+    // initialLoad and the sync share the memoized probe: one round trip.
     expect(repo.probeCalls, 1);
 
     state.clear();
@@ -301,7 +334,8 @@ void main() {
 
     repo
       ..serverCount = 1
-      ..fullSnapshot = [kept];
+      ..fullSnapshot = [kept]
+      ..tombstones = [_tombstone(2, 'uploads/1/gone.png')];
     await state.refreshFromRealtime();
 
     expect(await cache.getCachedFile('uploads/1/gone.png'), isNull,
@@ -312,24 +346,24 @@ void main() {
     state.clear();
   });
 
-  test('a paginated full refresh keeps media outside the first page', () async {
+  test(
+      'a force refresh reloads page one without scanning the rest of the '
+      'drive or evicting media outside the visible page', () async {
     final cachedItems = List.generate(
         45,
         (i) =>
             _item(i + 1, 'uploads/1/${i + 1}.png', '2026-01-01T00:00:00.000Z'));
-    final serverItems = cachedItems.sublist(0, 44);
     final repo = _FakeDriveRepository()
-      ..serverCount = 44
+      ..serverCount = cachedItems.length
       ..maxUpdatedAt = '2026-01-31T00:00:00.000Z'
-      ..fullSnapshot = serverItems
+      ..fullSnapshot = cachedItems
       ..incrementalResult = [];
     await StorageService.saveDriveItems(cachedItems);
-    await CacheService.saveCheckpoint(
-        CacheService.kDriveItems, '2026-01-01T00:00:00.000Z');
+    // A pull-to-refresh clears the cursor while keeping the cached pages.
+    await CacheService.clearCheckpoints([CacheService.kDriveItems]);
 
     final cache = MediaCacheService();
     await cache.manager.putFile('uploads/1/41.png', _bytes);
-    await cache.manager.putFile('uploads/1/45.png', _bytes);
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
@@ -337,12 +371,14 @@ void main() {
 
     expect(state.driveItems.length, DriveRepository.drivePageSize,
         reason: 'the gallery still resets to its first page');
-    expect(repo.fullFetchCalls, 2,
-        reason: 'the deletion check pages through the whole drive');
+    expect(repo.fullFetchCalls, 1,
+        reason: 'no second page is read to infer deletions');
+    expect(repo.tombstoneFetchCalls, 0,
+        reason: 'an absent checkpoint does not query the tombstone history');
     expect(await cache.getCachedFile('uploads/1/41.png'), isNotNull,
         reason: 'page two is not a deletion');
-    expect(await cache.getCachedFile('uploads/1/45.png'), isNull,
-        reason: 'a genuinely deleted item still loses its media');
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-01-31T00:00:00.000Z');
 
     state.clear();
   });
@@ -531,7 +567,7 @@ void main() {
     state.clear();
   });
 
-  test('the incremental safety cap preserves the previous checkpoint',
+  test('large change sets are read through every page before advancing',
       () async {
     final cached = [
       _item(1, 'one.png', '2026-01-31T00:00:00.000Z'),
@@ -540,16 +576,126 @@ void main() {
       for (var id = 10; id < 10 + DriveRepository.drivePageSize * 10; id++)
         _item(id, 'changed-$id.png', '2026-02-01T00:00:00.000Z'),
     ];
-    final firstPage = [
-      for (var id = 99; id > 99 - DriveRepository.drivePageSize; id--)
-        _item(id, 'newest-$id.png', '2026-02-01T00:00:00.000Z'),
-    ];
     final repo = _FakeDriveRepository()
-      ..serverCount = changes.length
+      ..serverCount = cached.length + changes.length
       ..maxUpdatedAt = '2026-02-01T00:00:00.000Z'
-      ..incrementalResult = changes
-      ..fullSnapshot = firstPage;
+      ..incrementalResult = changes;
     await StorageService.saveDriveItems(cached);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final state = DriveState(repository: repo);
+    await state.initialLoad();
+    // Wait on the observable fact: the sync only advances the cursor after
+    // every page, the merges and the cache writes.
+    for (var i = 0;
+        i < 300 &&
+            await CacheService.getCheckpoint(CacheService.kDriveItems) !=
+                '2026-02-01T00:00:00.000Z';
+        i++) {
+      await pumpEventQueue();
+    }
+
+    expect(repo.incrementalFetchCalls, 11,
+        reason: 'ten full pages plus the short page that ends the read');
+    expect(repo.fullFetchCalls, 0);
+    expect(state.driveItems, hasLength(cached.length + changes.length));
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-02-01T00:00:00.000Z');
+
+    state.clear();
+  });
+
+  test(
+      'a tombstone batch removes duplicates and unknown IDs once, rewinds the '
+      'drive offset, clears the selection and evicts media', () async {
+    final repo = _FakeDriveRepository()
+      ..serverCount = 10
+      ..maxUpdatedAt = '2026-01-31T00:00:00.000Z'
+      ..fullSnapshot = [];
+    final loaded = [
+      _item(1, 'uploads/1/one.png', '2026-01-01T00:00:00.000Z'),
+      _item(2, 'uploads/1/two.png', '2026-01-01T00:00:00.000Z',
+          thumb: 'uploads/1/two-thumb.png'),
+      _item(3, 'uploads/1/three.png', '2026-01-01T00:00:00.000Z'),
+    ];
+    final persistedFavorite = _item(
+      4,
+      'uploads/1/four.png',
+      '2026-01-01T00:00:00.000Z',
+      thumb: 'uploads/1/four-thumb.png',
+    );
+    await StorageService.saveDriveItems(loaded);
+    await StorageService.saveFavoriteItems([
+      loaded[1],
+      loaded[2],
+      persistedFavorite,
+    ], false);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final cache = MediaCacheService();
+    for (final key in [
+      'uploads/1/two.png',
+      'uploads/1/two-thumb.png',
+      'uploads/1/three.png',
+      'uploads/1/four.png',
+      'uploads/1/four-thumb.png',
+    ]) {
+      await cache.manager.putFile(key, _bytes);
+    }
+
+    final state = DriveState(repository: repo);
+    await state.initialLoad();
+    await settleMicrotasks();
+    state.loadSingleItem(2);
+    expect(state.singleItem?.id, 2);
+
+    final applied = await state.applyTombstones([
+      _tombstone(2, 'uploads/1/two.png', thumb: 'uploads/1/two-thumb.png'),
+      _tombstone(2, 'uploads/1/two.png', thumb: 'uploads/1/two-thumb.png'),
+      _tombstone(4, 'uploads/1/four.png', thumb: 'uploads/1/four-thumb.png'),
+      const DriveItemTombstone(id: 99),
+    ]);
+
+    expect(applied, isTrue);
+    expect(state.driveItems.map((i) => i.id).toSet(), {1, 3});
+    expect(state.favoriteItems.map((i) => i.id), [3],
+        reason: 'the persisted favorites cache is loaded and filtered');
+    expect(state.singleItem, isNull,
+        reason: 'the open detail item cannot resolve a tombstoned ID');
+    expect((await StorageService.getDriveItems()).map((i) => i.id).toSet(),
+        {1, 3});
+    expect((await StorageService.getFavoriteItems()).$1.map((i) => i.id), [3]);
+    expect(await cache.getCachedFile('uploads/1/two.png'), isNull);
+    expect(await cache.getCachedFile('uploads/1/two-thumb.png'), isNull);
+    expect(await cache.getCachedFile('uploads/1/four.png'), isNull,
+        reason: 'an unloaded item falls back to the tombstone media keys');
+    expect(await cache.getCachedFile('uploads/1/four-thumb.png'), isNull);
+    expect(await cache.getCachedFile('uploads/1/three.png'), isNotNull);
+
+    await state.loadMore();
+    expect(repo.fullFetchOffsets, [2],
+        reason: 'one removed row rewinds the next page once, not per duplicate');
+
+    state.clear();
+  });
+
+  test(
+      'a failed tombstone read preserves the checkpoint and does not apply the '
+      'active changes', () async {
+    final repo = _FakeDriveRepository()
+      ..serverCount = 2
+      ..maxUpdatedAt = '2026-02-02T00:00:00.000Z'
+      ..incrementalResult = [
+        _item(2, 'renamed.png', '2026-02-02T00:00:00.000Z')
+      ]
+      ..tombstoneResult =
+          const GenericError<List<DriveItemTombstone>>(message: 'boom', code: 500);
+    await StorageService.saveDriveItems([
+      _item(1, 'one.png', '2026-01-01T00:00:00.000Z'),
+      _item(2, 'two.png', '2026-01-01T00:00:00.000Z'),
+    ]);
     await CacheService.saveCheckpoint(
         CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
 
@@ -557,12 +703,15 @@ void main() {
     await state.initialLoad();
     await settleMicrotasks();
 
-    expect(repo.incrementalFetchCalls, 10);
-    expect(repo.fullFetchCalls, 2,
-        reason: 'page one plus the deletion-check scan of page two');
-    expect(state.driveItems, hasLength(DriveRepository.drivePageSize));
+    expect(
+      state.driveItems.firstWhere((i) => i.id == 2).content,
+      'two.png',
+      reason: 'active changes wait for a complete tombstone read',
+    );
     expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
         '2026-01-31T00:00:00.000Z');
+    final persisted = await StorageService.getDriveItems();
+    expect(persisted.firstWhere((i) => i.id == 2).content, 'two.png');
 
     state.clear();
   });

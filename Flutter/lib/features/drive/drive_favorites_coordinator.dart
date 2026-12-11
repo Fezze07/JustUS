@@ -107,6 +107,27 @@ class DriveFavoritesCoordinator {
     }
   }
 
+  /// Removes tombstoned IDs, loading the persisted favorites cache first even
+  /// when the favorites screen was never opened. Only the local active list is
+  /// touched; the `favorites` database rows stay intact for the recovery
+  /// period. Returns whether the loaded list changed.
+  Future<bool> removeTombstonedItems(Iterable<int> ids) async {
+    final tombstoned = ids.toSet();
+    if (tombstoned.isEmpty) return false;
+
+    await _loadFromCache();
+    final before = _favoriteItems.length;
+    _favoriteItems =
+        _favoriteItems.where((item) => !tombstoned.contains(item.id)).toList();
+    final removed = before - _favoriteItems.length;
+    if (removed > 0) {
+      _favoriteOffset -= removed;
+      if (_favoriteOffset < 0) _favoriteOffset = 0;
+    }
+
+    return removed > 0;
+  }
+
   Future<void> load({bool force = false}) async {
     if (_isLoadingMoreFavorites) return;
     await _loadFromCache();

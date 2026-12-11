@@ -29,6 +29,7 @@ class DriveState extends BaseState {
       onChanged: notifyListeners,
       onResultError: _reportResultError,
       onApplyFavoriteChanges: _favorites.applyChangedItems,
+      onRemoveFavoriteItems: _favorites.removeTombstonedItems,
       onPersistFavorites: _favorites.persist,
       onInvalidateFavoriteProbe: _favorites.invalidateProbe,
     );
@@ -107,6 +108,13 @@ class DriveState extends BaseState {
   Future<void> refreshFromRealtime() async {
     if (_sync.isSyncing) return;
     await runSafe(_sync.refreshFromRealtime, showLoading: false);
+  }
+
+  /// Shared tombstone path for realtime batches: removes the IDs from the
+  /// drive and favorites lists, their persisted caches and the media cache.
+  /// IDs received while a sync runs are buffered and drained by that sync.
+  Future<bool> applyTombstones(Iterable<DriveItemTombstone> tombstones) {
+    return runSafe(() => _sync.applyTombstones(tombstones), showLoading: false);
   }
 
   /// Loads an item into the detail view only when it is in one of the loaded

@@ -50,6 +50,14 @@ class _GatedSerialDriveRepository extends DriveRepository {
       const Success<List<DriveItem>>([]);
 
   @override
+  Future<ResultWrapper<List<DriveItemTombstone>>>
+      fetchDeletedDriveItemsIncremental({
+    int limit = DriveRepository.drivePageSize,
+    int offset = 0,
+  }) async =>
+      const Success<List<DriveItemTombstone>>([]);
+
+  @override
   Future<ResultWrapper<void>> addReaction(
       int driveItemId, String emojiChar) async {
     return const Success<void>(null);
