@@ -23,6 +23,43 @@ int compareDriveItems(DriveItem a, DriveItem b) {
   return byCreated != 0 ? byCreated : b.id.compareTo(a.id);
 }
 
+/// A soft-deleted Drive item from `v_drive_deleted_items`, carrying only what
+/// tombstone reconciliation needs: the ID, the original and thumbnail R2 keys,
+/// and the update/deletion timestamps.
+class DriveItemTombstone {
+  final int id;
+
+  /// Original R2 storage key (`name`).
+  final String? content;
+
+  /// Thumbnail R2 key derived from `metadata.thumbnail`, when present.
+  final String? contentThumb;
+  final String updatedAt;
+  final String? deletedAt;
+
+  const DriveItemTombstone({
+    required this.id,
+    this.content,
+    this.contentThumb,
+    this.updatedAt = '',
+    this.deletedAt,
+  });
+
+  factory DriveItemTombstone.fromJson(Map<String, dynamic> json) {
+    final metadata = json['metadata'];
+    final thumb = metadata is Map ? metadata['thumbnail']?.toString() : null;
+    final content = (json['name'] as String?)?.trim();
+
+    return DriveItemTombstone(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      content: content == null || content.isEmpty ? null : content,
+      contentThumb: thumb == null || thumb.isEmpty ? null : thumb,
+      updatedAt: (json['updated_at'] as String?) ?? '',
+      deletedAt: json['deleted_at'] as String?,
+    );
+  }
+}
+
 class DriveItem {
   final int id;
   final String type;

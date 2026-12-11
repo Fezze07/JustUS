@@ -53,6 +53,46 @@ class DriveRepository extends BaseRepository {
     });
   }
 
+  /// Soft-deleted Drive items changed since the shared checkpoint, read from
+  /// `v_drive_deleted_items` in `updated_at`/`id` order. Reuses
+  /// [CacheService.kDriveItems]: no checkpoint (or [CacheService.kCheckpointEmpty])
+  /// returns an empty page without querying, and an unparseable checkpoint is an
+  /// error rather than an unfiltered history download. Read-only: advancing the
+  /// checkpoint stays with the sync coordinator.
+  Future<ResultWrapper<List<DriveItemTombstone>>> fetchDeletedDriveItemsIncremental({
+    int limit = drivePageSize,
+    int offset = 0,
+  }) async {
+    return tryCall(() async {
+      final checkpoint =
+          await CacheService.getCheckpoint(CacheService.kDriveItems);
+
+      if (checkpoint == null ||
+          checkpoint.isEmpty ||
+          checkpoint == CacheService.kCheckpointEmpty) {
+        return <DriveItemTombstone>[];
+      }
+
+      if (DateTime.tryParse(checkpoint) == null) {
+        throw const AppError(
+          code: ErrorCodes.apiFail001,
+          message: 'Invalid drive checkpoint',
+        );
+      }
+
+      final data = await sbClient
+          .from('v_drive_deleted_items')
+          .select('id, name, metadata, updated_at, deleted_at')
+          .gte('updated_at', checkpoint)
+          .order('updated_at', ascending: true)
+          .order('id', ascending: true)
+          .range(offset, offset + limit - 1)
+          .toList();
+
+      return data.map((d) => DriveItemTombstone.fromJson(d)).toList();
+    });
+  }
+
   Future<ResultWrapper<List<DriveItem>>> fetchFavoriteDriveItems({
     int limit = drivePageSize,
     int offset = 0,

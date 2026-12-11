@@ -139,6 +139,119 @@ void main() {
     verify(() => filter.range(0, DriveRepository.drivePageSize - 1)).called(1);
   });
 
+  group('fetchDeletedDriveItemsIncremental', () {
+    sb.PostgrestList tombstones() => [
+          {
+            'id': 7,
+            'name': 'uploads/5/deleted.jpg',
+            'metadata': {'thumbnail': 'uploads/5/deleted-thumb.jpg'},
+            'updated_at': '2026-02-01T00:00:00.000Z',
+            'deleted_at': '2026-02-01T00:00:00.000Z',
+          },
+        ];
+
+    ({_MockFrom from, _MockFilter filter}) stubTombstoneQuery(
+        _MockClient client) {
+      final from = _MockFrom();
+      final filter = _MockFilter(tombstones);
+
+      when(() => client.from('v_drive_deleted_items')).thenAnswer((_) => from);
+      when(() => from.select(any())).thenAnswer((_) => filter);
+      when(() => filter.gte(any(), any())).thenAnswer((_) => filter);
+      when(() => filter.order(any(), ascending: any(named: 'ascending')))
+          .thenAnswer((_) => filter);
+      when(() => filter.range(any(), any())).thenAnswer((_) => filter);
+
+      return (from: from, filter: filter);
+    }
+
+    test(
+        'queries only v_drive_deleted_items from the shared checkpoint and maps '
+        'the storage keys', () async {
+      const checkpoint = '2026-01-31T00:00:00.000Z';
+      await CacheService.saveCheckpoint(CacheService.kDriveItems, checkpoint);
+
+      final client = _MockClient();
+      final query = stubTombstoneQuery(client);
+
+      final result = await DriveRepository(sbClient: client)
+          .fetchDeletedDriveItemsIncremental();
+
+      final tombstone = result.valueOrNull!.single;
+      expect(tombstone.id, 7);
+      expect(tombstone.content, 'uploads/5/deleted.jpg');
+      expect(tombstone.contentThumb, 'uploads/5/deleted-thumb.jpg');
+      expect(tombstone.updatedAt, '2026-02-01T00:00:00.000Z');
+      expect(tombstone.deletedAt, '2026-02-01T00:00:00.000Z');
+
+      verifyNever(() => client.from('v_drive_active_items'));
+      verify(() => query.filter.gte('updated_at', checkpoint)).called(1);
+      verify(() => query.filter.order('updated_at', ascending: true)).called(1);
+      verify(() => query.filter.order('id', ascending: true)).called(1);
+      verify(() => query.filter.range(0, DriveRepository.drivePageSize - 1))
+          .called(1);
+      // Read-only: the shared checkpoint is neither advanced nor cleared.
+      expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+          checkpoint);
+    });
+
+    test('selects only the tombstone fields and honors limit/offset', () async {
+      await CacheService.saveCheckpoint(
+          CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+      final client = _MockClient();
+      final query = stubTombstoneQuery(client);
+
+      await DriveRepository(sbClient: client)
+          .fetchDeletedDriveItemsIncremental(limit: 5, offset: 10);
+
+      verify(() => query.from
+          .select('id, name, metadata, updated_at, deleted_at')).called(1);
+      verify(() => query.filter.range(10, 14)).called(1);
+    });
+
+    test('returns an empty page without querying when the checkpoint is null',
+        () async {
+      final client = _MockClient();
+
+      final result = await DriveRepository(sbClient: client)
+          .fetchDeletedDriveItemsIncremental();
+
+      expect(result.valueOrNull, isEmpty);
+      verifyNever(() => client.from(any()));
+    });
+
+    test('returns an empty page without querying for the EMPTY checkpoint',
+        () async {
+      await CacheService.saveCheckpoint(
+          CacheService.kDriveItems, CacheService.kCheckpointEmpty);
+
+      final client = _MockClient();
+
+      final result = await DriveRepository(sbClient: client)
+          .fetchDeletedDriveItemsIncremental();
+
+      expect(result.valueOrNull, isEmpty);
+      verifyNever(() => client.from(any()));
+    });
+
+    test('returns an error without querying for a malformed checkpoint',
+        () async {
+      const malformed = 'not-a-timestamp';
+      await CacheService.saveCheckpoint(CacheService.kDriveItems, malformed);
+
+      final client = _MockClient();
+
+      final result = await DriveRepository(sbClient: client)
+          .fetchDeletedDriveItemsIncremental();
+
+      expect(result, isA<GenericError<List<DriveItemTombstone>>>());
+      verifyNever(() => client.from(any()));
+      expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+          malformed);
+    });
+  });
+
   test('fetchChangeProbe surfaces a repository error instead of falling back',
       () async {
     final client = _MockClient();
