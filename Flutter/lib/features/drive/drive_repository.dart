@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:io' as dart_io;
 
-import 'package:supabase_flutter/supabase_flutter.dart' hide User;
-
 import 'package:justus/all_imports.dart';
 
 class DriveRepository extends BaseRepository {
@@ -19,7 +17,7 @@ class DriveRepository extends BaseRepository {
   }) async {
     return tryCall(() async {
       final data = await sbClient
-          .from('v_drive_dashboard')
+          .from('v_drive_active_items')
           .select()
           .order('created_at', ascending: false)
           .order('id', ascending: false)
@@ -37,7 +35,7 @@ class DriveRepository extends BaseRepository {
     return tryCall(() async {
       final lastSyncTimestamp =
           await CacheService.getCheckpoint(CacheService.kDriveItems);
-      var query = sbClient.from('v_drive_dashboard').select();
+      var query = sbClient.from('v_drive_active_items').select();
 
       if (lastSyncTimestamp != null &&
           lastSyncTimestamp.isNotEmpty &&
@@ -61,7 +59,7 @@ class DriveRepository extends BaseRepository {
   }) async {
     return tryCall(() async {
       final data = await sbClient
-          .from('v_drive_dashboard')
+          .from('v_drive_active_items')
           .select()
           .eq('is_favorite', true)
           .order('created_at', ascending: false)
@@ -75,88 +73,27 @@ class DriveRepository extends BaseRepository {
 
   /// One round trip for the whole revalidation gate: newest `updated_at` +
   /// server row count (see `public.drive_change_probe()` and [DriveChangeProbe]).
-  ///
-  /// Falls back to the historical two-request probe (`select(updated_at) … limit
-  /// 1` + `count()` on the view) when the function is missing on the server, so
-  /// a not-yet-migrated database degrades to "two requests" instead of "the
-  /// drive list never revalidates". The fallback self-disables once the function
-  /// exists and can be deleted after the migration is deployed everywhere.
   Future<ResultWrapper<DriveChangeProbe>> fetchChangeProbe() {
     return tryCall(() async {
-      try {
-        final data = await sbClient.rpc('drive_change_probe');
-        final row = (data as List<dynamic>).first as Map<String, dynamic>;
+      final data = await sbClient.rpc('drive_change_probe');
+      final row = (data as List<dynamic>).first as Map<String, dynamic>;
 
-        return DriveChangeProbe(
-          maxUpdatedAt: row['max_updated_at']?.toString(),
-          itemCount: (row['item_count'] as num?)?.toInt(),
-        );
-      } on PostgrestException catch (e) {
-        if (!_isMissingProbeFunction(e)) rethrow;
-
-        AnsiLogger.error(
-          'drive_change_probe unavailable, falling back to the view probe',
-          tag: 'DriveRepository',
-        );
-
-        final maxUpdatedAt = await fetchMaxTimestamp(
-          table: 'v_drive_dashboard',
-          field: 'updated_at',
-        );
-        final itemCount = await sbClient.from('v_drive_dashboard').count();
-
-        return DriveChangeProbe(
-            maxUpdatedAt: maxUpdatedAt, itemCount: itemCount);
-      }
+      return DriveChangeProbe(
+        maxUpdatedAt: row['max_updated_at']?.toString(),
+        itemCount: (row['item_count'] as num?)?.toInt(),
+      );
     });
-  }
-
-  /// PostgREST answers a call to an unknown RPC with `PGRST202`
-  /// ("Could not find the function …"); anything else is a real failure.
-  static bool _isMissingProbeFunction(
-    PostgrestException e, [
-    String functionName = 'drive_change_probe',
-  ]) {
-    final haystack = [e.code, e.message, e.details]
-        .whereType<Object>()
-        .map((part) => part.toString())
-        .join(' ')
-        .toLowerCase();
-
-    return haystack.contains('pgrst202') ||
-        haystack.contains('could not find the function') ||
-        haystack.contains(functionName);
   }
 
   Future<ResultWrapper<DriveChangeProbe>> fetchFavoriteChangeProbe() {
     return tryCall(() async {
-      try {
-        final data = await sbClient.rpc('favorites_change_probe');
-        final row = (data as List<dynamic>).first as Map<String, dynamic>;
+      final data = await sbClient.rpc('favorites_change_probe');
+      final row = (data as List<dynamic>).first as Map<String, dynamic>;
 
-        return DriveChangeProbe(
-          maxUpdatedAt: row['max_updated_at']?.toString(),
-          itemCount: (row['item_count'] as num?)?.toInt(),
-        );
-      } on PostgrestException catch (e) {
-        if (!_isMissingProbeFunction(e, 'favorites_change_probe')) rethrow;
-
-        AnsiLogger.error(
-          'favorites_change_probe unavailable, falling back to direct probe',
-          tag: 'DriveRepository',
-        );
-
-        final maxCreatedAt = await fetchMaxTimestamp(
-          table: 'favorites',
-          field: 'created_at',
-        );
-        final favoriteCount = await sbClient.from('favorites').count();
-
-        return DriveChangeProbe(
-          maxUpdatedAt: maxCreatedAt,
-          itemCount: favoriteCount,
-        );
-      }
+      return DriveChangeProbe(
+        maxUpdatedAt: row['max_updated_at']?.toString(),
+        itemCount: (row['item_count'] as num?)?.toInt(),
+      );
     });
   }
 

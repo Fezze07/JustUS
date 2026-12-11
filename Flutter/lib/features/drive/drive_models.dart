@@ -34,7 +34,7 @@ class DriveItem {
   final String? originalName;
   final Map<String, String>? metadata;
 
-  /// Aggregated emoji reactions from v_drive_dashboard (list of emoji chars)
+  /// Aggregated emoji reactions from v_drive_active_items (list of emoji chars)
   final List<String> reactions;
   final String createdAt;
   final String updatedAt;
@@ -55,7 +55,7 @@ class DriveItem {
   });
 
   factory DriveItem.fromJson(Map<String, dynamic> json) {
-    // reactions from v_drive_dashboard come as jsonb array of emoji_char strings
+    // reactions from v_drive_active_items come as jsonb array of emoji_char strings
     List<String> parsedReactions = [];
     if (json['reactions'] != null) {
       final raw = json['reactions'];

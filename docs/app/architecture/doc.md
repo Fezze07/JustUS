@@ -16,7 +16,7 @@ The app uses two trust paths:
 1. **Flutter -> Supabase (direct)** for RLS-safe data operations (moods, missyou, bucket list, game answers, drive dashboard via views, partnership RPCs). Configured in `lib/core/network/supabase_service.dart`, called through `BaseRepository.sbClient`.
 2. **Flutter -> Node/Express backend (`/api/v1`)** for privileged operations that are abusable/billable: Cloudflare R2 media presign/complete/delete, FCM installation-id registration, session binding sync, invite, login-risk check, refresh proxy, user wipe. Driven by `lib/core/network/api_service.dart` (HMAC-signed, nonce-protected, JWT-authenticated).
 
-The Flutter app is NOT responsible for the database schema; it relies on hosted Supabase objects (`v_active_partnership`, `v_drive_dashboard`, RPCs `partnership_request`/`partnership_accept`/`missyou_send`/`mood_set`, etc.) that are documented in `.agents/skills/` but are not versioned in the repo.
+The Flutter app is NOT responsible for the database schema; it relies on hosted Supabase objects (`v_active_partnership`, `v_drive_active_items`, RPCs `partnership_request`/`partnership_accept`/`missyou_send`/`mood_set`, etc.) that are documented in `.agents/skills/` but are not versioned in the repo.
 
 ---
 

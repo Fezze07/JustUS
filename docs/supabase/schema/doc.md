@@ -172,19 +172,13 @@ All five log tables carry a btree index on `created_at`, and `request_nonces` ca
 - **Query:** Joins `partnerships` and `user_profiles` to expose active partner details for `user_current_id()`, including the shared `couple_emojis` value. The partner's `users` row is not read; `partner_id` is derived from `user_id_1`/`user_id_2`.
 - **Grants:** read-only for clients (39.6, see `docs/fixing-phase-log.md` § Item index) — `anon`/`authenticated` hold `SELECT` only.
 
-### 2. `v_drive_dashboard`
-- **SQL Source:** `supabase/schemas/public/views/v_drive_dashboard.sql`
-- **Security:** `WITH (security_invoker = true)`.
-- **Query:** Joins `drive_items` with `favorites` and the aggregated `drive_item_reactions` / `emojis` reactions, filtered by active partnership. Kept unchanged for the Flutter gallery until 41.3 migrates it.
-- **Grants:** read-only for clients (39.6, see `docs/fixing-phase-log.md` § Item index) — `anon`/`authenticated` hold `SELECT` only.
-
-### 3. `v_drive_active_items`
+### 2. `v_drive_active_items`
 - **SQL Source:** `supabase/schemas/public/views/v_drive_active_items.sql`
 - **Security:** `WITH (security_invoker = true)`.
-- **Query:** The `v_drive_dashboard` query restricted to `drive_items.deleted_at IS NULL`; exposes `id`, `partnership_id`, `name`, `original_name`, `type`, `size`, `created_at`, `updated_at`, `is_favorite`, `reactions`, `metadata`.
+- **Query:** Joins `drive_items` with `favorites` and the aggregated `drive_item_reactions` / `emojis` reactions, filtered by the caller's active partnership and `drive_items.deleted_at IS NULL`; exposes `id`, `partnership_id`, `name`, `original_name`, `type`, `size`, `created_at`, `updated_at`, `is_favorite`, `reactions`, `metadata`.
 - **Grants:** `authenticated` holds `SELECT` only; `PUBLIC`/`anon` hold no privilege.
 
-### 4. `v_drive_deleted_items`
+### 3. `v_drive_deleted_items`
 - **SQL Source:** `supabase/schemas/public/views/v_drive_deleted_items.sql`
 - **Security:** `WITH (security_invoker = true)`.
 - **Query:** Tombstones from `drive_items` (`deleted_at IS NOT NULL`) for the caller's accepted partnership; exposes only `id`, `partnership_id`, `name`, `metadata`, `updated_at`, `deleted_at` for incremental tombstone reconciliation and media-cache invalidation.
@@ -212,7 +206,7 @@ PostgreSQL functions in `supabase/schemas/public/functions/`:
 14. `debug_wipe_couple_data(p_user_id integer)`: `SECURITY DEFINER` admin procedure. Revoked from `PUBLIC`, `anon`, `authenticated`; granted to `postgres`, `service_role`.
 15. `util_set_updated_at()`: Trigger function setting `NEW.updated_at = now()`.
 16. `util_update_updated_at()`: Trigger function setting `NEW.updated_at = now()`.
-17. `drive_change_probe()`: `STABLE SECURITY INVOKER`, returns a single row `{ max_updated_at timestamptz, item_count bigint }` over `drive_items` for the caller's active partnership. Powers the Drive/Favorites revalidation gate: `max_updated_at` detects inserts/updates since the client checkpoint, `item_count` detects server-side deletions (invisible to an `updated_at` cursor). Reading the table directly avoids materializing `v_drive_dashboard` (joins + reaction aggregate) to obtain two scalars. Revoked from `PUBLIC`, `anon`; granted to `authenticated`, `postgres`, `service_role`.
+17. `drive_change_probe()`: `STABLE SECURITY INVOKER`, returns a single row `{ max_updated_at timestamptz, item_count bigint }` over `drive_items` for the caller's active partnership. Powers the Drive/Favorites revalidation gate: `max_updated_at` detects inserts/updates since the client checkpoint, `item_count` detects server-side deletions (invisible to an `updated_at` cursor). Reading the table directly avoids materializing the gallery view (joins + reaction aggregate) to obtain two scalars. Revoked from `PUBLIC`, `anon`; granted to `authenticated`, `postgres`, `service_role`.
 18. `game_update_question_status()`: `SECURITY DEFINER` SET `search_path = public` trigger function (returns `trigger`) on `game_answers`; sets `game_questions.status = 'both_answered'` when `COUNT(game_answers WHERE game_id = NEW.game_id) >= 2`. Revoked from `PUBLIC`, `anon`, `authenticated`; granted only to `postgres`, `service_role`. PostgreSQL performs no `EXECUTE` privilege check when firing a trigger, so no client role needs the grant and the function is not reachable over PostgREST RPC.
 19. `partnership_request_cancel(p_partnership_id integer)`: `SECURITY INVOKER` SET `search_path = public`. Locks (`FOR UPDATE`) the caller's `accepted` partnership and sets `status = 'cancelled'`, `cancel_requested_by = caller`, `cancel_expires_at = now() + interval '7 days'`. A row that is missing, not `accepted`, or not the caller's raises `API-VALIDATION-010` / SQLSTATE `42501`; a partner decline inside the last 24 hours (`cancel_declined_at`) raises `API-VALIDATION-013` / SQLSTATE `P0001`. Revoked from `PUBLIC`, `anon`; granted to `authenticated`, `postgres`, `service_role`.
 20. `partnership_cancel_revert(p_partnership_id integer)`: `SECURITY INVOKER` SET `search_path = public`. Updates the caller's `cancelled` partnership to `accepted` and clears `cancel_requested_by` / `cancel_expires_at`; `cancel_declined_at` stays with the guard trigger (recorded on a partner decline, preserved on a requester restore). A row that is missing, not `cancelled`, or not the caller's raises `API-VALIDATION-011` / SQLSTATE `42501`. Revoked from `PUBLIC`, `anon`; granted to `authenticated`, `postgres`, `service_role`.

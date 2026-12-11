@@ -41,7 +41,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
 ┌────────────────────────────────────────────────────┴────────────────────┐
 │                             SUPABASE LAYER                              │
 │  Tables: public.drive_items, public.favorites, drive_item_reactions     │
-│  View: v_drive_dashboard (security_invoker = true)                      │
+│  View: v_drive_active_items (security_invoker = true)                      │
 │  RPC: emoji_get_or_create                                               │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
@@ -53,7 +53,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
    - [drive_item_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_item_screen.dart): Full-screen viewer supporting interactive zoom for images (`InteractiveViewer`), video playback from the cached local file (`VideoPlayerController.file`), audio playback from the cached local file (`AudioPlayer.setSourceDeviceFile`), PDF rendering from the cached local file (`pdfx` `PdfView` with page swipe and pinch zoom), the shared emoji picker for reactions, and favorite toggling.
    - [favorites_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/favorites_screen.dart): Independently paged view of media items marked as favorite by the current user.
    - [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart): UI-facing state facade for the gallery/favorites screens (messages, selection, upload flag); it delegates to [drive_sync_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_sync_coordinator.dart) (30-item drive paging, incremental sync, cache + checkpoints, media eviction), [drive_favorites_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_favorites_coordinator.dart) (independent favorites paging/cache/probe) and [drive_mutation_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_mutation_coordinator.dart) (optimistic deletions/favorites, reactions, R2 upload triggers).
-   - [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart): Interacts with `v_drive_dashboard` through explicit, deterministically ordered pages, plus `MediaService`.
+   - [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart): Interacts with `v_drive_active_items` through explicit, deterministically ordered pages, plus `MediaService`.
    - [media_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart): Orchestrates MIME validation, pre-compression size checks, media compression, presigned URL acquisition, direct HTTP PUT to Cloudflare R2, thumbnail generation/upload for image and video items, and backend upload completion.
    - [compression_service.dart](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart): Performs image compression (~80% quality JPEG), video compression (MediumQuality), video first-frame extraction, and low-res thumbnail generation (~320 px JPEG).
    - [media_cache_manager.dart](file:///f:/JustUS/Flutter/lib/core/media/media_cache_manager.dart): Custom `CacheManager` intercepting R2 storage keys, acquiring fresh signed URLs from backend, and caching media files locally on disk for up to 30 days.
@@ -64,10 +64,11 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
    - [media.controller.js](file:///f:/JustUS/Backend/features/media/media.controller.js): Route handlers `presignUploadsController`, `completeUploadController`, and `redirectToSignedDownloadController`.
 
 3. **Database Layer (Supabase / PostgreSQL)**:
-   - `public.drive_items`: Main metadata table storing media items. Columns: `id`, `partnership_id`, `name` (R2 storage key), `original_name`, `type`, `mime_type`, `size`, `metadata` (JSONB), `created_at`, `updated_at`, `deleted_at` (nullable `timestamptz`, no default). `deleted_at` is the persistence hook for soft deletion: active rows keep it `NULL`, and the existing `set_public_drive_items_updated_at` trigger advances `updated_at` whenever a row is soft-deleted or restored. Do not add `filename` / `user_id` / `partner_id` columns: `name` and `partnership_id` already back `v_drive_dashboard` and the Flutter model, so duplicating them would need a data migration. The table is **read-only for clients** (`drive_items_related_select` is the only policy, and `authenticated` holds only `SELECT`); every insert/update/delete goes through the signed backend routes with `service_role`, so a direct client write cannot bypass the media workflow or its R2 cleanup.
+   - `public.drive_items`: Main metadata table storing media items. Columns: `id`, `partnership_id`, `name` (R2 storage key), `original_name`, `type`, `mime_type`, `size`, `metadata` (JSONB), `created_at`, `updated_at`, `deleted_at` (nullable `timestamptz`, no default). `deleted_at` is the persistence hook for soft deletion: active rows keep it `NULL`, and the existing `set_public_drive_items_updated_at` trigger advances `updated_at` whenever a row is soft-deleted or restored. Do not add `filename` / `user_id` / `partner_id` columns: `name` and `partnership_id` already back `v_drive_active_items` and the Flutter model, so duplicating them would need a data migration. The table is **read-only for clients** (`drive_items_related_select` is the only policy, and `authenticated` holds only `SELECT`); every insert/update/delete goes through the signed backend routes with `service_role`, so a direct client write cannot bypass the media workflow or its R2 cleanup.
    - `public.favorites`: Stores user favorites (`user_id`, `item_id`).
    - `public.drive_item_reactions`: Stores emoji reactions (`id`, `item_id`, `user_id`, `emoji_id`). The `touch_public_drive_items_from_reaction` trigger bumps the parent `drive_items.updated_at` on every insert, update or delete, so reaction changes move the incremental sync cursor. `touch_drive_item_from_reaction()` is `SECURITY DEFINER` because clients no longer hold `UPDATE` on `drive_items`.
-   - `v_drive_dashboard`: Security invoker database view returning drive items for the calling user's partnership, joined with user favorites (`is_favorite` boolean) and aggregated emoji reactions (`reactions` JSONB array).
+   - `v_drive_active_items`: Security invoker database view returning active (`deleted_at IS NULL`) drive items for the calling user's partnership, joined with user favorites (`is_favorite` boolean) and aggregated emoji reactions (`reactions` JSONB array). This is the gallery/favorites interface.
+   - `v_drive_deleted_items`: Security invoker database view returning only soft-deleted tombstones (`deleted_at IS NOT NULL`) for the calling user's partnership, exposing `id`, `partnership_id`, `name`, `metadata`, `updated_at` and `deleted_at` for tombstone reconciliation and media-cache invalidation. It performs no favorite or reaction aggregation.
 
 ---
 
@@ -282,11 +283,11 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 ### Revalidation Probe
 
 - RPC: `public.drive_change_probe()` ([drive_change_probe.sql](file:///f:/JustUS/supabase/schemas/public/functions/drive_change_probe.sql)) — `STABLE SECURITY INVOKER`, returns a single row `{max_updated_at, item_count}`.
-- It reads `drive_items` directly (not `v_drive_dashboard`), so the revalidation no longer materializes the view (joins over `favorites` and the `drive_item_reactions` aggregate) only to learn two scalars. The partnership filter and RLS are the same as the view's.
+- It reads `drive_items` directly (not the gallery view), so the revalidation does not materialize the view (joins over `favorites` and the `drive_item_reactions` aggregate) only to learn two scalars. The partnership filter and RLS are the same as the view's.
 - Grants: `authenticated`, `postgres`, `service_role`; `PUBLIC` is revoked, so the function is not callable by `anon`.
 - Why both signals: `updated_at > checkpoint` sees inserts/updates but is blind to deletions, so the row count is what catches them.
 - Reaction changes are real item changes: `touch_public_drive_items_from_reaction` updates the parent `drive_items` row on every reaction insert, emoji change and delete, so the existing `set_public_drive_items_updated_at` trigger moves `max_updated_at` and a reaction made while the app was closed is picked up by the next cold start.
-- `DriveRepository.fetchChangeProbe()` calls it. If the function is missing on the server (`PGRST202`) it falls back to the historical pair (`select(updated_at) … limit 1` + `count()` on the view) so a not-yet-migrated database degrades to two requests instead of never revalidating.
+- `DriveRepository.fetchChangeProbe()` calls it directly. A missing or failing RPC propagates as a `ResultWrapper` error; there is no view or direct-query fallback, so a failed probe is never mistaken for an unchanged server.
 - `DriveSyncCoordinator` memoizes the probe for 10 s (`probeTtl`) and shares it between the change gate and `sync`, so one revalidation cycle costs **one** round trip. The memoized value is dropped on every local cache write (upload, delete, favorite, reaction) and in `clear()` (logout / partnership switch), so it can never leak across users.
 
 ### Sync Pipeline
@@ -297,7 +298,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
   1. `DriveState.initialLoad()` invokes `loadWithChangeDetection()`, wiring its three callbacks to `DriveSyncCoordinator` (`loadFromCache`, `hasChanges`, `sync`).
   2. Checks `DriveSyncCoordinator.hasChanges()` with the single-round-trip probe. A newer timestamp triggers sync. A server count above the loaded count only enables Show more; it is not a deletion. A full refresh is reserved for a count lower than the loaded count or lower than the previously observed server total. A failed probe is treated as "cache still valid" so an unreachable server does not trigger a refetch on every visit.
   3. `DriveState.syncDriveItems()` → `DriveSyncCoordinator.sync()` reuses the memoized probe. An initial load or required refresh fetches the first page; `loadMore()` requests the next 30-item range, de-duplicates by id, and caches the loaded pages. Cold starts continue from the cached length.
-  4. Normal incremental sync queries `v_drive_dashboard` with `updated_at >= lastSyncTimestamp` in explicit 30-item pages. Completed pages merge by id, update loaded favorites, persist the cache, and advance the checkpoint. If ten pages are full, the state reloads page one but preserves the old checkpoint, so unseen changes are retried rather than skipped.
+  4. Normal incremental sync queries `v_drive_active_items` with `updated_at >= lastSyncTimestamp` in explicit 30-item pages. Completed pages merge by id, update loaded favorites, persist the cache, and advance the checkpoint. If ten pages are full, the state reloads page one but preserves the old checkpoint, so unseen changes are retried rather than skipped.
   5. Realtime refresh also reloads page one, intentionally returning the gallery to its newest bounded page.
 
 ---
@@ -313,8 +314,8 @@ Favorites and emoji reactions are architecturally decoupled from media object st
 - Toggle Execution: `DriveRepository.toggleFavorite(itemId, isFavorite)` ([drive_repository.dart:88-103](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L88-L103)).
   - If `isFavorite == true`: Inserts row into `public.favorites`.
   - If `isFavorite == false`: Deletes row matching `user_id` and `item_id`.
-- View Integration: `v_drive_dashboard` performs a `LEFT JOIN favorites` returning `is_favorite` (1 or 0) tailored to the calling user.
-- State Management: `DriveMutationCoordinator` performs optimistic toggling while `FavoritesScreen` reads its own 30-item pages from `v_drive_dashboard` (paged by `DriveFavoritesCoordinator`); favorites are not derived from the currently loaded drive pages.
+- View Integration: `v_drive_active_items` performs a `LEFT JOIN favorites` returning `is_favorite` (1 or 0) tailored to the calling user.
+- State Management: `DriveMutationCoordinator` performs optimistic toggling while `FavoritesScreen` reads its own 30-item pages from `v_drive_active_items` (paged by `DriveFavoritesCoordinator`); favorites are not derived from the currently loaded drive pages.
 
 ### Emoji Reactions Subsystem
 
@@ -324,9 +325,9 @@ Favorites and emoji reactions are architecturally decoupled from media object st
   - Calls PostgreSQL RPC `emoji_get_or_create(p_emoji_char)` to resolve `emoji_id`; the RPC accepts exactly one emoji grapheme and rejects plain text or multiple emojis.
   - Upserts into `public.drive_item_reactions` on `(user_id, item_id)`, so a new emoji replaces the caller's previous reaction instead of raising `23505`.
   - Fires partner push notification `notifyPartnerOnce('reactionAdded')`.
-- State Management: `DriveMutationCoordinator.addReaction` replaces the emoji the caller sent earlier in the current session before adding the new one; the next refresh reconciles the list with `v_drive_dashboard`.
+- State Management: `DriveMutationCoordinator.addReaction` replaces the emoji the caller sent earlier in the current session before adding the new one; the next refresh reconciles the list with `v_drive_active_items`.
 - Sync Cursor: the `AFTER INSERT OR UPDATE OR DELETE` trigger `touch_public_drive_items_from_reaction` calls `touch_drive_item_from_reaction()`, which updates the parent `drive_items.updated_at`; insert, emoji change and delete all count as drive item changes for the probe and the incremental query.
-- View Integration: `v_drive_dashboard` aggregates reactions into a JSONB array of emoji strings returned with each drive item payload.
+- View Integration: `v_drive_active_items` aggregates reactions into a JSONB array of emoji strings returned with each drive item payload.
 
 ---
 
@@ -372,7 +373,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Video Playback from Cache | **IMPLEMENTED** | `DriveItemScreen` downloads via `MediaCacheService().getFile` and plays the local file with `VideoPlayerController.file`; later opens reuse the entry |
 | PDF Viewing from Cache | **IMPLEMENTED** | `DriveItemScreen` downloads via `MediaCacheService().getFile` and renders the local file with `pdfx` `PdfView` (swipe pages, pinch zoom); the `PdfDocument` is closed on dispose and later opens reuse the cache entry |
 | Paginated Drive Sync & Checkpoints | **IMPLEMENTED** | 30-item deterministic pages; a ten-page incremental cap resets page one without advancing the cursor |
-| Paginated Favorites Subsystem | **IMPLEMENTED** | Dedicated 30-item `v_drive_dashboard` pages filtered by `is_favorite` |
+| Paginated Favorites Subsystem | **IMPLEMENTED** | Dedicated 30-item `v_drive_active_items` pages filtered by `is_favorite` |
 | Emoji Reactions Subsystem | **IMPLEMENTED** | `public.drive_item_reactions` + `emoji_get_or_create` |
 | Profile Picture Upload | **IMPLEMENTED** | Custom R2 folder `profile/` + `user_profiles` update; backend accepts only `type: "image"` with a supported image MIME type at both presign and completion, rejecting other types/MIME types with `API-VALIDATION-001` |
 | R2 Storage Deletion Cleanup | **IMPLEMENTED** | `POST /api/v1/media/delete` deletes row first + best-effort R2 object/thumbnail cleanup scoped to `uploads/{partnership_id}/`; orphan safety net via `retentionJob.sweepStaleOrphanObjects` (24 h); wipe purges the accepted `uploads/{partnershipId}/` prefix plus member `profile/{userId}/` prefixes |

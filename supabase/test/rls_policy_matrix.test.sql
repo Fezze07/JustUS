@@ -681,11 +681,11 @@ END $$;
 -- ---------------------------------------------------------------------------
 -- 13: read-only client objects.
 --
---     39.6 turned game_question_bank, roles, user_roles, users and the two
---     security_invoker views into SELECT-only objects for clients, removed the
+--     39.6 turned game_question_bank, roles, user_roles, users and the
+--     security_invoker view into SELECT-only objects for clients, removed the
 --     self INSERT/UPDATE policies on users, and closed users_id_seq. postgres
 --     and service_role keep the full set for provisioning, triggers and the
---     backend.
+--     backend. The Drive views are asserted separately in 13b.
 -- ---------------------------------------------------------------------------
 DO $$
 DECLARE
@@ -698,7 +698,7 @@ BEGIN
   FOR r IN
     SELECT * FROM (VALUES
       ('game_question_bank'), ('roles'), ('user_roles'), ('users'),
-      ('v_active_partnership'), ('v_drive_dashboard')
+      ('v_active_partnership')
     ) AS t(obj)
   LOOP
     FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated']

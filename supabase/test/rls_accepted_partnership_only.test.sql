@@ -239,32 +239,23 @@ BEGIN
     RAISE EXCEPTION 'D failed: pending/cancelled counterpart mood readable';
   END IF;
 
-  -- E. v_drive_dashboard (legacy, removed in 41.3) still returns the accepted
-  --    partnership's rows and does not distinguish tombstones.
-  IF (SELECT count(*) FROM public.v_drive_dashboard) <> 2 THEN
-    RAISE EXCEPTION 'E failed: v_drive_dashboard does not return the accepted partnership rows';
-  END IF;
-  IF (SELECT count(*) FROM public.v_drive_dashboard WHERE id = 9010) <> 1 THEN
-    RAISE EXCEPTION 'E failed: v_drive_dashboard hides accepted row';
-  END IF;
-
-  -- E2. v_drive_active_items returns only active accepted-partnership rows and
-  --     preserves the gallery output: columns, is_favorite and reactions.
+  -- E. v_drive_active_items returns only active accepted-partnership rows and
+  --    preserves the gallery output: columns, is_favorite and reactions.
   IF (SELECT count(*) FROM public.v_drive_active_items) <> 1 THEN
-    RAISE EXCEPTION 'E2 failed: v_drive_active_items leaks pending/cancelled/deleted rows';
+    RAISE EXCEPTION 'E failed: v_drive_active_items leaks pending/cancelled/deleted rows';
   END IF;
   IF (SELECT count(*) FROM public.v_drive_active_items WHERE id = 9010) <> 1 THEN
-    RAISE EXCEPTION 'E2 failed: v_drive_active_items hides the accepted active row';
+    RAISE EXCEPTION 'E failed: v_drive_active_items hides the accepted active row';
   END IF;
   IF (SELECT count(*) FROM public.v_drive_active_items WHERE id IN (9011, 9012, 9013)) <> 0 THEN
-    RAISE EXCEPTION 'E2 failed: v_drive_active_items returns a non-active row';
+    RAISE EXCEPTION 'E failed: v_drive_active_items returns a non-active row';
   END IF;
   IF (SELECT is_favorite FROM public.v_drive_active_items WHERE id = 9010) IS DISTINCT FROM true THEN
-    RAISE EXCEPTION 'E2 failed: v_drive_active_items lost is_favorite';
+    RAISE EXCEPTION 'E failed: v_drive_active_items lost is_favorite';
   END IF;
   IF (SELECT reactions -> 0 ->> 'user_id' FROM public.v_drive_active_items WHERE id = 9010) IS DISTINCT FROM '9002'
      OR (SELECT reactions -> 0 ->> 'emoji_char' FROM public.v_drive_active_items WHERE id = 9010) IS DISTINCT FROM '💖' THEN
-    RAISE EXCEPTION 'E2 failed: v_drive_active_items lost reaction aggregation';
+    RAISE EXCEPTION 'E failed: v_drive_active_items lost reaction aggregation';
   END IF;
   IF (SELECT array_agg(column_name::text ORDER BY ordinal_position)
         FROM information_schema.columns
@@ -272,45 +263,45 @@ BEGIN
      IS DISTINCT FROM ARRAY['id', 'partnership_id', 'name', 'original_name', 'type',
                             'size', 'created_at', 'updated_at', 'is_favorite',
                             'reactions', 'metadata'] THEN
-    RAISE EXCEPTION 'E2 failed: v_drive_active_items changed its column set';
+    RAISE EXCEPTION 'E failed: v_drive_active_items changed its column set';
   END IF;
 
-  -- E3. v_drive_deleted_items returns only tombstones and only the columns
+  -- E2. v_drive_deleted_items returns only tombstones and only the columns
   --     needed for tombstone reconciliation and media-cache invalidation.
   IF (SELECT count(*) FROM public.v_drive_deleted_items) <> 1 THEN
-    RAISE EXCEPTION 'E3 failed: v_drive_deleted_items leaks pending/cancelled/active rows';
+    RAISE EXCEPTION 'E2 failed: v_drive_deleted_items leaks pending/cancelled/active rows';
   END IF;
   IF (SELECT count(*) FROM public.v_drive_deleted_items WHERE id = 9013) <> 1 THEN
-    RAISE EXCEPTION 'E3 failed: v_drive_deleted_items hides the accepted tombstone';
+    RAISE EXCEPTION 'E2 failed: v_drive_deleted_items hides the accepted tombstone';
   END IF;
   IF (SELECT count(*) FROM public.v_drive_deleted_items WHERE id IN (9010, 9014, 9015)) <> 0 THEN
-    RAISE EXCEPTION 'E3 failed: v_drive_deleted_items returns a non-tombstone row';
+    RAISE EXCEPTION 'E2 failed: v_drive_deleted_items returns a non-tombstone row';
   END IF;
   IF (SELECT deleted_at FROM public.v_drive_deleted_items WHERE id = 9013) IS NULL THEN
-    RAISE EXCEPTION 'E3 failed: v_drive_deleted_items lost deleted_at';
+    RAISE EXCEPTION 'E2 failed: v_drive_deleted_items lost deleted_at';
   END IF;
   IF (SELECT array_agg(column_name::text ORDER BY ordinal_position)
         FROM information_schema.columns
        WHERE table_schema = 'public' AND table_name = 'v_drive_deleted_items')
      IS DISTINCT FROM ARRAY['id', 'partnership_id', 'name', 'metadata',
                             'updated_at', 'deleted_at'] THEN
-    RAISE EXCEPTION 'E3 failed: v_drive_deleted_items exposes the wrong columns';
+    RAISE EXCEPTION 'E2 failed: v_drive_deleted_items exposes the wrong columns';
   END IF;
 
-  -- E4. both views are security_invoker, so the drive_items RLS policy applies.
+  -- E3. both views are security_invoker, so the drive_items RLS policy applies.
   IF NOT EXISTS (
     SELECT 1 FROM pg_class
     WHERE oid = 'public.v_drive_active_items'::regclass
       AND 'security_invoker=true' = ANY (coalesce(reloptions, ARRAY[]::text[]))
   ) THEN
-    RAISE EXCEPTION 'E4 failed: v_drive_active_items is not security_invoker';
+    RAISE EXCEPTION 'E3 failed: v_drive_active_items is not security_invoker';
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_class
     WHERE oid = 'public.v_drive_deleted_items'::regclass
       AND 'security_invoker=true' = ANY (coalesce(reloptions, ARRAY[]::text[]))
   ) THEN
-    RAISE EXCEPTION 'E4 failed: v_drive_deleted_items is not security_invoker';
+    RAISE EXCEPTION 'E3 failed: v_drive_deleted_items is not security_invoker';
   END IF;
 END $$;
 
@@ -486,17 +477,6 @@ BEGIN
 
   v_state := NULL;
   BEGIN
-    PERFORM count(*) FROM public.v_drive_dashboard;
-  EXCEPTION WHEN OTHERS THEN
-    v_state := SQLSTATE;
-  END;
-  IF v_state IS DISTINCT FROM '42501' THEN
-    RAISE EXCEPTION 'anon failed: v_drive_dashboard read gave %, expected 42501',
-      coalesce(v_state, 'no error (the read was allowed)');
-  END IF;
-
-  v_state := NULL;
-  BEGIN
     PERFORM count(*) FROM public.v_drive_active_items;
   EXCEPTION WHEN OTHERS THEN
     v_state := SQLSTATE;
@@ -553,4 +533,4 @@ END $$;
 
 ROLLBACK;
 
-SELECT 'accepted-partnership-only: passed (pre-flight, A helpers, B shared tables, C transitive game_answers, D moods, E v_drive_dashboard, E2/E3/E4 active and deleted Drive views, F accepted bucket writes, G cancelled insert, H1/H2/H3 counterpart sides, anon, I service_role)' AS result;
+SELECT 'accepted-partnership-only: passed (pre-flight, A helpers, B shared tables, C transitive game_answers, D moods, E/E2/E3 active and deleted Drive views, F accepted bucket writes, G cancelled insert, H1/H2/H3 counterpart sides, anon, I service_role)' AS result;

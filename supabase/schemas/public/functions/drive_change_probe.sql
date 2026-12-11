@@ -11,7 +11,7 @@ CREATE OR REPLACE FUNCTION public.drive_change_probe ()
   --   * count(*)       -> detects server-side deletions, which the
   --                       `updated_at > checkpoint` cursor cannot see
   -- Reads `drive_items` directly (RLS + the same partnership filter the view
-  -- uses) so the probe never materializes `v_drive_dashboard` (LEFT JOIN +
+  -- uses) so the probe never materializes the gallery view (LEFT JOIN +
   -- per-row EXISTS + json_agg of reactions), which the client never needs here.
   SELECT max(d.updated_at), count(*)::bigint
   FROM public.drive_items d

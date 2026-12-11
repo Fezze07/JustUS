@@ -43,7 +43,6 @@
     "public/tables/users.sql",
     "public/tables/notification_outbox.sql",
     "public/views/v_active_partnership.sql",
-    "public/views/v_drive_dashboard.sql",
     "public/views/v_drive_active_items.sql",
     "public/views/v_drive_deleted_items.sql",
     "private/functions/current_profile_id.sql",
@@ -175,7 +174,6 @@
     "public/tables/users.sql",
     "public/views/v_active_partnership.sql",
     "public/views/v_drive_active_items.sql",
-    "public/views/v_drive_dashboard.sql",
     "public/views/v_drive_deleted_items.sql"
   ]
 }

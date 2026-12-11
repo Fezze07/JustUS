@@ -60,7 +60,7 @@ void main() {
     final from = _MockFrom();
     final filter = _MockFilter(_rows);
 
-    when(() => client.from('v_drive_dashboard')).thenAnswer((_) => from);
+    when(() => client.from('v_drive_active_items')).thenAnswer((_) => from);
     when(() => from.select(any())).thenAnswer((_) => filter);
     when(() => filter.gte(any(), any())).thenAnswer((_) => filter);
     when(() => filter.gt(any(), any())).thenAnswer((_) => filter);
@@ -84,7 +84,7 @@ void main() {
     final from = _MockFrom();
     final filter = _MockFilter(_rows);
 
-    when(() => client.from('v_drive_dashboard')).thenAnswer((_) => from);
+    when(() => client.from('v_drive_active_items')).thenAnswer((_) => from);
     when(() => from.select(any())).thenAnswer((_) => filter);
     when(() => filter.order(any(), ascending: any(named: 'ascending')))
         .thenAnswer((_) => filter);
@@ -103,7 +103,7 @@ void main() {
     final from = _MockFrom();
     final filter = _MockFilter(_rows);
 
-    when(() => client.from('v_drive_dashboard')).thenAnswer((_) => from);
+    when(() => client.from('v_drive_active_items')).thenAnswer((_) => from);
     when(() => from.select(any())).thenAnswer((_) => filter);
     when(() => filter.order(any(), ascending: any(named: 'ascending')))
         .thenAnswer((_) => filter);
@@ -122,7 +122,7 @@ void main() {
     final from = _MockFrom();
     final filter = _MockFilter(_rows);
 
-    when(() => client.from('v_drive_dashboard')).thenAnswer((_) => from);
+    when(() => client.from('v_drive_active_items')).thenAnswer((_) => from);
     when(() => from.select(any())).thenAnswer((_) => filter);
     when(() => filter.eq(any(), any())).thenAnswer((_) => filter);
     when(() => filter.order(any(), ascending: any(named: 'ascending')))
@@ -137,5 +137,39 @@ void main() {
     verify(() => filter.order('created_at', ascending: false)).called(1);
     verify(() => filter.order('id', ascending: false)).called(1);
     verify(() => filter.range(0, DriveRepository.drivePageSize - 1)).called(1);
+  });
+
+  test('fetchChangeProbe surfaces a repository error instead of falling back',
+      () async {
+    final client = _MockClient();
+    when(() => client.rpc('drive_change_probe')).thenThrow(
+      const sb.PostgrestException(
+        message: 'Could not find the function public.drive_change_probe',
+        code: 'PGRST202',
+      ),
+    );
+
+    final result = await DriveRepository(sbClient: client).fetchChangeProbe();
+
+    expect(result, isA<GenericError<DriveChangeProbe>>());
+    verifyNever(() => client.from(any()));
+  });
+
+  test(
+      'fetchFavoriteChangeProbe surfaces a repository error instead of falling '
+      'back', () async {
+    final client = _MockClient();
+    when(() => client.rpc('favorites_change_probe')).thenThrow(
+      const sb.PostgrestException(
+        message: 'Could not find the function public.favorites_change_probe',
+        code: 'PGRST202',
+      ),
+    );
+
+    final result =
+        await DriveRepository(sbClient: client).fetchFavoriteChangeProbe();
+
+    expect(result, isA<GenericError<DriveChangeProbe>>());
+    verifyNever(() => client.from(any()));
   });
 }

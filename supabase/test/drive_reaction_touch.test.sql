@@ -8,7 +8,7 @@
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
 --     -f supabase/test/drive_reaction_touch.test.sql
 --
--- `v_drive_dashboard.reactions` aggregates `drive_item_reactions`, so a
+-- `v_drive_active_items.reactions` aggregates `drive_item_reactions`, so a
 -- reaction change must move the parent `drive_items.updated_at`; otherwise
 -- `drive_change_probe()` and the `updated_at > checkpoint` incremental query
 -- never see a reaction made while the app was closed.
