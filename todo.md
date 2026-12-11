@@ -484,7 +484,7 @@
 # Phase 41 - Implement a soft delele mechanism for media
 
 ### 41.1 Add a nullable soft-delete timestamp to `drive_items` (🟡 MEDIUM)
-- [ ] **Status: OPEN — `drive_items` has no `deleted_at` column, preventing the database from storing a persistent soft-deletion timestamp.**
+- [x] **Status: ✅ FIXED (2026-12-11, on `dev`)** — Added `deleted_at timestamp with time zone` (nullable, no default) to `supabase/schemas/public/tables/drive_items.sql`, between `updated_at` and `partnership_id`. No new trigger: the existing `set_public_drive_items_updated_at` still owns `updated_at`. Extended `supabase/test/updated_at_triggers.test.sql`: section A now pins the column type/nullability/no-default and an enabled `set_public_drive_items_updated_at`; new section F proves existing and newly inserted rows keep `deleted_at = NULL` and that setting it through `service_role` advances `updated_at`. Updated `docs/supabase/schema/doc.md` and `docs/features/shared-drive/doc.md`. · **Verification**: remote defect confirmed before the change (`information_schema` had no `deleted_at`); applied `ALTER TABLE public.drive_items ADD COLUMN deleted_at timestamp with time zone` to the linked project with `npx supabase@3.4.0 db query --remote --yes --file …`; `updated_at_triggers.test.sql` passed on the remote (sections pre-flight, A, A2, B–F); live `information_schema` reports `timestamp with time zone` / `YES` / no default and `pg_trigger` reports `set_public_drive_items_updated_at` enabled (`O`); `node scripts/generate_pgdelta_manifest.js --check` up to date. · **Residual**: this item only persists the timestamp — existing delete routes still hard-delete, and `v_drive_dashboard`/`drive_change_probe` still return soft-deleted rows until 41.2/41.3; no Flutter or backend behavior changed, and no local `psql` run was possible (remote only).
 - **Sources**:
   - `supabase/schemas/public/tables/drive_items.sql`
   - `docs/supabase/schema/doc.md` — `drive_items` schema.
@@ -521,7 +521,7 @@
   - The linked Supabase database and repository schema are consistent.
   - Both affected documentation files accurately describe the new column.
 
-### 41.2 Create separate active and deleted Drive views (🟡 MEDIUM)
+  ### 41.2 Create separate active and deleted Drive views (🟡 MEDIUM)
 - [ ] **Status: OPEN — `v_drive_dashboard` does not distinguish active and soft-deleted Drive items.**
 - **Sources**:
   - `supabase/schemas/public/views/v_drive_dashboard.sql`
@@ -529,29 +529,44 @@
 - **Files**:
   - `supabase/schemas/public/views/v_drive_active_items.sql`
   - `supabase/schemas/public/views/v_drive_deleted_items.sql`
-  - `supabase/schemas/public/functions/drive_change_probe.sql`
   - `supabase/test/rls_accepted_partnership_only.test.sql`
   - `supabase/test/rls_anon_blocked.test.sql`
   - `docs/supabase/schema/doc.md`
   - `docs/supabase/database-logic/doc.md`
-- **Defect**: The existing Drive view returns all partnership items without distinguishing soft-deleted records.
+- **Defect**: The existing `v_drive_dashboard` returns all partnership items without distinguishing active and soft-deleted records. The application needs separate, purpose-specific views so normal Drive queries never retrieve tombstones and synchronization can retrieve only deleted item IDs and the metadata needed for cache invalidation.
 - **Fix**:
-  1. Create `v_drive_active_items` with `deleted_at IS NULL`.
-  2. Create `v_drive_deleted_items` with `deleted_at IS NOT NULL`.
-  3. Preserve the existing view's output structure, including `is_favorite` and aggregated `reactions`.
-  4. Enable `security_invoker = true` on both views and preserve the existing partnership membership restrictions through RLS.
-  5. Grant only the required read access to client roles.
-  6. Update `drive_change_probe()` to calculate `max_updated_at` and `item_count` using active items only.
-  7. Extend SQL tests to verify filtering, partnership isolation, view security and anonymous access denial.
-  8. Document both views and their responsibilities.
-  9. Keep `v_drive_dashboard` temporarily to avoid breaking existing consumers before Phase 41.3.
+  1. Create `v_drive_active_items` by reusing the existing `v_drive_dashboard` query and preserving its current output structure, including `is_favorite`, aggregated `reactions` and `metadata`. Add `d.deleted_at IS NULL` to its filters.
+  2. Create `v_drive_deleted_items` with `d.deleted_at IS NOT NULL`. Keep this view lightweight: expose only the columns required for tombstone synchronization and media-cache invalidation:
+     - `id`
+     - `partnership_id`
+     - `name`
+     - `metadata` (to obtain the thumbnail key)
+     - `updated_at` (for incremental checkpoint filtering and deterministic ordering)
+     - `deleted_at` (the deletion timestamp).
+     Do not include favorite calculations, reaction aggregation or other gallery-only fields.
+  3. Set `security_invoker = true` on both views and preserve the existing partnership membership condition (`public.partnership_is_member(d.partnership_id)`). The underlying `drive_items` RLS policies must continue enforcing partnership isolation.
+  4. Revoke unnecessary access from `PUBLIC` and `anon`. Grant `SELECT` to `authenticated` only, following the existing authenticated-client and RLS access model. Do not introduce additional client write permissions.
+  5. Extend the existing SQL RLS tests to verify:
+     - `v_drive_active_items` returns only rows with `deleted_at IS NULL`.
+     - `v_drive_deleted_items` returns only rows with `deleted_at IS NOT NULL`.
+     - The active view preserves its existing columns, favorite status and reaction aggregation.
+     - The deleted view exposes the required tombstone and media-key fields without unnecessary aggregations.
+     - Both views enforce accepted-partnership isolation.
+     - Both views use `security_invoker = true`.
+     - Anonymous users cannot access either view.
+  6. Update Supabase schema and database-logic documentation to describe both views, their distinct purposes, exposed columns and access restrictions.
+  7. Keep `v_drive_dashboard` temporarily, unchanged, so existing Flutter consumers continue working until Phase 41.3 migrates them. Remove the legacy view in 41.3, after all active consumers have moved to the replacement views.
+  8. Do not modify `drive_change_probe()` or `favorites_change_probe()` in this item. Their soft-delete semantics are handled separately in Phase 41.7.
+
 - **Acceptance**:
-  - Both views return exclusively their respective deletion states.
-  - Both expose compatible columns and preserve favorites/reactions.
-  - Partnership RLS restrictions apply to both views.
-  - Anonymous access remains denied.
-  - `drive_change_probe()` counts only active items.
-  - Relevant SQL tests pass and documentation matches the new schema.
+  - `v_drive_active_items` returns exclusively active Drive items and preserves the existing gallery output structure, including favorites and reactions.
+  - `v_drive_deleted_items` returns exclusively soft-deleted items and exposes only the fields required for incremental tombstone reconciliation and media-cache invalidation.
+  - Both views use `security_invoker = true` and enforce the existing partnership RLS restrictions.
+  - Only authenticated clients receive the required read access; anonymous access is denied.
+  - No client write permissions, additional RPCs or unnecessary view aggregations are introduced.
+  - `v_drive_dashboard` remains available temporarily until Phase 41.3.
+  - Relevant SQL RLS tests pass and documentation accurately describes both views.
+  - `drive_change_probe()` and `favorites_change_probe()` remain unchanged in this phase.
 
   ### 41.3 Migrate Drive consumers and remove `v_drive_dashboard` (🟡 MEDIUM)
 - [ ] **Status: OPEN — Flutter, tests, documentation and schema metadata still reference the legacy Drive view.**
@@ -627,21 +642,368 @@
   - Database failures preserve the existing structured error response.
   - Backend regression tests pass and affected documentation reflects the new lifecycle.
 
+  ### 41.5 Add paginated incremental tombstone reads to DriveRepository (🟡 MEDIUM)
+- [ ] **Status: OPEN — `DriveRepository` has no dedicated incremental query for soft-deleted Drive items, so tombstones cannot be retrieved separately from active gallery records.**
+- **Sources**:
+  - `Flutter/lib/features/drive/drive_repository.dart` — `fetchDriveItems()`, `fetchDriveItemsIncremental()`, `fetchFavoriteDriveItems()`.
+  - `Flutter/lib/features/drive/drive_models.dart` — existing `DriveItem` model.
+  - `Flutter/lib/core/local_storage/cache_service.dart` — `CacheService.kDriveItems`.
+  - `supabase/schemas/public/views/v_drive_active_items.sql` and `v_drive_deleted_items.sql` — views introduced in 41.2.
+- **Files**:
+  - `Flutter/lib/features/drive/drive_repository.dart`
+  - `Flutter/lib/features/drive/drive_models.dart` — add a lightweight typed tombstone model if needed.
+  - `Flutter/test/drive_incremental_cursor_test.dart`
+  - `docs/features/shared-drive/doc.md`
+  - `docs/app/storage-and-caching/doc.md`
+- **Defect**:
+  - The current repository has no dedicated query for deleted Drive records.
+  - Once normal Drive queries use `v_drive_active_items`, soft-deleted records are no longer returned by the active incremental query and cannot notify the synchronization layer.
+  - The existing `CacheService.kDriveItems` checkpoint and 30-item pagination already provide the required synchronization infrastructure; separate checkpoint storage or pagination abstractions would duplicate existing code.
+- **Fix**:
+  1. Keep regular gallery, full-refresh and favorites queries restricted to `v_drive_active_items`, as migrated in 41.3. Do not expose tombstones through those methods.
+  2. Add `fetchDeletedDriveItemsIncremental({limit = drivePageSize, offset = 0})` to `DriveRepository`. Query exclusively `v_drive_deleted_items` and explicitly select only the fields required for reconciliation and cache invalidation: `id`, `name`, `metadata`, `updated_at` and `deleted_at`.
+  3. Return tombstones separately from `DriveItem` results. Reuse `drive_models.dart` for a small typed `DriveItemTombstone` model if needed, containing the item ID, original storage key (`name`), thumbnail key derived from `metadata`, and timestamps. Do not construct a regular `DriveItem` from the reduced tombstone projection or include tombstones in gallery and favorites lists.
+  4. Reuse `CacheService.kDriveItems` as the sole incremental cursor. Read the existing checkpoint using the same logic as `fetchDriveItemsIncremental()` and apply the inclusive `gte('updated_at', checkpoint)` filter when it contains a valid timestamp. Preserve the existing `null` and `CacheService.kCheckpointEmpty` handling: do not apply a timestamp filter when the checkpoint is absent or represents an empty initial state.
+  5. Reuse `DriveRepository.drivePageSize` (30 by default), the supplied offset and bounded `.range(offset, offset + limit - 1)` pagination. Use deterministic ordering by `updated_at` ascending and then `id` ascending, ensuring records sharing the same timestamp are traversed consistently.
+  6. Keep this repository method read-only: it must not advance, clear or otherwise modify the checkpoint. Checkpoint advancement remains owned by the existing Drive synchronization layer and is handled in 41.6, which must account for both active changes and tombstones before saving it.
+  7. Do not introduce a second checkpoint key, tombstone-specific cursor, pagination helper or cache mechanism. The existing active and deleted incremental reads must share the same checkpoint and page-size configuration.
+  8. Extend `Flutter/test/drive_incremental_cursor_test.dart` to verify:
+     - The tombstone method queries exclusively `v_drive_deleted_items`.
+     - Only the required tombstone and media-key fields are selected.
+     - A valid checkpoint applies the inclusive `gte('updated_at', checkpoint)` filter.
+     - `null` and `CacheService.kCheckpointEmpty` preserve the existing no-filter behavior.
+     - The default page size is 30 and custom limits and offsets are respected.
+     - Ordering uses `updated_at` followed by `id`.
+     - The returned tombstone model preserves the original storage key and thumbnail key needed for media-cache invalidation.
+     - Active gallery and favorites queries continue using only `v_drive_active_items` and never return tombstones.
+     - The repository method does not modify the shared checkpoint.
+  9. Update the Shared Drive and caching documentation to describe the two repository read paths, the lightweight tombstone result and the single shared incremental checkpoint.
+- **Acceptance**:
+  - Active gallery, full-refresh and favorites queries read exclusively from `v_drive_active_items`.
+  - The dedicated tombstone method reads exclusively from `v_drive_deleted_items`.
+  - Tombstone results contain the ID, update/deletion timestamps and storage keys required for local reconciliation and original/thumbnail cache invalidation.
+  - Tombstones are returned separately and are never parsed as regular gallery or favorite `DriveItem` objects.
+  - Both active and deleted incremental read paths reuse `CacheService.kDriveItems` and the inclusive `updated_at` checkpoint semantics.
+  - Missing and empty checkpoints preserve the existing no-filter behavior.
+  - Tombstone pagination defaults to 30 records, respects custom limits and offsets, and uses deterministic ordering by `updated_at` and `id`.
+  - The repository does not advance the checkpoint; synchronization remains responsible for advancing it only after both active and tombstone reads complete successfully.
+  - No additional checkpoint key, pagination abstraction, synchronization service or duplicated cache mechanism is introduced.
+  - Relevant Flutter tests pass and documentation reflects the repository behavior.
 
-# Known non-bugs & deliberate test isolation
+### 41.6 Align Drive and favorites probes with soft-deletion semantics (🟡 MEDIUM)
+- [ ] **Status: OPEN — The Drive and favorites change probes still count soft-deleted records, producing totals that do not match the active items exposed by the application.**
+- **Sources**:
+  - `supabase/schemas/public/functions/drive_change_probe.sql` — `drive_change_probe()`.
+  - `supabase/schemas/public/functions/favorites_change_probe.sql` — `favorites_change_probe()`.
+  - `Flutter/lib/features/drive/drive_repository.dart` — both RPC consumers.
+  - `Flutter/lib/features/drive/drive_favorites_coordinator.dart` — favorites revalidation using `max_updated_at` and `item_count`.
+- **Files**:
+  - `supabase/schemas/public/functions/drive_change_probe.sql`
+  - `supabase/schemas/public/functions/favorites_change_probe.sql`
+  - `supabase/test/drive_change_probes.test.sql`
+  - `docs/supabase/schema/doc.md`
+  - `docs/supabase/database-logic/doc.md`
+  - `docs/features/shared-drive/doc.md`
+  - `docs/app/storage-and-caching/doc.md`
+- **Defect**:
+  - `drive_change_probe()` currently calculates both `max_updated_at` and `item_count` over all partnership items. After soft deletion, the count no longer represents the active gallery, while excluding tombstones from the timestamp would make offline deletions invisible to the incremental checkpoint.
+  - `favorites_change_probe()` currently counts favorites whose items belong to the caller's partnership without checking whether those items are still active. Its count can therefore exceed the number of favorites returned by the active-items view.
+- **Fix**:
+  1. Update `drive_change_probe()` so `max_updated_at` considers every item belonging to the caller's accepted partnership, including tombstones.
+  2. Calculate `item_count` using only rows where `deleted_at IS NULL`. Prefer a filtered aggregate so both values are obtained in the same query without introducing another round trip.
+  3. Update `favorites_change_probe()` so `item_count` includes only the caller's favorites whose associated `drive_items` row has `deleted_at IS NULL`.
+  4. Preserve the existing `max(created_at)` behavior and the caller-specific and partnership-membership restrictions in `favorites_change_probe()`.
+  5. Preserve both functions' return signatures, `STABLE SECURITY INVOKER` behavior, `search_path`, and existing execution grants. Do not introduce new RPCs or additional client requests.
+  6. Add `supabase/test/drive_change_probes.test.sql` with transactional fixtures covering:
+     - Drive timestamp detection when the newest update belongs to a tombstone.
+     - Drive `item_count` excluding tombstones while including all active partnership items.
+     - Favorites `item_count` excluding favorites associated with tombstones.
+     - Preservation of caller and partnership isolation.
+     - Correct zero counts when no active Drive items or favorites remain.
+  7. Update the Supabase schema, database logic, Shared Drive and caching documentation to describe the distinct timestamp and count semantics.
+  8. Apply the updated function definitions to the linked Supabase database and verify that their signatures, security settings and grants remain unchanged.
+- **Acceptance**:
+  - `drive_change_probe().max_updated_at` includes updates to both active items and tombstones.
+  - `drive_change_probe().item_count` counts only active Drive items in the caller's accepted partnership.
+  - `favorites_change_probe().item_count` counts only the caller's favorites associated with active Drive items.
+  - `favorites_change_probe().max_updated_at` retains its existing `created_at` semantics.
+  - Both probes preserve caller isolation, partnership restrictions and existing RPC security.
+  - Both functions continue returning exactly one row with the existing column names and types.
+  - The new transactional SQL tests pass and roll back their fixtures.
+  - The linked database definitions and documentation match the repository.
 
-- **Direct PartnerState method tests** — calling `fetchPartnership()` or `refreshFromRealtime()` is valid in state-unit tests that explicitly test those methods. The issue tracked in 32.x is using such calls to replace a screen or app bootstrap flow.
-- **DriveItemScreen preloaded item fixtures** — seeding `DriveState.singleItem` before mounting the detail screen represents the parent-to-detail handoff; the detail screen consumes that selected item rather than owning its initial fetch. Do not remove this setup unless the production ownership of the load changes.
-- **RealtimeSyncService unit tests** — configuring the service directly and using mocked feature states is valid for service-level subscription/payload tests. The missing coverage is the separate app-scope integration that verifies `RealtimeSyncScope` provider wiring, callback registration and disposal (32.4, see `docs/fixing-phase-log.md` § Item index).
-- **Backend route middleware stubs** — auth/signing middleware may be stubbed in route-focused tests; `security-integration.test.js` is the suite that verifies the real security middleware pipeline. The mock-terminal finding in 34.1 is archived in `docs/fixing-phase-log.md` § Item index.
-- **Supabase SQL test structure** — the SQL test files use transactional fixtures, role/JWT setup and explicit `RAISE EXCEPTION` assertions. The static audit found no arbitrary sleep-based synchronization; their runtime execution remains unverified in this audit.
-- **Shared media rate-limit bucket (40/user/min for reads, uploads and deletes)** — deliberate, recorded in `docs/audits/media-delete-audit.md` §F-5. Do not "fix" without a product decision.
-- **15 MB pre-compression upload cap** — deliberate (phase 5.4).
-- **Fingerprint survives logout** — deliberate (phase 10.1); `docs/app/storage-and-caching/doc.md:51,207` is correct.
-- **Notification preference is device-level across accounts** — documented in `storage_service.dart:446-452`; distinct from the background-delivery bug archived as 19.7.
-- **`debug_` table/function prefix** — deliberate (phase 10.17).
-- **Nonce fail-open, `session_is_live` fail-open, orphan-sweep read-failure skip** — accepted decisions #36, #37, #45 in `docs/fixing-phase-log.md`.
-- **Authenticated `SECURITY DEFINER` partnership read RPCs** — the live advisor flags `partnership_get_cancellation()` and `partnership_get_pending_invitations()`, but both functions filter through `user_current_id()` (`users.auth_id = auth.uid()`) and return only the caller's own partnership rows; anonymous execution is revoked. Do not revoke without preserving the client flow.
-- **Supabase RLS status** — a read-only live catalog query found RLS enabled on all 26 public tables. This does not replace per-policy behavior tests.
-- **Unused-index advisor notices** — not treated as removal tasks: low/zero usage on this project's current traffic is not proof an index is dead.
-- **Supabase leaked password protection unavailable on the current plan** — The feature cannot be enabled with the project's current Supabase plan. This is a platform/plan limitation, not an application defect. Revisit only if the project upgrades to a plan that supports it.
+  ### 41.7 Reconcile Drive tombstones through incremental synchronization (🟡 MEDIUM)
+- [ ] **Status: OPEN — Drive synchronization does not yet retrieve soft-deleted item IDs or reconcile them across local Drive, favorites and media caches.**
+- **Dependencies**:
+  - 41.2 — `v_drive_active_items` and `v_drive_deleted_items`.
+  - 41.3 — Migration of active Drive consumers.
+  - 41.5 — Paginated incremental tombstone repository query.
+  - 41.6 — Drive and favorites probe semantics, including tombstones in `max_updated_at`.
+- **Sources**:
+  - `Flutter/lib/features/drive/drive_sync_coordinator.dart`
+  - `Flutter/lib/features/drive/drive_favorites_coordinator.dart`
+  - `Flutter/lib/features/drive/drive_state.dart`
+  - `Flutter/lib/features/drive/drive_repository.dart`
+  - `Flutter/lib/core/local_storage/cache_service.dart`
+  - `Flutter/lib/core/media/media_cache_service.dart`
+- **Files**:
+  - `Flutter/lib/features/drive/drive_state.dart`
+  - `Flutter/lib/features/drive/drive_sync_coordinator.dart`
+  - `Flutter/lib/features/drive/drive_favorites_coordinator.dart`
+  - `Flutter/test/drive_sync_test.dart`
+  - `Flutter/test/drive_sync_coordinator_test.dart`
+  - `Flutter/test/drive_favorites_coordinator_test.dart`
+  - `Flutter/test/drive_incremental_cursor_test.dart`
+  - `docs/features/shared-drive/doc.md`
+  - `docs/app/storage-and-caching/doc.md`
+- **Defect**:
+  - The active incremental query cannot retrieve items excluded by `v_drive_active_items` after soft deletion.
+  - The local Drive and favorites caches can therefore retain deleted records.
+  - The current full-refresh cleanup scans every active page through `_fetchAllDriveItemIds()` to infer deletions.
+  - Tombstone IDs received while synchronization is already running must not be discarded.
+  - The existing Drive checkpoint must account for both active changes and tombstones.
+- **Fix**:
+  1. Add one shared tombstone reconciliation path through `DriveState`, reusing the existing `DriveSyncCoordinator` and `DriveFavoritesCoordinator`. Accept tombstone records from `fetchDeletedDriveItemsIncremental()` and deduplicate them by item ID.
+  2. Remove matching IDs from the loaded Drive and favorites lists. Load the existing persisted favorites cache through its current loading method when necessary, even if the favorites screen has not been opened during the session.
+  3. Preserve the existing favorites database rows during soft deletion. Remove favorites only from local active lists and caches; do not physically delete their database relationships during the 90-day recovery period.
+  4. Before removing locally loaded items, retain their `DriveItem` data where available. Invalidate the original (`content`) and thumbnail (`contentThumb`) through the existing `MediaCacheService`. Use tombstone `name` and `metadata` as the fallback source when the item is not loaded locally.
+  5. Ensure a selected detail item no longer resolves after its ID is tombstoned. Reuse the existing ID-derived selection rather than introducing another selection state.
+  6. Adjust Drive and favorites pagination offsets by the number of records actually removed from each loaded list. Prevent negative offsets and ensure duplicate or unknown tombstone IDs do not decrement offsets again. Preserve existing `hasMore` behavior unless current server-count information requires recalculation.
+  7. Wire `DriveSyncCoordinator.sync()` to retrieve active incremental changes and deleted incremental tombstones through the existing repository methods. Reuse the same 30-item page size and `CacheService.kDriveItems` checkpoint. Read both result sets through all pages until a short page is returned; do not introduce a fixed page cap that can leave large change sets permanently incomplete.
+  8. Apply active changes and tombstone removals separately. Never merge tombstones into regular `DriveItem` gallery or favorites results.
+  9. Advance the shared Drive checkpoint only after both active and tombstone pagination, reconciliation and local cache persistence complete successfully. If either query or any page fails, preserve the previous checkpoint and allow the next synchronization to retry.
+  10. Reuse the `drive_change_probe().max_updated_at` watermark established in 41.6. Do not introduce a tombstone-specific checkpoint, additional timestamp store or duplicate pagination mechanism.
+  11. When the checkpoint is absent or `CacheService.kCheckpointEmpty`, do not issue an unfiltered tombstone query that downloads the entire retained deletion history. Let the existing initial active-Drive load establish the checkpoint; extended-offline cache recovery is handled separately in 41.10.
+  12. Remove the server item-count decrease heuristic as a reason to infer individual deletions or trigger a full refresh. Keep `item_count` for active Drive totals and pagination state; use tombstone IDs to identify soft deletions.
+  13. Remove `_evictDeletedMedia()` and `_fetchAllDriveItemIds()` after ID-based reconciliation is fully wired. Normal refreshes may continue reloading the first active page, but must not scan all remaining pages to infer deletions.
+  14. Do not silently discard tombstones received while synchronization is running. Keep pending IDs in memory through the existing coordinator lifecycle and drain them after the active synchronization completes. Deduplicate pending IDs and do not persist a separate tombstone queue.
+  15. Add tests for multi-ID and duplicate tombstone reconciliation, Drive/favorites cache persistence, unloaded favorites cache handling, original/thumbnail invalidation, selected-item disappearance, pagination offsets, shared checkpoint behavior, failed/incomplete reads, empty initial checkpoints and tombstones arriving during an in-flight synchronization.
+  16. Update Shared Drive and caching documentation to describe incremental tombstone reconciliation and the shared checkpoint.
+- **Acceptance**:
+  - Tombstone IDs remove matching items from Drive, favorites and their persisted local caches.
+  - Favorite database relationships remain intact during the recovery period.
+  - Original media and thumbnails are invalidated through the existing `MediaCacheService`.
+  - Selected detail items disappear when their IDs are tombstoned.
+  - Duplicate and unknown IDs are idempotent and do not corrupt pagination.
+  - Active and deleted incremental reads use the same checkpoint and 30-item pagination.
+  - The checkpoint advances only after both reads, reconciliation and persistence succeed.
+  - Failed or incomplete reads preserve the previous checkpoint and can be retried.
+  - No unfiltered tombstone-history query occurs for an absent or empty initial checkpoint.
+  - Tombstones received during an in-flight synchronization are eventually applied.
+  - Server item-count changes are not used to infer individual deletions or trigger unnecessary full scans.
+  - `_fetchAllDriveItemIds()` and `_evictDeletedMedia()` are removed.
+  - No additional checkpoint, persistent tombstone cache, pagination
+
+  ### 41.8 Handle Drive tombstones through realtime batching (🟡 MEDIUM)
+- [ ] **Status: OPEN — The existing Drive realtime handler performs a full refresh for every relevant event burst, including bursts containing only soft-delete events.**
+- **Dependencies**:
+  - 41.7 — Incremental tombstone reconciliation through `DriveState`.
+- **Sources**:
+  - `Flutter/lib/core/realtime/realtime_sync_service.dart` — `_driveHandler`.
+  - `Flutter/lib/core/realtime/refetch_realtime_handler.dart` — existing trailing-edge debounce.
+  - `Flutter/lib/core/realtime/realtime_sync_session.dart` — event relevance and identity lifecycle.
+  - `Flutter/lib/features/drive/drive_state.dart` — tombstone reconciliation entry point.
+- **Files**:
+  - `Flutter/lib/core/realtime/realtime_sync_service.dart`
+  - `Flutter/lib/core/realtime/refetch_realtime_handler.dart`
+  - `Flutter/test/realtime_sync_service_test.dart`
+  - `Flutter/test/drive_sync_test.dart`
+  - `docs/app/realtime/doc.md`
+  - `docs/features/shared-drive/doc.md`
+- **Defect**:
+  - `RefetchRealtimeHandler` currently schedules its refetch for every relevant event, regardless of whether the event is a soft-delete update.
+  - A tombstone-only event burst therefore causes an unnecessary full Drive refresh.
+  - Permanent retention DELETE events must also remove their IDs from local Drive and favorites caches.
+  - Buffered tombstones must not survive identity changes or be applied to a different partnership.
+- **Fix**:
+  1. Reuse the existing 150 ms trailing-edge debounce. Extend its behavior for Drive events without introducing a second timer or duplicating the debounce implementation.
+  2. Collect and deduplicate relevant `drive_items` UPDATE events whose new record has a non-NULL `deleted_at`. Buffer their item IDs and available media-key metadata as tombstones.
+  3. Collect relevant `drive_items` DELETE events as permanent-removal IDs. Use old-record metadata when available; otherwise let the existing Drive state provide locally known media keys.
+  4. Treat active `drive_items` INSERT/UPDATE events and `drive_item_reactions` events as normal changes that require the existing full Drive refresh.
+  5. At debounce flush, apply the buffered soft-delete and permanent-removal IDs through the shared reconciliation path introduced in 41.7.
+  6. A tombstone-only or permanent-delete-only burst must not invoke `DriveState.refreshFromRealtime()`. If the burst also contains active Drive changes or reaction events, apply the tombstone batch and perform exactly one normal refresh for the remaining changes.
+  7. Clear buffered events after successful processing. Preserve pending IDs when the reconciliation cannot run because a Drive synchronization is already active; let the existing state/coordinator lifecycle drain them rather than discarding them.
+  8. Clear all buffered IDs and pending event classifications when the handler is cleared, the service is disposed, processing is suppressed, or the user/partnership identity changes. Ensure an in-flight flush cannot apply events belonging to a previous identity or partnership.
+  9. Keep the existing session relevance checks and event deduplication behavior. Do not add a separate Realtime subscription, synchronization service, persistent queue or tombstone checkpoint.
+  10. Add tests covering:
+      - Tombstone-only UPDATE bursts with multiple and duplicate IDs.
+      - Permanent DELETE events from the 90-day retention job.
+      - Tombstones containing metadata and sparse DELETE payloads containing only IDs.
+      - Tombstone-only bursts performing no full Drive refresh.
+      - Mixed tombstone and active/reaction bursts applying tombstones and performing exactly one normal refresh.
+      - Existing 150 ms trailing-edge debounce behavior.
+      - Events arriving while reconciliation or synchronization is in progress.
+      - Buffer clearing on handler clear, disposal, processing suppression and identity/partnership changes.
+  11. Update Realtime and Shared Drive documentation to describe the distinction between soft-delete UPDATE events and permanent DELETE events, batch reconciliation and conditional full refresh behavior.
+- **Acceptance**:
+  - Relevant soft-delete UPDATE events are collected and deduplicated during the existing 150 ms debounce window.
+  - Permanent DELETE events are reconciled locally as well.
+  - Tombstone-only bursts do not trigger a full Drive refresh.
+  - Mixed bursts apply tombstones and trigger at most one full refresh for active Drive or reaction changes.
+  - Tombstones received during an in-flight synchronization are not lost.
+  - Buffered events cannot leak across identity or partnership changes.
+  - The existing session relevance and deduplication checks remain effective.
+  - No additional timer, Realtime subscription, persistent queue or synchronization service is introduced.
+  - Relevant Realtime and Drive tests pass and documentation matches the implemented behavior.
+
+### 41.9 Permanently purge Drive tombstones after 90 days (🟡 MEDIUM)
+- [ ] **Status: OPEN — `retentionJob.js` has no permanent cleanup for soft-deleted Drive records, leaving their database rows and R2 media referenced indefinitely.**
+- **Sources**:
+  - `Backend/core/jobs/retentionJob.js` — `startRetentionJobs()`, `readAllPages()`, `sweepStaleOrphanObjects()`.
+  - `Backend/features/media/r2.service.js` — existing `deleteObjects()` and `isConfigured()`.
+  - `Backend/features/media/media.controller.js` — `storageKeysToPurge()` partnership-prefix validation.
+  - `supabase/schemas/public/tables/drive_items.sql` — `deleted_at` introduced in 41.1.
+- **Files**:
+  - `Backend/core/jobs/retentionJob.js`
+  - `Backend/test/retentionJob.test.js`
+  - `docs/audits/data-retention.md`
+  - `docs/backend/infrastructure/doc.md`
+  - `docs/features/shared-drive/doc.md`
+- **Defect**:
+  - Soft-deleted Drive rows and their original media remain permanently stored because the existing retention jobs do not purge old tombstones.
+  - `sweepStaleOrphanObjects()` deliberately considers every `drive_items` row a reference, including tombstones, so their original files and thumbnails cannot become eligible for orphan cleanup while the database row remains.
+  - The existing `deleteObjects()` silently returns `0` when R2 is not configured, so its return value alone cannot guarantee successful file deletion.
+- **Fix**:
+  1. Add `DRIVE_TOMBSTONE_RETENTION_DAYS = 90` and a daily `DRIVE_TOMBSTONE_SWEEP_INTERVAL_MS`.
+  2. Implement `sweepExpiredDriveTombstones()` in `retentionJob.js`, using the existing `adminSupabase`, `readAllPages()` and `assertDbSuccess()` infrastructure.
+  3. Retrieve rows from `drive_items` where `deleted_at IS NOT NULL AND deleted_at < cutoff`, selecting `id`, `partnership_id`, `name`, `metadata` and `deleted_at`. Order by `id` and reuse the existing paginated read helper.
+  4. Check `isConfigured()` before processing tombstones. If R2 is unavailable, skip the purge and preserve every database row; never interpret `deleteObjects()` returning `0` because of missing configuration as successful cleanup.
+  5. Process each tombstone independently. Build a deduplicated list containing the original object (`name`) and optional thumbnail (`metadata.thumbnail`), accepting only keys belonging to the item's `uploads/{partnership_id}/` prefix. Treat a missing or invalid original key as a cleanup failure and retain the row.
+  6. Call the existing `deleteObjects(keys)` for each item. Consider the operation successful only when it resolves without errors and returns exactly the number of requested keys. A partial result or thrown error must prevent database deletion.
+  7. Only after successful R2 cleanup, physically delete the corresponding `drive_items` row, reasserting both its `id` and the selected `deleted_at` timestamp in the DELETE predicate.
+  8. If the database deletion fails, retain the tombstone and log the failure. A subsequent run must safely retry the R2 deletion, including keys already removed by a previous attempt.
+  9. Isolate failures per tombstone so an R2 or database error for one item does not prevent processing the remaining eligible rows. Log successful purges and failures with the item ID and useful error context.
+  10. Run the new sweep immediately during `startRetentionJobs()` and schedule it every 24 hours using the existing interval lifecycle. Include the retention period and interval in `retention.started` logging.
+  11. Leave `sweepStaleOrphanObjects()` unchanged: tombstone objects remain referenced until their row is successfully removed, after which the existing orphan sweep remains a safety net.
+  12. Extend `Backend/test/retentionJob.test.js` to cover the 90-day `deleted_at` cutoff, pagination, original and thumbnail deletion, duplicate keys, partnership-prefix validation, missing R2 configuration, partial/failed R2 deletion, database deletion failure, retry safety and isolation between tombstones.
+  13. Update the retention, backend infrastructure and Shared Drive documentation to describe the 90-day permanent cleanup lifecycle.
+- **Acceptance**:
+  - Only tombstones whose `deleted_at` is older than 90 days are eligible.
+  - The job runs once at startup and subsequently every 24 hours.
+  - Original media and valid thumbnails are deleted through the existing `deleteObjects()` implementation.
+  - No database row is physically deleted before all its requested R2 objects are successfully removed.
+  - Missing R2 configuration, partial deletion, R2 errors and database errors leave the tombstone available for retry.
+  - A failed item does not prevent other eligible tombstones from being processed.
+  - Database deletion reasserts the item's ID and original `deleted_at` timestamp.
+  - Retries safely handle R2 objects already removed by an earlier attempt.
+  - Existing orphan cleanup continues working without prematurely removing tombstone media.
+  - Backend regression tests pass and retention documentation reflects the actual schedule and behavior.
+
+### 41.10 Finalize soft-delete regression coverage and documentation (🟢 LOW)
+- [ ] **Status: OPEN — Existing tests and documentation still contain assumptions from the legacy Drive view and immediate physical-deletion lifecycle, and the complete soft-delete workflow needs cross-layer regression verification.**
+- **Sources**:
+  - `supabase/test/rls_policy_matrix.test.sql` — client permissions and table access.
+  - `Backend/test/media.routes.test.js` — media deletion endpoint.
+  - `Backend/test/retentionJob.test.js` — R2 and database retention jobs.
+  - `Flutter/test/drive_sync_coordinator_test.dart` — incremental Drive synchronization.
+  - `Flutter/test/media_cache_service_test.dart` — local media cache invalidation.
+  - `docs/features/shared-drive/doc.md` — current Drive architecture and lifecycle.
+  - `docs/audits/media-delete-audit.md` — legacy physical-deletion and immediate R2 cleanup description.
+- **Files**:
+  - `supabase/test/drive_items_client_read_only.test.sql`
+  - `supabase/test/rls_policy_matrix.test.sql`
+  - `supabase/test/rls_accepted_partnership_only.test.sql`
+  - `supabase/test/rls_anon_blocked.test.sql`
+  - `supabase/test/drive_change_probes.test.sql`
+  - `Backend/test/media.routes.test.js`
+  - `Backend/test/retentionJob.test.js`
+  - `Flutter/test/drive_incremental_cursor_test.dart`
+  - `Flutter/test/drive_sync_coordinator_test.dart`
+  - `Flutter/test/drive_sync_test.dart`
+  - `Flutter/test/drive_favorites_coordinator_test.dart`
+  - `Flutter/test/drive_cache_serialization_test.dart`
+  - `Flutter/test/cache_write_queue_test.dart`
+  - `Flutter/test/media_cache_service_test.dart`
+  - `Flutter/test/realtime_sync_service_test.dart`
+  - `docs/features/shared-drive/doc.md`
+  - `docs/supabase/schema/doc.md`
+  - `docs/supabase/rls/doc.md`
+  - `docs/supabase/database-logic/doc.md`
+  - `docs/app/architecture/doc.md`
+  - `docs/app/realtime/doc.md`
+  - `docs/app/storage-and-caching/doc.md`
+  - `docs/backend/api-architecture/doc.md`
+  - `docs/backend/infrastructure/doc.md`
+  - `docs/audits/media-delete-audit.md`
+  - `docs/audits/data-retention.md`
+- **Defect**:
+  - Several current documents still describe `v_drive_dashboard` as the canonical Drive view, despite its replacement with separate active-items and deleted-items views.
+  - The Shared Drive, backend API and media-delete audit documentation still describe physical row deletion followed by immediate best-effort R2 cleanup.
+  - The complete lifecycle spans Supabase permissions, backend soft deletion, Flutter tombstone reconciliation and delayed R2 cleanup. These contracts must remain consistent across their regression tests and documentation.
+- **Fix**:
+  1. Review the tests introduced or modified by 41.1–41.8. Add only missing coverage; do not duplicate existing assertions or introduce parallel test infrastructure.
+  2. Verify SQL coverage for:
+     - `v_drive_active_items` and `v_drive_deleted_items` filtering.
+     - `security_invoker`, partnership isolation and anonymous access denial.
+     - Client read-only permissions on `drive_items`.
+     - Drive and favorites probe timestamp/count semantics.
+  3. Verify backend coverage for:
+     - Soft deletion through the unchanged media endpoint.
+     - Idempotency and partnership isolation.
+     - Preservation of original and thumbnail objects after soft deletion.
+     - Permanent retention cleanup after 90 days, including failure handling and retry behavior.
+  4. Verify Flutter coverage for:
+     - Separate active-item and tombstone repository queries.
+     - Shared checkpoint and 30-item pagination behavior.
+     - ID-based removal from Drive, favorites and persisted caches.
+     - Original and thumbnail invalidation in `MediaCacheService`.
+     - Realtime debounce batching, including tombstone-only events without a full Drive refetch.
+  5. Update all current documentation to describe the canonical views, `deleted_at`, the shared incremental checkpoint, tombstone reconciliation and the 90-day permanent cleanup lifecycle.
+  6. Rewrite `docs/audits/media-delete-audit.md` so it describes the current implementation rather than the old immediate-delete flow. Align `docs/audits/data-retention.md` and `docs/backend/infrastructure/doc.md` with the new tombstone retention job and existing orphan sweep.
+  7. Search the repository for active references to `v_drive_dashboard`, immediate `drive_items` deletion and immediate R2 cleanup. Remove or correct obsolete references in current code, tests, manifests and documentation. Preserve intentional historical references in `docs/fixing-phase-log.md`.
+  8. Run the repository-level `npm test` validation script and verify the backend, Flutter and SQL results individually. If SQL tests are skipped because no test database is configured, explicitly record them as unverified rather than passed.
+- **Acceptance**:
+  - SQL tests verify the new views, RLS restrictions, read-only client permissions and probe semantics.
+  - Backend tests verify soft deletion and the 90-day R2/database cleanup lifecycle.
+  - Flutter tests verify incremental tombstone reconciliation, favorites/cache removal and realtime batching.
+  - No current application code, tests or documentation depend on `v_drive_dashboard`; only intentional historical references remain.
+  - No current documentation describes immediate physical deletion or immediate R2 cleanup as the normal Drive deletion behavior.
+  - Shared Drive, Supabase, backend, realtime, caching and retention documents describe a consistent lifecycle.
+  - `npm test` passes, and any SQL tests not executed against a configured database are explicitly reported as unverified.
+  - No duplicate synchronization, checkpoint, retention or caching implementation is introduced.
+
+  ### 41.11 Recover stale Drive caches after extended offline periods (🟡 MEDIUM)
+- [ ] **Status: OPEN — Devices returning after more than 90 days offline may retain Drive items whose tombstones have already been permanently purged, because the existing incremental checkpoint cannot detect those missing deletion records.**
+- **Sources**:
+  - `Flutter/lib/core/local_storage/cache_service.dart` — `kDriveItems`, `_allKeys`, `needsRefresh()`.
+  - `Flutter/lib/features/drive/drive_sync_coordinator.dart` — `hasChanges()`, `sync()`, full-refresh path.
+  - `Flutter/lib/features/drive/drive_repository.dart` — `fetchDriveItems()` and its 30-item pagination.
+  - `Backend/core/jobs/retentionJob.js` — 90-day permanent tombstone cleanup introduced in 41.8.
+- **Files**:
+  - `Flutter/lib/core/local_storage/cache_service.dart`
+  - `Flutter/lib/features/drive/drive_sync_coordinator.dart`
+  - `Flutter/lib/features/drive/drive_state.dart`
+  - `Flutter/lib/features/drive/drive_favorites_coordinator.dart`
+  - `Flutter/lib/test/drive_sync_coordinator_test.dart`
+  - `Flutter/test/drive_sync_test.dart`
+  - `Flutter/test/drive_favorites_coordinator_test.dart`
+  - `Flutter/test/media_cache_service_test.dart`
+  - `docs/features/shared-drive/doc.md`
+  - `docs/app/storage-and-caching/doc.md`
+- **Defect**:
+  - `kDriveItems` stores the maximum observed `updated_at`, not when synchronization last completed successfully.
+  - After 90 days, a tombstone may have been permanently removed from Supabase. An incremental query can no longer retrieve its ID.
+  - A device restarting after a long offline period may therefore retain deleted records in its persisted Drive and favorites caches, including media files that no longer exist in R2.
+  - The current full-refresh path retrieves only the first page and cannot authoritatively reconcile the entire local cache.
+- **Fix**:
+  1. Add a dedicated partnership-scoped `kDriveLastSuccessfulSync` timestamp to `CacheService`. Store it separately from `kDriveItems`, use the existing `_scoped()` mechanism and include it in `_allKeys` so normal checkpoint clearing and partnership transitions handle it correctly.
+  2. Record the UTC completion time only after a successful synchronization, or after a successful change probe confirms that no synchronization is necessary. Do not advance it after failed requests, incomplete pagination or partially persisted reconciliation.
+  3. Before relying on incremental synchronization, check whether the last successful Drive synchronization is missing, invalid or at least 90 days old. In those cases, force an authoritative full reconciliation.
+  4. Fetch every page from `v_drive_active_items`, reusing the existing 30-item page size, deterministic ordering and repository pagination. Do not introduce a separate pagination implementation.
+  5. Build the complete active snapshot before replacing local state. Compare its IDs against the previously persisted Drive and favorites caches to identify records that are no longer active.
+  6. Remove absent IDs from Drive state, favorites state and their persisted caches. Invalidate the corresponding original media and thumbnail through the existing `MediaCacheService`.
+  7. Replace the local Drive snapshot with the complete active result, update pagination state and persist the reconciled caches.
+  8. Advance the existing Drive checkpoint and the new successful-sync timestamp only after the complete reconciliation succeeds. On any page or persistence failure, preserve the previous authoritative cache and timestamps so the operation can be retried.
+  9. Keep ordinary incremental synchronization unchanged for devices whose last successful sync is still within the 90-day window. Do not perform full scans on normal app launches.
+  10. Do not introduce `last_app_open_at`, a general cache reset, or changes to unrelated feature caches.
+  11. Add tests covering missing and invalid timestamps, the 90-day boundary, offline periods exceeding the retention window, already-purged tombstones, multi-page reconciliation, cache/media invalidation, partnership isolation and failure recovery.
+  12. Update Shared Drive and caching documentation to describe the exceptional full-reconciliation path.
+- **Acceptance**:
+  - The last successful Drive synchronization is tracked independently from the `updated_at` checkpoint.
+  - Devices at or beyond the 90-day retention boundary perform a complete paginated reconciliation against `v_drive_active_items`.
+  - Items absent from the authoritative active snapshot are removed from Drive, favorites and persisted caches.
+  - Their original media and thumbnails are invalidated locally.
+  - Failed or incomplete reconciliation never replaces the existing cache or advances either timestamp.
+  - Devices within the retention window continue using normal incremental synchronization.
+  - No `last_app_open_at`, general cache reset or duplicate checkpoint/pagination mechanism is introduced.
+  - Tests pass and documentation reflects the offline recovery behavior.

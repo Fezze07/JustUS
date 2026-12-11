@@ -5,7 +5,7 @@ CREATE TABLE "public"."logs_notifications" (
   "user_id"    integer,
   "status"     text,
   CONSTRAINT "notifications_logs_pkey" PRIMARY KEY (id),
-  CONSTRAINT "logs_notifications_user_id_fkey" FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE
+  CONSTRAINT "logs_notifications_user_id_fkey" FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE SET NULL
 );
 
 ALTER TABLE "public"."logs_notifications"

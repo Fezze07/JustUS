@@ -114,6 +114,27 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'A failed: set_public_bucket_items_updated_at trigger missing';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'drive_items'
+      AND column_name = 'deleted_at'
+      AND data_type = 'timestamp with time zone'
+      AND is_nullable = 'YES'
+      AND column_default IS NULL
+  ) THEN
+    RAISE EXCEPTION 'A failed: drive_items.deleted_at must be a nullable timestamptz with no default';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger t
+    JOIN pg_class c ON c.oid = t.tgrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname = 'drive_items'
+      AND t.tgname = 'set_public_drive_items_updated_at'
+      AND NOT t.tgisinternal
+      AND t.tgenabled <> 'D'
+  ) THEN
+    RAISE EXCEPTION 'A failed: set_public_drive_items_updated_at is missing or disabled';
+  END IF;
 END $$;
 
 -- ---------------------------------------------------------------------------
@@ -319,6 +340,49 @@ BEGIN
   END IF;
 END $$;
 
+-- ---------------------------------------------------------------------------
+-- F-prep: a second row proves new inserts default deleted_at to NULL while the
+--        row seeded before the column existed stays NULL too.
+-- ---------------------------------------------------------------------------
+RESET ROLE;
+INSERT INTO public.drive_items (id, type, name, partnership_id, created_at, updated_at) VALUES
+  (9002, 'image', 'soft-delete.png', 9001,
+   '2020-01-01T00:00:00Z'::timestamptz, '2020-01-01T00:00:00Z'::timestamptz);
+
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.drive_items
+      WHERE id IN (9001, 9002) AND deleted_at IS NULL) <> 2 THEN
+    RAISE EXCEPTION 'F failed: drive_items.deleted_at is not NULL for existing or newly inserted rows';
+  END IF;
+END $$;
+
+-- F: soft-deleting through the existing BEFORE UPDATE trigger advances
+--    updated_at, so the change is visible to the Drive sync probe.
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE
+  v_rows       int;
+  v_updated_at timestamptz;
+  v_deleted_at timestamptz;
+BEGIN
+  UPDATE public.drive_items SET deleted_at = now() WHERE id = 9002;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows <> 1 THEN
+    RAISE EXCEPTION 'F failed: the soft-delete update matched % row(s)', v_rows;
+  END IF;
+
+  SELECT updated_at, deleted_at INTO v_updated_at, v_deleted_at
+    FROM public.drive_items WHERE id = 9002;
+
+  IF v_deleted_at IS NULL THEN
+    RAISE EXCEPTION 'F failed: drive_items.deleted_at was not stored';
+  END IF;
+  IF v_updated_at IS NULL OR v_updated_at <= '2020-01-01T00:00:00Z'::timestamptz THEN
+    RAISE EXCEPTION 'F failed: soft-delete left updated_at at % instead of advancing it', v_updated_at;
+  END IF;
+END $$;
+
 ROLLBACK;
 
-SELECT 'updated_at-triggers: passed (pre-flight, A columns+triggers, A2 full trigger sweep, B bucket done-toggle, C answer change, D ON CONFLICT DO UPDATE, E service_role)' AS result;
+SELECT 'updated_at-triggers: passed (pre-flight, A columns+triggers, A2 full trigger sweep, B bucket done-toggle, C answer change, D ON CONFLICT DO UPDATE, E service_role, F deleted_at nullable + soft-delete cursor)' AS result;

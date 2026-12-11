@@ -115,7 +115,7 @@ All structured logs are handled by [`logger.js`](file:///f:/JustUS/Backend/core/
 | `logs_api_errors` | `logError(record)` / `logAppError` | `request_id`, `path`, `method`, `device_id`, `error_json` (contains `error_code`, `error_message`, `user_id`, `ip_address`, `severity`, `error`, `stack`, `endpoint`, `payload` where present) | Payload is sanitized via `sanitizePayload()` before embedding in `error_json`. Stack included only in non-production. |
 | `logs_auth_failures` | `logAuthFailure(record)` | `request_id`, `error_code`, `error_message`, `path`, `user_id`, `ip_address`, `reason`, `severity`, `payload`, `stack` | Payload sanitized via `sanitizePayload()`; email placed in payload when passed. |
 | `logs_security_events` | `logSecurity(record)` | `request_id`, `type`, `path`, `device_id`, `error_json` (contains `error_code`, `error_message`, `user_id`, `ip_address`, `severity`, `type`, `payload`, `stack`, `endpoint`, `retry_after_seconds`, `strike_level`) | Payload sanitized via `sanitizePayload()`. |
-| `logs_notifications` | `logNotification(record)` | `user_id`, `type`, `status` | Delivery audit trail. `type` is capped at the column's `varchar(50)` limit. |
+| `logs_notifications` | `logNotification(record)` | `user_id`, `type`, `status` | Delivery audit trail. `type` is capped at the column's `varchar(50)` limit. `user_id` utilizes `ON DELETE SET NULL` |
 
 Notes on the columns that constrain the record shape:
 

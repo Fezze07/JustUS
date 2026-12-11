@@ -8,6 +8,7 @@ CREATE TABLE "public"."drive_items" (
   "metadata"       jsonb,
   "created_at"     timestamp with time zone DEFAULT now(),
   "updated_at"     timestamp with time zone DEFAULT now(),
+  "deleted_at"     timestamp with time zone,
   "partnership_id" integer,
   CONSTRAINT "drive_items_name_key" UNIQUE (name),
   CONSTRAINT "drive_items_pkey" PRIMARY KEY (id),
