@@ -49,6 +49,9 @@
 | 35 | Drive user-facing features and improvements | 35.1–35.4 | All fixed. Audio/PDF filters, an in-app cached PDF viewer, and confirmed profile-photo cropping |
 | 36 | Upload pipeline optimization | 36.1–36.3 | All fixed. Validated batch presigning, resilient single-request media uploads, and upload-ID correlation through notification delivery |
 | 37 | Unified media caching infrastructure | 37.1–37.8 | All fixed. Protected media uses one cache, with in-use-safe eviction, race-safe invalidation/clears, local playback and cached export |
+| 38 | Verified UI correctness issues | 38.1–38.11 | All fixed. Consistent screen backgrounds, safe media redirects, timeout and idempotency handling, sanitized logs, partnership-scoped moods, validated emojis, and cascading game-question cleanup |
+| 39 | Restrict anon and authenticated access with RLS Policy | 39.1–39.8 | All fixed. Backend-only table grants, client read-only boundaries, authenticated policy targets, hardened defaults and explicit privilege-matrix tests |
+| 40 | Persistent game reminder cooldown | 40.1–40.5 | All fixed. Database-serialized cooldown, API metadata and synchronization, user-scoped persistence, and a lifecycle-synchronized countdown |
 
 ---
 
@@ -362,6 +365,30 @@
 | 37.4 | Centralize cache limits, eviction and cleanup | Fixed (authoritative paged eviction and pinned active entries) | 2026-12-05 |
 | 37.7 | Export cached media without downloading it again | Fixed (export filename extension follows stored media format) | 2026-12-05 |
 | 37.8 | Discard in-flight media downloads that outlive a cache clear | Fixed (clear generation discards late downloads without retry) | 2026-12-05 |
+| 38.1 | Remove the unnecessary first Drive tile highlight | Fixed (uniform tile decoration) | 2026-12-07 |
+| 38.2 | Unify screen backgrounds and remove the redundant `surfaceSunken` token | Fixed (`canvas` backgrounds; redundant token removed) | 2026-12-07 |
+| 38.3 | Prevent forwarding the device fingerprint to R2 | Fixed (backend auth headers excluded from signed R2 request) | 2026-12-08 |
+| 38.4 | Fix backend timeout race and prevent duplicate response attempts | Fixed (single-shot timeout with request-scoped abort signal) | 2026-12-08 |
+| 38.5 | Do not cache pre-execution validation errors in idempotency responses | Fixed (validation runs before idempotency caching) | 2026-12-08 |
+| 38.6 | Apply custom rate-limit windows consistently across preset rules | Fixed (custom window applied to IP and user rules) | 2026-12-09 |
+| 38.7 | Sanitize structured log entries before writing to stdout/stderr | Fixed (complete log records sanitized before serialization) | 2026-12-09 |
+| 38.8 | Restrict mood visibility to the current accepted partnership | Fixed (partner reads require a matching non-null partnership id) | 2026-12-09 |
+| 38.9 | Validate emoji entries | Fixed (database validator and check constraint) | 2026-12-09 |
+| 38.10 | Keep `uploadId` out of Drive metadata and preserve correlation | Fixed (hosted RPC brought in line with tracked definition) | 2026-12-09 |
+| 38.11 | Cascade game-question cleanup when a participant is deleted | Fixed (`ON DELETE CASCADE` on participant foreign keys) | 2026-12-09 |
+| 39.1 | Restrict `user_devices` access to the backend | Fixed (client grants revoked; backend-only policy) | 2026-12-09 |
+| 39.2 | Restrict direct client writes to `drive_items` to the backend | Fixed (authenticated read-only; backend writes retained) | 2026-12-09 |
+| 39.3 | Make game, miss-you, mood and emoji tables client read-only | Fixed (read-only grants with controlled RPC write paths) | 2026-12-09 |
+| 39.4 | Restrict identity-dependent RLS policies to `authenticated` instead of `PUBLIC` | Fixed (16 policy targets narrowed to `authenticated`) | 2026-12-09 |
+| 39.5 | Revoke direct client privileges from backend-only tables | Fixed (client grants removed; service-role grants scoped) | 2026-12-10 |
+| 39.6 | Remove unnecessary write privileges from read-only tables and views | Fixed (client grants reduced to `SELECT`) | 2026-12-10 |
+| 39.7 | Restrict PostgreSQL default privileges for postgres and supabase_admin | Fixed (postgres defaults restricted; platform baseline verified) | 2026-12-10 |
+| 39.8 | Extend RLS tests with explicit privilege and default ACL checks | Fixed (effective table, sequence and default ACL checks) | 2026-12-10 |
+| 40.1 | Enforce the `answerReminder` cooldown atomically in the notification outbox | Fixed (sender-scoped advisory lock and outbox cooldown) | 2026-12-10 |
+| 40.2 | Return persistent cooldown metadata through the notification API | Fixed (database-derived 429 metadata and retry header) | 2026-12-10 |
+| 40.3 | Add an authenticated reminder cooldown synchronization endpoint | Fixed (authenticated sender-scoped cooldown lookup) | 2026-12-10 |
+| 40.4 | Replace the local reminder cooldown with API-driven persisted state | Fixed (server timestamp persisted per user) | 2026-12-11 |
+| 40.5 | Implement the global reminder countdown and lifecycle synchronization in Flutter | Fixed (countdown timer and existing foreground sync flow) | 2026-12-11 |
 
 ---
 
@@ -431,6 +458,7 @@ Non-obvious constraints that still bind the code. Each one now lives in its owni
 60. **The notification toggle is enforced on the server, not in the client handler.** A device-local preference cannot be read by FCM, and data-only payloads are not guaranteed to be delivered in the background on iOS, so each installation's `notifications_enabled` column decides delivery and a legacy body that omits it must not reset the stored value. → `docs/app/notifications/doc.md` § Backend Dispatch.
 61. **A reaction write is a drive item change.** The parent `drive_items.updated_at` must move on every reaction insert, update and delete, because the incremental cursor keys on `drive_items` and would otherwise miss a reaction made while the app was closed. → `docs/features/shared-drive/doc.md` § Revalidation Probe.
 62. **The shared emoji cache survives a reversible cancellation.** Clear it only after the partnership is gone and no pending cancellation exists, so a reversible cancellation does not lose the shared setting. → `docs/app/storage-and-caching/doc.md` § SharedPreferences — Feature Caches.
+63. **Treat `supabase_admin` default privileges as a platform baseline, not application-owned configuration.** Hosted Supabase does not permit the project to alter that role's defaults; keep application-created objects under `postgres` defaults and extensions out of `public`. → `docs/supabase/rls/doc.md` § Default Privileges.
 
 ## Test isolation boundaries
 - **Direct PartnerState method tests** — calling `fetchPartnership()` or `refreshFromRealtime()` directly is valid in state-unit tests that explicitly exercise those methods. Integration tests covering application bootstrap, navigation or screen startup must use the corresponding production entry points (see items 32.1–32.7).

@@ -38,7 +38,7 @@ This document presents the reverse-engineering analysis of the **Supabase Postgr
 - **RLS Policies:**
   - `users_select_self` (FOR SELECT, `TO authenticated`, USING `auth_id = (SELECT auth.uid())`)
   - `users_insert_service_role` (FOR INSERT, `TO service_role`, WITH CHECK `true`)
-- **Grants:** read-only for clients since 39.6 — `anon` and `authenticated` hold `SELECT` only; `user_create_from_auth()` provisions rows, and `postgres`/`service_role` keep full access. `users_id_seq` is closed to client roles.
+- **Grants:** read-only for clients (39.6, see `docs/fixing-phase-log.md` § Item index) — `anon` and `authenticated` hold `SELECT` only; `user_create_from_auth()` provisions rows, and `postgres`/`service_role` keep full access. `users_id_seq` is closed to client roles.
 
 #### `user_profiles`
 - **SQL Source:** `supabase/schemas/public/tables/user_profiles.sql`
@@ -148,7 +148,7 @@ This document presents the reverse-engineering analysis of the **Supabase Postgr
 #### `roles`, `user_roles`
 - **`roles`:** `id` (`bigint`, PK), `name` (`text` NOT NULL UNIQUE).
 - **`user_roles`:** `user_id` (FK -> `users.id` ON DELETE CASCADE), `role_id` (FK -> `roles.id` ON DELETE CASCADE), PRIMARY KEY `(user_id, role_id)`.
-- **RLS & grants:** `roles` (`Public read access`) and `user_roles` (`Users can view their own roles`) are read-only for clients: `anon`/`authenticated` hold `SELECT` only since 39.6, and role assignment runs through `user_create_from_auth()` / `service_role`.
+- **RLS & grants:** `roles` (`Public read access`) and `user_roles` (`Users can view their own roles`) are read-only for clients (39.6, see `docs/fixing-phase-log.md` § Item index): `anon`/`authenticated` hold `SELECT` only, and role assignment runs through `user_create_from_auth()` / `service_role`.
 
 ---
 
@@ -170,13 +170,13 @@ All five log tables carry a btree index on `created_at`, and `request_nonces` ca
 - **SQL Source:** `supabase/schemas/public/views/v_active_partnership.sql`
 - **Security:** `WITH (security_invoker = true)`.
 - **Query:** Joins `partnerships` and `user_profiles` to expose active partner details for `user_current_id()`, including the shared `couple_emojis` value. The partner's `users` row is not read; `partner_id` is derived from `user_id_1`/`user_id_2`.
-- **Grants:** read-only for clients since 39.6 — `anon`/`authenticated` hold `SELECT` only.
+- **Grants:** read-only for clients (39.6, see `docs/fixing-phase-log.md` § Item index) — `anon`/`authenticated` hold `SELECT` only.
 
 ### 2. `v_drive_dashboard`
 - **SQL Source:** `supabase/schemas/public/views/v_drive_dashboard.sql`
 - **Security:** `WITH (security_invoker = true)`.
 - **Query:** Joins `drive_items` with `favorites` and the aggregated `drive_item_reactions` / `emojis` reactions, filtered by active partnership.
-- **Grants:** read-only for clients since 39.6 — `anon`/`authenticated` hold `SELECT` only.
+- **Grants:** read-only for clients (39.6, see `docs/fixing-phase-log.md` § Item index) — `anon`/`authenticated` hold `SELECT` only.
 
 ---
 
