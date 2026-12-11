@@ -326,7 +326,11 @@ This document provides a technical specification and analysis of all **Supabase-
 3. **View Security Invoker Policy Resolution:**
    - Views `v_active_partnership`, `v_drive_active_items` and `v_drive_deleted_items` enforce `security_invoker = true`. If a policy on `partnerships` or `drive_items` changes, view output immediately reflects the modified RLS restriction without rebuilding the view definition.
 
-4. **Function ACLs are pinned in each function's schema file:**
+4. **Change probes split the timestamp and count semantics under soft deletion:**
+   - `drive_change_probe()` takes `max(drive_items.updated_at)` over every row of the caller's accepted partnership, tombstones included, so a soft delete is visible to the incremental cursor; its `item_count` is `count(*) FILTER (WHERE deleted_at IS NULL)`, matching `v_drive_active_items`.
+   - `favorites_change_probe()` keeps `max(favorites.created_at)` over all the caller's favorites (including those whose item is a tombstone), but counts only favorites whose `drive_items.deleted_at IS NULL`, matching the active favorites list. Both stay `STABLE SECURITY INVOKER` with the same signature and grants.
+
+5. **Function ACLs are pinned in each function's schema file:**
    - `default_privileges.sql` revokes the global `PUBLIC` EXECUTE default from `postgres` and grants `EXECUTE` only to `service_role` in `public`, so a new function starts with no client access. Each function file still revokes `PUBLIC`/`anon` and grants its intended roles explicitly; the default is defence in depth, and apply order is never the control.
 
 ---

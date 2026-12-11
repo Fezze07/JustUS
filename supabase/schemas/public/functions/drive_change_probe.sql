@@ -7,13 +7,16 @@ CREATE OR REPLACE FUNCTION public.drive_change_probe ()
   AS $function$
   -- Revalidation gate for the drive screen: ONE round trip instead of
   -- `select(updated_at) ... limit 1` + `count()`.
-  --   * max(updated_at) -> detects inserts/updates since the client checkpoint
-  --   * count(*)       -> detects server-side deletions, which the
-  --                       `updated_at > checkpoint` cursor cannot see
+  --   * max(updated_at) -> detects inserts/updates since the client checkpoint,
+  --                       including soft deletes (a tombstone's updated_at must
+  --                       be visible or an offline delete is never revalidated)
+  --   * count(*) FILTER (deleted_at IS NULL) -> the active gallery total, so
+  --                       tombstones never inflate the Show-more/deletion gate
   -- Reads `drive_items` directly (RLS + the same partnership filter the view
   -- uses) so the probe never materializes the gallery view (LEFT JOIN +
   -- per-row EXISTS + json_agg of reactions), which the client never needs here.
-  SELECT max(d.updated_at), count(*)::bigint
+  SELECT max(d.updated_at),
+         count(*) FILTER (WHERE d.deleted_at IS NULL)::bigint
   FROM public.drive_items d
   WHERE public.partnership_is_member(d.partnership_id);
 $function$;
