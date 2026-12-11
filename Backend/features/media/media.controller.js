@@ -2,13 +2,10 @@ const {
   asyncHandler,
   adminSupabase,
   AppError,
-  isConfigured,
-  deleteObject,
   createPresignedUploads,
   registerCompletedUpload,
   getSignedDownloadUrl,
   isPartnershipMember,
-  logError,
 } = require("../../all_imports");
 
 const presignUploadsController = asyncHandler(async (req, res) => {
@@ -40,42 +37,13 @@ const redirectToSignedDownloadController = asyncHandler(async (req, res) => {
   res.redirect(url);
 });
 
-function storageKeysToPurge(item) {
-  const partnershipPrefix = item.partnership_id != null ? `uploads/${item.partnership_id}/` : "";
-  if (!partnershipPrefix) return [];
-
-  const candidates = [item.name, item.metadata?.thumbnail];
-  return [...new Set(
-    candidates.filter((key) => typeof key === "string" && key.startsWith(partnershipPrefix))
-  )];
-}
-
-const purgeR2Object = async (item, userId) => {
-  if (!isConfigured()) return;
-
-  const keys = storageKeysToPurge(item);
-
-  for (const key of keys) {
-    try {
-      await deleteObject(key);
-    } catch (r2Error) {
-      await logError({
-        event: "media.delete.r2_cleanup_failed",
-        error: { message: r2Error?.message, name: r2Error?.name },
-        user_id: userId,
-        details: { drive_item_id: item.id, filename: key },
-      });
-    }
-  }
-};
-
 const deleteMediaController = asyncHandler(async (req, res) => {
   const { id } = req.body;
   const userId = req.user.profileId;
 
   const { data: item, error } = await adminSupabase
     .from("drive_items")
-    .select("id, partnership_id, name, metadata")
+    .select("id, partnership_id, deleted_at")
     .eq("id", id)
     .maybeSingle();
 
@@ -87,7 +55,7 @@ const deleteMediaController = asyncHandler(async (req, res) => {
     });
   }
 
-  if (!item) {
+  if (!item || item.deleted_at) {
     return res.json({ success: true, message: "Drive item already deleted" });
   }
 
@@ -100,9 +68,10 @@ const deleteMediaController = asyncHandler(async (req, res) => {
 
   const { error: deleteError } = await adminSupabase
     .from("drive_items")
-    .delete()
+    .update({ deleted_at: new Date().toISOString() })
     .eq("id", id)
-    .eq("partnership_id", item.partnership_id);
+    .eq("partnership_id", item.partnership_id)
+    .is("deleted_at", null);
 
   if (deleteError) {
     throw new AppError({
@@ -111,8 +80,6 @@ const deleteMediaController = asyncHandler(async (req, res) => {
       details: deleteError,
     });
   }
-
-  await purgeR2Object(item, userId);
 
   res.json({ success: true, message: "Drive item deleted" });
 });

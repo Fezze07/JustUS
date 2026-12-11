@@ -20,6 +20,7 @@ function createQueryBuilder({ awaitResult, then: thenOverride, ...overrides } = 
     ),
     eq: jest.fn(() => builder),
     neq: jest.fn(() => builder),
+    is: jest.fn(() => builder),
     ilike: jest.fn(() => builder),
     or: jest.fn(() => builder),
     order: jest.fn(() => builder),

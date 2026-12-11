@@ -866,14 +866,10 @@ describe("media routes", () => {
     expect(profilesQuery.eq).toHaveBeenCalledWith("user_id", 42);
   });
 
-  test("deletes a drive item and its R2 object through the delete endpoint", async () => {
+  test("soft deletes a drive item through the delete endpoint and keeps its R2 objects", async () => {
     const driveItemsQuery = createQueryBuilder({
       maybeSingle: jest.fn().mockResolvedValue({
-        data: {
-          id: 10,
-          partnership_id: 5,
-          name: "uploads/5/test-memory.jpg",
-        },
+        data: { id: 10, partnership_id: 5, deleted_at: null },
         error: null,
       }),
       awaitResult: { data: null, error: null },
@@ -895,30 +891,31 @@ describe("media routes", () => {
     expect(response.body.success).toBe(true);
     expect(isPartnershipMember).toHaveBeenCalledWith(5, 42);
     expect(driveItemsQuery.select).toHaveBeenCalledWith(
-      "id, partnership_id, name, metadata"
+      "id, partnership_id, deleted_at"
     );
-    expect(driveItemsQuery.delete).toHaveBeenCalledWith();
+    expect(driveItemsQuery.delete).not.toHaveBeenCalled();
+    expect(driveItemsQuery.update).toHaveBeenCalledWith({
+      deleted_at: expect.any(String),
+    });
+    expect(new Date(driveItemsQuery.update.mock.calls[0][0].deleted_at).toString()).not.toBe(
+      "Invalid Date"
+    );
     expect(driveItemsQuery.eq).toHaveBeenCalledWith("id", 10);
     expect(driveItemsQuery.eq).toHaveBeenCalledWith("partnership_id", 5);
-    expect(deleteObject).toHaveBeenCalledWith("uploads/5/test-memory.jpg");
-
-    const deleteCallIndex = driveItemsQuery.delete.mock.invocationCallOrder[0];
-    const r2CallIndex = deleteObject.mock.invocationCallOrder[0];
-    expect(deleteCallIndex).toBeLessThan(r2CallIndex);
+    expect(driveItemsQuery.is).toHaveBeenCalledWith("deleted_at", null);
+    expect(deleteObject).not.toHaveBeenCalled();
   });
 
-  test("deletes the full-size object and its thumbnail on delete", async () => {
+  test("treats an already soft-deleted drive item as success without mutating it", async () => {
     const driveItemsQuery = createQueryBuilder({
       maybeSingle: jest.fn().mockResolvedValue({
         data: {
           id: 15,
           partnership_id: 5,
-          name: "uploads/5/main.jpg",
-          metadata: { thumbnail: "uploads/5/thumb.jpg" },
+          deleted_at: "2026-12-01T10:00:00.000Z",
         },
         error: null,
       }),
-      awaitResult: { data: null, error: null },
     });
 
     adminSupabase.from.mockImplementation((table) => {
@@ -935,22 +932,21 @@ describe("media routes", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.success).toBe(true);
-    expect(deleteObject).toHaveBeenCalledWith("uploads/5/main.jpg");
-    expect(deleteObject).toHaveBeenCalledWith("uploads/5/thumb.jpg");
+    expect(driveItemsQuery.update).not.toHaveBeenCalled();
+    expect(driveItemsQuery.delete).not.toHaveBeenCalled();
+    expect(deleteObject).not.toHaveBeenCalled();
   });
 
-  test("does not delete a main object or thumbnail outside the item's partnership prefix", async () => {
+  test("returns DB-WRITE-001 when the soft delete update fails", async () => {
     const driveItemsQuery = createQueryBuilder({
       maybeSingle: jest.fn().mockResolvedValue({
-        data: {
-          id: 16,
-          partnership_id: 5,
-          name: "uploads/5/main.jpg",
-          metadata: { thumbnail: "uploads/999/foreign-thumb.jpg" },
-        },
+        data: { id: 18, partnership_id: 5, deleted_at: null },
         error: null,
       }),
-      awaitResult: { data: null, error: null },
+      awaitResult: {
+        data: null,
+        error: { message: "simulated update failure" },
+      },
     });
 
     adminSupabase.from.mockImplementation((table) => {
@@ -962,100 +958,18 @@ describe("media routes", () => {
 
     const response = await request(createApp())
       .post("/api/v1/media/delete")
-      .send({ id: 16 });
+      .send({ id: 18 });
 
-    expect(response.status).toBe(200);
-    expect(deleteObject).toHaveBeenCalledTimes(1);
-    expect(deleteObject).toHaveBeenCalledWith("uploads/5/main.jpg");
-
-    deleteObject.mockClear();
-    driveItemsQuery.maybeSingle.mockResolvedValueOnce({
-      data: {
-        id: 17,
-        partnership_id: 5,
-        name: "profile/42/avatar.jpg",
-        metadata: { thumbnail: "uploads/42/user-thumb.jpg" },
-      },
-      error: null,
-    });
-
-    const crossPrefixResponse = await request(createApp())
-      .post("/api/v1/media/delete")
-      .send({ id: 17 });
-
-    expect(crossPrefixResponse.status).toBe(200);
-    expect(deleteObject).not.toHaveBeenCalled();
-  });
-
-  test("still deletes the drive item row when the R2 cleanup fails", async () => {
-    const driveItemsQuery = createQueryBuilder({
-      maybeSingle: jest.fn().mockResolvedValue({
-        data: {
-          id: 14,
-          partnership_id: 5,
-          name: "uploads/5/failing.jpg",
-        },
-        error: null,
-      }),
-      awaitResult: { data: null, error: null },
-    });
-
-    deleteObject.mockRejectedValueOnce(new Error("R2 unavailable"));
-
-    adminSupabase.from.mockImplementation((table) => {
-      if (table === "drive_items") {
-        return driveItemsQuery;
-      }
-      throw new Error(`Unexpected table: ${table}`);
-    });
-
-    const app = createApp();
-    const response = await request(app)
-      .post("/api/v1/media/delete")
-      .send({ id: 14 });
-
-    expect(response.status).toBe(200);
-    expect(response.body.success).toBe(true);
-    expect(driveItemsQuery.delete).toHaveBeenCalled();
-  });
-
-  test("deletes the drive item row when the item has no R2 storage key", async () => {
-    const driveItemsQuery = createQueryBuilder({
-      maybeSingle: jest.fn().mockResolvedValue({
-        data: {
-          id: 12,
-          partnership_id: 5,
-          name: null,
-        },
-        error: null,
-      }),
-      awaitResult: { data: null, error: null },
-    });
-
-    adminSupabase.from.mockImplementation((table) => {
-      if (table === "drive_items") {
-        return driveItemsQuery;
-      }
-      throw new Error(`Unexpected table: ${table}`);
-    });
-
-    const app = createApp();
-    const response = await request(app)
-      .post("/api/v1/media/delete")
-      .send({ id: 12 });
-
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(500);
+    expect(response.body.success).toBe(false);
+    expect(response.body.error.code).toBe("DB-WRITE-001");
     expect(deleteObject).not.toHaveBeenCalled();
   });
 
   test("rejects deletion of a drive item outside the caller partnership", async () => {
     const driveItemsQuery = createQueryBuilder({
       maybeSingle: jest.fn().mockResolvedValue({
-        data: {
-          id: 13,
-          partnership_id: 6,
-          name: "uploads/99/foreign.jpg",
-        },
+        data: { id: 13, partnership_id: 6, deleted_at: null },
         error: null,
       }),
     });
@@ -1078,6 +992,7 @@ describe("media routes", () => {
     expect(response.body.success).toBe(false);
     expect(response.body.error.code).toBe("AUTH-FAIL-004");
     expect(isPartnershipMember).toHaveBeenCalledWith(6, 42);
+    expect(driveItemsQuery.update).not.toHaveBeenCalled();
     expect(driveItemsQuery.delete).not.toHaveBeenCalled();
     expect(deleteObject).not.toHaveBeenCalled();
   });
@@ -1104,6 +1019,7 @@ describe("media routes", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.success).toBe(true);
+    expect(driveItemsQuery.update).not.toHaveBeenCalled();
     expect(driveItemsQuery.delete).not.toHaveBeenCalled();
     expect(deleteObject).not.toHaveBeenCalled();
   });
