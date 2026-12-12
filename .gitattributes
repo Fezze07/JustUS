@@ -1,4 +1,3 @@
-graphify-out/graph.json merge=graphify-merge
 * text=auto eol=lf
 
 # Windows-only tooling: must stay CRLF for PowerShell to be reliable.

@@ -106,9 +106,9 @@ Row Level Security is **ENABLED** on all 23 tables in the `public` schema.
 
 #### `drive_items` (client read-only)
 - **Policy:** `drive_items_related_select` (`FOR SELECT`, `TO authenticated`): `USING (public.partnership_is_member(partnership_id))`.
-- **Grants:** `PUBLIC`, `anon` and `authenticated` hold no table privilege except `SELECT` for `authenticated`; `postgres` and `service_role` keep the full set. Direct `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` therefore fail with `42501`, including the metadata mutation that would bypass the R2 cleanup in the delete route.
+- **Grants:** `PUBLIC`, `anon` and `authenticated` hold no table privilege except `SELECT` for `authenticated`; `postgres` and `service_role` keep the full set. Direct `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` therefore fail with `42501`, including the metadata mutation that would bypass the delete route and its soft-delete contract.
 - **Write path:** upload completion (`media_complete_drive_upload`) and deletion run through the signed backend routes using `service_role`.
-- **Assessment:** **READ-ONLY FOR CLIENTS**. Reads stay scoped to the caller's accepted partnership; a client can no longer forge a row that points at a non-existent R2 object or delete a row without triggering the backend's best-effort object cleanup.
+- **Assessment:** **READ-ONLY FOR CLIENTS**. Reads stay scoped to the caller's accepted partnership; a client can no longer forge a row that points at a non-existent R2 object or delete a row without going through the backend's soft-delete contract and 90-day retention purge.
 
 #### `moods` (client read-only)
 - **Policy:** `moods_related_access` (`FOR SELECT`, `TO authenticated`): `USING ((user_id = public.user_current_id()) OR public.partnership_is_partner(user_id))`.
