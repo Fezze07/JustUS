@@ -89,6 +89,12 @@ Background retention tasks are managed by [`retentionJob.js`](file:///f:/JustUS/
 - **Threshold**: Deletes delivered rows whose `updated_at` is older than `NOTIFICATION_OUTBOX_RETENTION_DAYS` (optional env var, default **30 days**).
 - **Logic**: `DELETE FROM notification_outbox WHERE status = 'sent' AND updated_at < cutoff`; logs `retention.notification_outbox` with the deleted count and logs `retention.notification_outbox.failed` without stopping the other sweeps. `pending`, `processing` and `exhausted` rows are never purged, so undelivered, in-flight and diagnosable failures are preserved. The delete is served by `idx_notification_outbox_status_updated_at`.
 
+### 9. Drive Tombstone Purge (`sweepExpiredDriveTombstones`)
+- **Target Table & Objects**: `public.drive_items` rows with `deleted_at IS NOT NULL`, plus their original R2 object (`name`) and `metadata.thumbnail`.
+- **Interval**: Every 24 hours (`DRIVE_TOMBSTONE_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`), plus once on startup.
+- **Threshold**: Soft-deleted rows whose `deleted_at` is older than 90 days (`DRIVE_TOMBSTONE_RETENTION_DAYS = 90`).
+- **Logic**: Reads the expired tombstones through `readAllPages()` (`select id, partnership_id, name, metadata, deleted_at`, filtered on `deleted_at`, ordered by `id`). Per row it builds a deduplicated key list from `name` + `metadata.thumbnail`, accepts only keys under `uploads/{partnership_id}/` (a missing or foreign original key retains the row), calls `deleteObjects(keys)` and requires a return of exactly `keys.length`, then deletes the row re-asserting `id` and `deleted_at`. R2 is skipped entirely when `isConfigured()` is false, so missing configuration never purges rows. Each tombstone has its own `try`: a partial/rejected R2 delete or a failed row delete logs `retention.drive_tombstones.failed` with the item ID, keeps the row for the next run (R2 delete is retried idempotently) and does not stop the remaining rows. Successful purges log `retention.drive_tombstones.purged` and a run with activity logs the `purged` / `failed` counts. `retention.started` includes `driveTombstoneRetentionDays` and `driveTombstoneSweepIntervalH`. `sweepStaleOrphanObjects()` is unchanged: a tombstone keeps counting as a reference until its row is purged, and the orphan sweep remains the safety net afterwards.
+
 ---
 
 ## Discrepancy & Verification Matrix

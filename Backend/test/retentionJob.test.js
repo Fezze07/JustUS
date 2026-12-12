@@ -29,11 +29,12 @@ const mockDefaultListObjects = async (prefix) => {
   return [];
 };
 const mockListObjects = jest.fn(mockDefaultListObjects);
+const mockIsConfigured = jest.fn().mockReturnValue(true);
 
 jest.mock("../features/media/r2.service", () => ({
   listObjects: mockListObjects,
   deleteObjects: mockDeleteObjects,
-  isConfigured: jest.fn().mockReturnValue(true),
+  isConfigured: mockIsConfigured,
 }));
 
 jest.mock("../core/logger", () => ({
@@ -53,25 +54,74 @@ jest.mock("../config/db", () => {
   };
   const rangeCalls = [];
   const selectCalls = [];
+  const filterCalls = [];
+  const eqCalls = [];
   const deleteCalls = [];
   const deleteErrors = {};
 
   const createSelectQuery = (tableName) => {
     const query = {
-      not: jest.fn(() => query),
+      _columns: null,
+      _notFilters: [],
+      _ltFilters: [],
+      delete: jest.fn(() => query),
+      eq: jest.fn((column, value) => {
+        eqCalls.push({ table: tableName, column, value });
+        return query;
+      }),
+      not: jest.fn((column, operator, value) => {
+        filterCalls.push({ table: tableName, kind: "not", column, operator, value });
+        query._notFilters.push({ column, value });
+        return query;
+      }),
+      lt: jest.fn((column, value) => {
+        filterCalls.push({ table: tableName, kind: "lt", column, value });
+        query._ltFilters.push({ column, value });
+        return query;
+      }),
       order: jest.fn((column) => {
         query._orderColumn = column;
         return query;
       }),
       range: jest.fn(async (from, to) => {
-        rangeCalls.push({ table: tableName, from, to, order: query._orderColumn });
+        rangeCalls.push({
+          table: tableName,
+          from,
+          to,
+          order: query._orderColumn,
+          columns: query._columns,
+        });
         const state = tableState[tableName];
         const error = state.errorByFrom[from] ?? state.error;
         if (error) return { data: null, error };
-        return { data: state.rows.slice(from, to + 1), error: null };
+        let rows = state.rows;
+        for (const filter of query._notFilters) {
+          if (filter.column === "deleted_at") {
+            rows = rows.filter((row) => row.deleted_at != null);
+          }
+          if (filter.column === "name") {
+            rows = rows.filter((row) => row.name != null);
+          }
+        }
+        for (const filter of query._ltFilters) {
+          if (filter.column === "deleted_at") {
+            const cutoff = new Date(filter.value).getTime();
+            rows = rows.filter(
+              (row) =>
+                row.deleted_at != null &&
+                new Date(row.deleted_at).getTime() < cutoff
+            );
+          }
+        }
+        return { data: rows.slice(from, to + 1), error: null };
       }),
+      then: (resolve) =>
+        Promise.resolve().then(() =>
+          resolve({ data: null, error: deleteErrors[tableName] ?? null, count: 1 })
+        ),
     };
     query.select = jest.fn((columns) => {
+      query._columns = columns;
       selectCalls.push({ table: tableName, columns });
       return query;
     });
@@ -107,6 +157,8 @@ jest.mock("../config/db", () => {
     __tableState: tableState,
     __rangeCalls: rangeCalls,
     __selectCalls: selectCalls,
+    __filterCalls: filterCalls,
+    __eqCalls: eqCalls,
     __deleteCalls: deleteCalls,
     __failDelete: (table, error) => {
       deleteErrors[table] = error;
@@ -117,6 +169,8 @@ jest.mock("../config/db", () => {
       tableState.user_profiles = { rows: rows.user_profiles, error: null, errorByFrom: {} };
       rangeCalls.length = 0;
       selectCalls.length = 0;
+      filterCalls.length = 0;
+      eqCalls.length = 0;
       deleteCalls.length = 0;
       for (const table of Object.keys(deleteErrors)) delete deleteErrors[table];
       queryBuilder.lt.mockImplementation(deleteLt);
@@ -130,6 +184,8 @@ const {
   __tableState,
   __rangeCalls,
   __selectCalls,
+  __filterCalls,
+  __eqCalls,
   __deleteCalls,
   __failDelete,
   __resetTables,
@@ -145,6 +201,8 @@ describe("retentionJob - all cleanup jobs", () => {
     jest.clearAllMocks();
     mockS3Send.mockImplementation(defaultMultipartSend);
     mockListObjects.mockImplementation(mockDefaultListObjects);
+    mockDeleteObjects.mockResolvedValue(1);
+    mockIsConfigured.mockReturnValue(true);
     adminSupabase.rpc.mockResolvedValue({ data: 0, error: null });
     __resetTables();
     now = Date.now();
@@ -383,9 +441,25 @@ describe("retentionJob - all cleanup jobs", () => {
 
     await startRetentionJobs();
 
-    expect(__rangeCalls.filter((call) => call.table === "drive_items")).toEqual([
-      { table: "drive_items", from: 0, to: 999, order: "id" },
-      { table: "drive_items", from: 1000, to: 1999, order: "id" },
+    expect(
+      __rangeCalls.filter(
+        (call) => call.table === "drive_items" && call.columns === "name, metadata"
+      )
+    ).toEqual([
+      {
+        table: "drive_items",
+        from: 0,
+        to: 999,
+        order: "id",
+        columns: "name, metadata",
+      },
+      {
+        table: "drive_items",
+        from: 1000,
+        to: 1999,
+        order: "id",
+        columns: "name, metadata",
+      },
     ]);
     expect(mockDeleteObjects).toHaveBeenCalledWith(["uploads/u/orphan.jpg"]);
   });
@@ -407,9 +481,26 @@ describe("retentionJob - all cleanup jobs", () => {
 
     await startRetentionJobs();
 
-    expect(__rangeCalls.filter((call) => call.table === "user_profiles")).toEqual([
-      { table: "user_profiles", from: 0, to: 999, order: "user_id" },
-      { table: "user_profiles", from: 1000, to: 1999, order: "user_id" },
+    expect(
+      __rangeCalls.filter(
+        (call) =>
+          call.table === "user_profiles" && call.columns === "profile_pic_url"
+      )
+    ).toEqual([
+      {
+        table: "user_profiles",
+        from: 0,
+        to: 999,
+        order: "user_id",
+        columns: "profile_pic_url",
+      },
+      {
+        table: "user_profiles",
+        from: 1000,
+        to: 1999,
+        order: "user_id",
+        columns: "profile_pic_url",
+      },
     ]);
     expect(mockDeleteObjects).toHaveBeenCalledWith(["profile/orphan_pic.jpg"]);
   });
@@ -495,6 +586,316 @@ describe("retentionJob - all cleanup jobs", () => {
     expect(__deleteCalls.some((call) => call.table === "logs_api_access")).toBe(
       true
     );
+  });
+
+  const daysAgo = (days) => new Date(now - days * 24 * 60 * 60 * 1000).toISOString();
+
+  test("purges 90-day tombstones after deleting the original and thumbnail", async () => {
+    mockListObjects.mockResolvedValue([]);
+    mockDeleteObjects.mockResolvedValue(2);
+    const deletedAt = daysAgo(91);
+    __tableState.drive_items.rows = [
+      {
+        id: 1,
+        partnership_id: 7,
+        name: "uploads/7/old.jpg",
+        metadata: { thumbnail: "uploads/7/old_thumb.jpg" },
+        deleted_at: deletedAt,
+      },
+      {
+        id: 2,
+        partnership_id: 7,
+        name: "uploads/7/recent.jpg",
+        metadata: null,
+        deleted_at: daysAgo(89),
+      },
+    ];
+
+    await startRetentionJobs();
+
+    const cutoffFilter = __filterCalls.find(
+      (call) =>
+        call.table === "drive_items" &&
+        call.kind === "lt" &&
+        call.column === "deleted_at"
+    );
+    expect(
+      Math.abs(new Date(cutoffFilter.value).getTime() - now + 90 * 24 * 3600 * 1000)
+    ).toBeLessThan(5000);
+
+    expect(mockDeleteObjects).toHaveBeenCalledWith([
+      "uploads/7/old.jpg",
+      "uploads/7/old_thumb.jpg",
+    ]);
+    expect(mockDeleteObjects).not.toHaveBeenCalledWith(["uploads/7/recent.jpg"]);
+    expect(__eqCalls).toEqual(
+      expect.arrayContaining([
+        { table: "drive_items", column: "id", value: 1 },
+        { table: "drive_items", column: "deleted_at", value: deletedAt },
+      ])
+    );
+    expect(__eqCalls).not.toContainEqual({
+      table: "drive_items",
+      column: "id",
+      value: 2,
+    });
+    expect(logInfo).toHaveBeenCalledWith("retention.drive_tombstones.purged", {
+      itemId: 1,
+    });
+    expect(logInfo).toHaveBeenCalledWith("retention.drive_tombstones", {
+      purged: 1,
+      failed: 0,
+    });
+    expect(logInfo).toHaveBeenCalledWith(
+      "retention.started",
+      expect.objectContaining({
+        driveTombstoneRetentionDays: 90,
+        driveTombstoneSweepIntervalH: 24,
+      })
+    );
+  });
+
+  test("pages through expired tombstones in id order", async () => {
+    mockListObjects.mockResolvedValue([]);
+    mockDeleteObjects.mockResolvedValue(1);
+    const deletedAt = daysAgo(91);
+    __tableState.drive_items.rows = Array.from({ length: 1001 }, (_, i) => ({
+      id: i + 1,
+      partnership_id: 7,
+      name: `uploads/7/filler-${i}.jpg`,
+      metadata: null,
+      deleted_at: deletedAt,
+    }));
+
+    await startRetentionJobs();
+
+    const tombstonePages = __rangeCalls.filter(
+      (call) =>
+        call.table === "drive_items" &&
+        call.columns === "id, partnership_id, name, metadata, deleted_at"
+    );
+    expect(tombstonePages).toEqual([
+      {
+        table: "drive_items",
+        from: 0,
+        to: 999,
+        order: "id",
+        columns: "id, partnership_id, name, metadata, deleted_at",
+      },
+      {
+        table: "drive_items",
+        from: 1000,
+        to: 1999,
+        order: "id",
+        columns: "id, partnership_id, name, metadata, deleted_at",
+      },
+    ]);
+    expect(mockDeleteObjects).toHaveBeenCalledTimes(1001);
+  });
+
+  test("deduplicates a thumbnail that repeats the original key", async () => {
+    mockListObjects.mockResolvedValue([]);
+    mockDeleteObjects.mockResolvedValue(1);
+    __tableState.drive_items.rows = [
+      {
+        id: 3,
+        partnership_id: 7,
+        name: "uploads/7/same.jpg",
+        metadata: { thumbnail: "uploads/7/same.jpg" },
+        deleted_at: daysAgo(120),
+      },
+    ];
+
+    await startRetentionJobs();
+
+    expect(mockDeleteObjects).toHaveBeenCalledWith(["uploads/7/same.jpg"]);
+    expect(mockDeleteObjects).toHaveBeenCalledTimes(1);
+  });
+
+  test("retains a tombstone whose key is outside its partnership prefix without blocking others", async () => {
+    mockListObjects.mockResolvedValue([]);
+    mockDeleteObjects.mockResolvedValue(1);
+    __tableState.drive_items.rows = [
+      {
+        id: 5,
+        partnership_id: 7,
+        name: "uploads/9/foreign.jpg",
+        metadata: null,
+        deleted_at: daysAgo(100),
+      },
+      {
+        id: 6,
+        partnership_id: 7,
+        name: "uploads/7/valid.jpg",
+        metadata: null,
+        deleted_at: daysAgo(100),
+      },
+    ];
+
+    await startRetentionJobs();
+
+    expect(mockDeleteObjects).toHaveBeenCalledTimes(1);
+    expect(mockDeleteObjects).toHaveBeenCalledWith(["uploads/7/valid.jpg"]);
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "retention.drive_tombstones.failed",
+        itemId: 5,
+      })
+    );
+    expect(__eqCalls).toContainEqual({
+      table: "drive_items",
+      column: "id",
+      value: 6,
+    });
+    expect(__eqCalls).not.toContainEqual({
+      table: "drive_items",
+      column: "id",
+      value: 5,
+    });
+  });
+
+  test("skips the purge entirely when R2 is not configured", async () => {
+    mockIsConfigured.mockReturnValue(false);
+    mockListObjects.mockResolvedValue([]);
+    __tableState.drive_items.rows = [
+      {
+        id: 8,
+        partnership_id: 7,
+        name: "uploads/7/old.jpg",
+        metadata: null,
+        deleted_at: daysAgo(200),
+      },
+    ];
+
+    await startRetentionJobs();
+
+    expect(
+      __filterCalls.some(
+        (call) => call.table === "drive_items" && call.column === "deleted_at"
+      )
+    ).toBe(false);
+    expect(mockDeleteObjects).not.toHaveBeenCalled();
+    expect(
+      __eqCalls.filter((call) => call.table === "drive_items")
+    ).toHaveLength(0);
+  });
+
+  test("retains the row when R2 deletes only part of the requested keys", async () => {
+    mockListObjects.mockResolvedValue([]);
+    mockDeleteObjects.mockImplementation(async (keys) =>
+      keys.length === 2 ? 1 : keys.length
+    );
+    __tableState.drive_items.rows = [
+      {
+        id: 10,
+        partnership_id: 7,
+        name: "uploads/7/partial.jpg",
+        metadata: { thumbnail: "uploads/7/partial_thumb.jpg" },
+        deleted_at: daysAgo(100),
+      },
+      {
+        id: 11,
+        partnership_id: 7,
+        name: "uploads/7/whole.jpg",
+        metadata: null,
+        deleted_at: daysAgo(100),
+      },
+    ];
+
+    await startRetentionJobs();
+
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "retention.drive_tombstones.failed",
+        itemId: 10,
+      })
+    );
+    expect(__eqCalls).not.toContainEqual({
+      table: "drive_items",
+      column: "id",
+      value: 10,
+    });
+    expect(__eqCalls).toContainEqual({
+      table: "drive_items",
+      column: "id",
+      value: 11,
+    });
+  });
+
+  test("retains the row when an R2 delete rejects and still purges the next tombstone", async () => {
+    mockListObjects.mockResolvedValue([]);
+    mockDeleteObjects.mockImplementation(async (keys) => {
+      if (keys[0] === "uploads/7/rejected.jpg") throw new Error("R2 timeout");
+      return keys.length;
+    });
+    __tableState.drive_items.rows = [
+      {
+        id: 12,
+        partnership_id: 7,
+        name: "uploads/7/rejected.jpg",
+        metadata: null,
+        deleted_at: daysAgo(100),
+      },
+      {
+        id: 13,
+        partnership_id: 7,
+        name: "uploads/7/accepted.jpg",
+        metadata: null,
+        deleted_at: daysAgo(100),
+      },
+    ];
+
+    await expect(startRetentionJobs()).resolves.toBeUndefined();
+
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "retention.drive_tombstones.failed",
+        itemId: 12,
+      })
+    );
+    expect(__eqCalls).not.toContainEqual({
+      table: "drive_items",
+      column: "id",
+      value: 12,
+    });
+    expect(__eqCalls).toContainEqual({
+      table: "drive_items",
+      column: "id",
+      value: 13,
+    });
+  });
+
+  test("keeps the tombstone when the row delete fails and retries the R2 deletion on the next run", async () => {
+    mockListObjects.mockResolvedValue([]);
+    mockDeleteObjects.mockResolvedValue(1);
+    __failDelete("drive_items", { message: "delete rejected", code: "XX000" });
+    __tableState.drive_items.rows = [
+      {
+        id: 14,
+        partnership_id: 7,
+        name: "uploads/7/retry.jpg",
+        metadata: null,
+        deleted_at: daysAgo(100),
+      },
+    ];
+
+    await expect(startRetentionJobs()).resolves.toBeUndefined();
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "retention.drive_tombstones.failed",
+        itemId: 14,
+      })
+    );
+
+    await expect(startRetentionJobs()).resolves.toBeUndefined();
+
+    expect(mockDeleteObjects).toHaveBeenCalledTimes(2);
+    expect(mockDeleteObjects).toHaveBeenNthCalledWith(1, [
+      "uploads/7/retry.jpg",
+    ]);
+    expect(mockDeleteObjects).toHaveBeenNthCalledWith(2, [
+      "uploads/7/retry.jpg",
+    ]);
   });
 });
 

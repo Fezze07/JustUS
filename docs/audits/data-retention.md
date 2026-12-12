@@ -21,6 +21,7 @@ It specifically resolves the reported discrepancy between PostgreSQL log retenti
 | **Node.js Partnership Cancellation Sweep** | `public.partnerships` rows with `status = 'cancelled'` | Every 6h via `retentionJob.js` (`sweepExpiredCancellations`) + lazily on `partnership_get_cancellation` | `cancel_expires_at <= now()` (7 days from the request) | **ACTIVE** | Reverts to `accepted`, clears the cancel fields, keeps `cancel_declined_at`; no push |
 | **Node.js Partnership Invitation Sweep** | `public.partnerships` rows with `status = 'pending'` | Every 6h via `retentionJob.js` (`sweepExpiredInvitations`) + on startup | `created_at < now() - interval '30 days'` (`INVITATION_RETENTION_DAYS = 30`) | **ACTIVE** | Deletes expired invitations; the read RPC and accept RPC already ignore them; no push |
 | **Node.js Notification Outbox Sweep** | `public.notification_outbox` rows with `status = 'sent'` | Every 24h via `retentionJob.js` (`sweepSentNotifications`) + on startup | `updated_at < now() - interval '30 days'` (`NOTIFICATION_OUTBOX_RETENTION_DAYS`, default 30) | **ACTIVE** | Deletes delivered jobs only; `pending`, `processing` and `exhausted` rows are preserved |
+| **Node.js Drive Tombstone Purge** | `public.drive_items` rows with `deleted_at IS NOT NULL`, plus their `name` / `metadata.thumbnail` R2 objects | Every 24h via `retentionJob.js` (`sweepExpiredDriveTombstones`) + on startup | **90 days** after `deleted_at` (`DRIVE_TOMBSTONE_RETENTION_DAYS = 90`) | **ACTIVE** | Deletes the R2 original/thumbnail first, then the row (re-asserting `id` + `deleted_at`); missing R2 configuration, an invalid key, a partial/rejected R2 delete or a failed row delete keeps the tombstone and logs `retention.drive_tombstones.failed` for retry |
 | **Flutter Media Cache** | Local R2 image/video files | Automated via `MediaCacheManager` (`flutter_cache_manager`) | **30 days** (`stalePeriod`) / **300 objects** | **ACTIVE** | None |
 | **Flutter Local Checkpoints** | `SharedPreferences` checkpoint keys | Cleared on user logout / data wipe | Indefinite until manual clear or logout | **ACTIVE** | None |
 
@@ -131,6 +132,19 @@ It specifically resolves the reported discrepancy between PostgreSQL log retenti
 * **Preserved Rows**: `pending`, `processing` and `exhausted` rows are never purged, so undelivered jobs, in-flight leases and diagnosable exhausted failures remain until the worker resolves them.
 * **Failure Mode**: a failed delete logs `retention.notification_outbox.failed` and does not stop the other retention jobs; the sent rows simply survive to the next tick.
 * **Effectiveness**: **ACTIVE**. Bounds the outbox table to the retention window instead of letting delivered records accumulate forever.
+
+---
+
+### 3e. Drive Tombstone Purge (90-Day Soft-Delete Retention)
+* **Target Table & Objects**: `public.drive_items` rows with `deleted_at IS NOT NULL`, plus the original R2 object (`name`) and its optional `metadata.thumbnail`.
+* **Mechanism**: `sweepExpiredDriveTombstones()` in Node.js `retentionJob.js` reads expired tombstones through `readAllPages()` (`select id, partnership_id, name, metadata, deleted_at`, `deleted_at IS NOT NULL AND deleted_at < cutoff`, ordered by `id`, 1000-row pages) and processes each row independently.
+* **Object Deletion**: builds a deduplicated key list of the original and the thumbnail, accepting only keys under the row's `uploads/{partnership_id}/` prefix; a missing or foreign original key is a failure that keeps the row. `deleteObjects(keys)` must resolve to exactly `keys.length`; a partial result or thrown error prevents the database delete, and an already-removed object is safely retried.
+* **Row Deletion**: only after the R2 objects are gone does it delete the row, re-asserting both `id` and the selected `deleted_at`. A failed row delete keeps the tombstone and logs the failure, so the next run retries the R2 deletion (idempotent) and the row delete.
+* **Failure Isolation**: each tombstone has its own `try`, so one failing item does not stop the remaining eligible rows. Failures log `retention.drive_tombstones.failed` with the item ID (or the read source) and successes log `retention.drive_tombstones.purged`; a run with activity logs the `purged` / `failed` counts.
+* **Missing R2 Configuration**: `isConfigured()` is checked first; without R2 the sweep returns before reading or deleting anything, so a `deleteObjects()` return of `0` is never mistaken for successful cleanup and no row is removed.
+* **Execution Schedule**: Runs once on startup and then every 24 hours (`DRIVE_TOMBSTONE_SWEEP_INTERVAL_MS`); `retention.started` reports `driveTombstoneRetentionDays: 90` and `driveTombstoneSweepIntervalH: 24`.
+* **Orphan Interaction**: `sweepStaleOrphanObjects()` is unchanged. A tombstone row keeps counting as a reference until it is purged, so its media is never reclaimed early; after the purge (and once the R2 object is older than the 24 h cutoff) the orphan sweep remains the safety net.
+* **Effectiveness**: **ACTIVE**. Bounds soft-deleted rows and their media to the 90-day recovery window instead of retaining tombstones and unreferenced-looking media indefinitely.
 
 ---
 

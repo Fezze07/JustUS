@@ -11,6 +11,8 @@
  *   - request_nonces → delete rows past their expires_at (default: daily sweep)
  *   - R2 incomplete multipart uploads → abort after MULTIPART_MAX_AGE_MS (default 48 h)
  *   - R2 orphaned finalized objects → delete after ORPHAN_MAX_AGE_MS (default 24 h)
+ *   - drive_items tombstones → delete their R2 objects, then the row, after
+ *     DRIVE_TOMBSTONE_RETENTION_DAYS (90 days)
  *
  * Call `startRetentionJobs()` once at server startup.
  */
@@ -22,8 +24,10 @@ const {
 } = require("@aws-sdk/client-s3");
 const {
   adminSupabase,
+  AppError,
   assertDbSuccess,
   env,
+  isConfigured,
   listObjects,
   deleteObjects,
   logError,
@@ -45,6 +49,8 @@ const MULTIPART_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;  // every 6 h
 const MULTIPART_MAX_AGE_MS = 48 * 60 * 60 * 1000;         // 48 h
 const ORPHAN_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;      // every 6 h
 const ORPHAN_MAX_AGE_MS = 24 * 60 * 60 * 1000;            // 24 h default N-days cutoff
+const DRIVE_TOMBSTONE_RETENTION_DAYS = 90;
+const DRIVE_TOMBSTONE_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000; // every 24 h
 const CANCEL_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;      // every 6 h
 
 // ── Nonce sweep ───────────────────────────────────────────────────────────────
@@ -360,6 +366,105 @@ async function sweepStaleOrphanObjects() {
   }
 }
 
+// ── Drive tombstone purge ────────────────────────────────────────────────────
+
+function tombstoneObjectKeys(row) {
+  const partnershipId = row.partnership_id;
+  const prefix = `uploads/${partnershipId}/`;
+  if (
+    partnershipId == null ||
+    typeof row.name !== "string" ||
+    !row.name.startsWith(prefix)
+  ) {
+    return null;
+  }
+
+  const keys = [row.name];
+  const thumbnail = row.metadata?.thumbnail;
+  if (
+    typeof thumbnail === "string" &&
+    thumbnail.startsWith(prefix) &&
+    thumbnail !== row.name
+  ) {
+    keys.push(thumbnail);
+  }
+  return keys;
+}
+
+async function purgeDriveTombstone(row) {
+  const keys = tombstoneObjectKeys(row);
+  if (!keys) {
+    throw new AppError({
+      errorKey: "SYS_FAIL_001",
+      message: "Tombstone original key is missing or outside the partnership prefix",
+    });
+  }
+
+  const deleted = await deleteObjects(keys);
+  if (deleted !== keys.length) {
+    throw new AppError({
+      errorKey: "SYS_FAIL_001",
+      message: `R2 deleted ${deleted} of ${keys.length} tombstone objects`,
+    });
+  }
+
+  const { error } = await adminSupabase
+    .from("drive_items")
+    .delete()
+    .eq("id", row.id)
+    .eq("deleted_at", row.deleted_at);
+  if (error) throw error;
+}
+
+async function sweepExpiredDriveTombstones() {
+  if (!isConfigured()) return; // R2 not configured — never purge rows alone
+
+  const cutoff = new Date(
+    Date.now() - DRIVE_TOMBSTONE_RETENTION_DAYS * 24 * 60 * 60 * 1000
+  ).toISOString();
+
+  let rows;
+  try {
+    rows =
+      (await readAllPages(
+        () =>
+          adminSupabase
+            .from("drive_items")
+            .select("id, partnership_id, name, metadata, deleted_at")
+            .not("deleted_at", "is", null)
+            .lt("deleted_at", cutoff),
+        "id"
+      )) ?? [];
+  } catch (err) {
+    await logError({
+      error: { message: err.message, name: err.name },
+      event: "retention.drive_tombstones.failed",
+      source: "drive_items",
+    });
+    return;
+  }
+
+  const counters = { purged: 0, failed: 0 };
+  for (const row of rows) {
+    try {
+      await purgeDriveTombstone(row);
+      counters.purged++;
+      logInfo("retention.drive_tombstones.purged", { itemId: row.id });
+    } catch (err) {
+      counters.failed++;
+      await logError({
+        error: { message: err.message, name: err.name },
+        event: "retention.drive_tombstones.failed",
+        itemId: row.id,
+      });
+    }
+  }
+
+  if (counters.purged > 0 || counters.failed > 0) {
+    logInfo("retention.drive_tombstones", counters);
+  }
+}
+
 // ── Startup & Lifecycle ───────────────────────────────────────────────────────
 
 let intervalIds = [];
@@ -384,6 +489,7 @@ async function startRetentionJobs() {
     sweepExpiredInvitations(),
     sweepSentNotifications(),
     sweepExpiredCancellations(),
+    sweepExpiredDriveTombstones(),
   ]);
 
   intervalIds = [
@@ -395,6 +501,7 @@ async function startRetentionJobs() {
     setInterval(sweepExpiredInvitations, INVITATION_SWEEP_INTERVAL_MS),
     setInterval(sweepSentNotifications, NOTIFICATION_OUTBOX_SWEEP_INTERVAL_MS),
     setInterval(sweepExpiredCancellations, CANCEL_SWEEP_INTERVAL_MS),
+    setInterval(sweepExpiredDriveTombstones, DRIVE_TOMBSTONE_SWEEP_INTERVAL_MS),
   ];
 
   logInfo("retention.started", {
@@ -402,9 +509,11 @@ async function startRetentionJobs() {
     userDeviceRetentionDays: USER_DEVICE_RETENTION_DAYS,
     invitationRetentionDays: INVITATION_RETENTION_DAYS,
     notificationOutboxRetentionDays: NOTIFICATION_OUTBOX_RETENTION_DAYS,
+    driveTombstoneRetentionDays: DRIVE_TOMBSTONE_RETENTION_DAYS,
     nonceSweepIntervalH: NONCE_SWEEP_INTERVAL_MS / 3_600_000,
     r2MultipartMaxAgeH: MULTIPART_MAX_AGE_MS / 3_600_000,
     r2OrphanMaxAgeH: ORPHAN_MAX_AGE_MS / 3_600_000,
+    driveTombstoneSweepIntervalH: DRIVE_TOMBSTONE_SWEEP_INTERVAL_MS / 3_600_000,
     invitationSweepIntervalH: INVITATION_SWEEP_INTERVAL_MS / 3_600_000,
     cancellationSweepIntervalH: CANCEL_SWEEP_INTERVAL_MS / 3_600_000,
   });
