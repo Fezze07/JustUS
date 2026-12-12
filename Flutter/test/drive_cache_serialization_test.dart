@@ -78,10 +78,14 @@ DriveItem _item(int id, String name) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(() {
+  setUp(() async {
     installMockSecureStorage();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
+    await CacheService.saveCheckpoint(
+      CacheService.kDriveLastSuccessfulSync,
+      DateTime.now().toUtc().toIso8601String(),
+    );
   });
 
   test(

@@ -28,6 +28,22 @@ class DriveRepository extends BaseRepository {
     });
   }
 
+  Future<ResultWrapper<List<int>>> fetchActiveDriveItemIds({
+    int limit = drivePageSize,
+    int offset = 0,
+  }) async {
+    return tryCall(() async {
+      final data = await sbClient
+          .from('v_drive_active_items')
+          .select('id')
+          .order('id', ascending: true)
+          .range(offset, offset + limit - 1)
+          .toList();
+
+      return data.map((d) => (d['id'] as num).toInt()).toList();
+    });
+  }
+
   Future<ResultWrapper<List<DriveItem>>> fetchDriveItemsIncremental({
     int limit = drivePageSize,
     int offset = 0,

@@ -7,6 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 /// cache-write test: the loop count was a magic number that silently under-ran
 /// whenever a production step added another `await`, turning a real ordering
 /// bug into a green test.
-Future<void> settleMicrotasks([int times = 50]) {
+Future<void> settleMicrotasks([int times = 100]) {
   return pumpEventQueue(times: times);
 }

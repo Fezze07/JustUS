@@ -58,6 +58,40 @@ void main() {
         '2026-02-01T00:00:00.000Z');
   });
 
+  test(
+      '41.11: the last-successful-sync timestamp is partnership scoped and '
+      'removed by the existing checkpoint-clearing operations', () async {
+    StorageService.setActivePartnership(5);
+    await CacheService.saveCheckpoint(
+      CacheService.kDriveLastSuccessfulSync,
+      '2026-02-01T00:00:00.000Z',
+    );
+
+    final p = await prefs();
+    expect(p.getString('chk_drive_last_successful_sync:5'), isNotNull);
+    expect(p.getString('chk_drive_last_successful_sync'), isNull);
+
+    await CacheService.clearAll();
+    expect(p.getString('chk_drive_last_successful_sync:5'), isNull);
+    expect(
+      await CacheService.getCheckpoint(CacheService.kDriveLastSuccessfulSync),
+      isNull,
+    );
+
+    StorageService.setActivePartnership(7);
+    await CacheService.saveCheckpoint(
+      CacheService.kDriveLastSuccessfulSync,
+      '2026-02-02T00:00:00.000Z',
+    );
+    await CacheService.purge(oldId: 7, newId: 9);
+
+    expect(p.getString('chk_drive_last_successful_sync:7'), isNull);
+    expect(
+      await CacheService.getCheckpoint(CacheService.kDriveLastSuccessfulSync),
+      isNull,
+    );
+  });
+
   test('F-SC8: savePartnershipId does not purge when the id is unchanged',
       () async {
     await StorageService.savePartnershipId(5);

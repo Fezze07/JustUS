@@ -63,6 +63,10 @@ Future<void> _pumpDrive(WidgetTester tester, List<DriveItem> items,
     await StorageService.saveDriveItems(items);
     await CacheService.saveCheckpoint(
         CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+    await CacheService.saveCheckpoint(
+      CacheService.kDriveLastSuccessfulSync,
+      DateTime.now().toUtc().toIso8601String(),
+    );
     await driveState.initialLoad();
     await settleMicrotasks();
   });

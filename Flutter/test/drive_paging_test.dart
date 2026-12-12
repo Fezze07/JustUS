@@ -79,10 +79,14 @@ DriveItem _item(int id, {int isFavorite = 0}) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(() {
+  setUp(() async {
     installMockSecureStorage();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
+    await CacheService.saveCheckpoint(
+      CacheService.kDriveLastSuccessfulSync,
+      DateTime.now().toUtc().toIso8601String(),
+    );
   });
 
   test('the first page is bounded and loadMore appends until a short page',

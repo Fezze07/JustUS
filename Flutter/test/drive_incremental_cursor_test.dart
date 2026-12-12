@@ -115,6 +115,47 @@ void main() {
     verify(() => filter.range(30, 44)).called(1);
   });
 
+  test('fetchActiveDriveItemIds selects only id in deterministic id order',
+      () async {
+    final client = _MockClient();
+    final from = _MockFrom();
+    final filter = _MockFilter(() => [
+          {'id': 1},
+          {'id': 2},
+        ]);
+
+    when(() => client.from('v_drive_active_items')).thenAnswer((_) => from);
+    when(() => from.select(any())).thenAnswer((_) => filter);
+    when(() => filter.order(any(), ascending: any(named: 'ascending')))
+        .thenAnswer((_) => filter);
+    when(() => filter.range(any(), any())).thenAnswer((_) => filter);
+
+    final result =
+        await DriveRepository(sbClient: client).fetchActiveDriveItemIds();
+
+    expect(result.valueOrNull, [1, 2]);
+    verify(() => from.select('id')).called(1);
+    verify(() => filter.order('id', ascending: true)).called(1);
+    verify(() => filter.range(0, DriveRepository.drivePageSize - 1)).called(1);
+  });
+
+  test('fetchActiveDriveItemIds honors the bounded page offset', () async {
+    final client = _MockClient();
+    final from = _MockFrom();
+    final filter = _MockFilter(() => const []);
+
+    when(() => client.from('v_drive_active_items')).thenAnswer((_) => from);
+    when(() => from.select(any())).thenAnswer((_) => filter);
+    when(() => filter.order(any(), ascending: any(named: 'ascending')))
+        .thenAnswer((_) => filter);
+    when(() => filter.range(any(), any())).thenAnswer((_) => filter);
+
+    await DriveRepository(sbClient: client)
+        .fetchActiveDriveItemIds(offset: 30);
+
+    verify(() => filter.range(30, 59)).called(1);
+  });
+
   test(
       'fetchFavoriteDriveItems filters by favorite and requests one bounded page',
       () async {

@@ -126,6 +126,10 @@ void main() {
     installMockPathProvider();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
+    await CacheService.saveCheckpoint(
+      CacheService.kDriveLastSuccessfulSync,
+      DateTime.now().toUtc().toIso8601String(),
+    );
     await MediaCacheService().clear();
   });
 

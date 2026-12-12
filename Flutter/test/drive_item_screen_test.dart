@@ -230,11 +230,15 @@ DriveItem _fileItem(int id, String filename) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(() {
+  setUp(() async {
     installMockSecureStorage();
     installMockPathProvider();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
+    await CacheService.saveCheckpoint(
+      CacheService.kDriveLastSuccessfulSync,
+      DateTime.now().toUtc().toIso8601String(),
+    );
     ApiService.readAccessTokenForTest = () => null;
     _audioCalls.clear();
     _pdfCalls.clear();

@@ -189,6 +189,10 @@ void main() {
     installMockPathProvider();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
+    await CacheService.saveCheckpoint(
+      CacheService.kDriveLastSuccessfulSync,
+      DateTime.now().toUtc().toIso8601String(),
+    );
     InstallationIdService.installationIdOverride = () async => 'install-id';
     await StorageService.saveUserId(1);
   });
