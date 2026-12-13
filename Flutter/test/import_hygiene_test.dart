@@ -42,6 +42,7 @@ const Set<String> _standalone = <String>{
   'lib/core/version/version_models.dart',
   'lib/features/auth/auth_models.dart',
   'lib/features/drive/drive_models.dart',
+  'lib/features/drive/drive_timeline_date_formatter.dart',
   'lib/features/games/game_models.dart',
   'lib/features/mood/mood_models.dart',
   'lib/shared/utils/date/app_date_utils.dart',

@@ -55,6 +55,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
    - [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart): UI-facing state facade for the gallery/favorites screens (messages, selection, upload flag); it delegates to [drive_sync_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_sync_coordinator.dart) (30-item drive paging, incremental sync, cache + checkpoints, media eviction), [drive_favorites_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_favorites_coordinator.dart) (independent favorites paging/cache/probe) and [drive_mutation_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_mutation_coordinator.dart) (optimistic deletions/favorites, reactions, R2 upload triggers).
    - [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart): Interacts with `v_drive_active_items` through explicit, deterministically ordered pages, plus `MediaService`.
    - [drive_timeline_projection.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_projection.dart): Stateless presentation projection that turns the loaded `DriveItem` collection into reusable monthly (`yyyy-MM`) and daily (`yyyy-MM-dd`) temporal groups for the timeline UI; it never touches repositories, providers, storage or network services.
+   - [drive_timeline_date_formatter.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_date_formatter.dart): Stateless locale-aware formatter for the timeline's month and day headings; it only formats the local dates produced by the projection.
    - [media_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart): Orchestrates MIME validation, pre-compression size checks, media compression, presigned URL acquisition, direct HTTP PUT to Cloudflare R2, thumbnail generation/upload for image and video items, and backend upload completion.
    - [compression_service.dart](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart): Performs image compression (~80% quality JPEG), video compression (MediumQuality), video first-frame extraction, and low-res thumbnail generation (~320 px JPEG).
    - [media_cache_manager.dart](file:///f:/JustUS/Flutter/lib/core/media/media_cache_manager.dart): Custom `CacheManager` intercepting R2 storage keys, acquiring fresh signed URLs from backend, and caching media files locally on disk for up to 30 days.
@@ -333,6 +334,14 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 - **Completeness**: each input item appears exactly once in the monthly projection and exactly once in the daily projection. Groups are created only for periods that contain items, and an empty input yields empty projections.
 - `createdAt` values are treated as valid Supabase timestamps: there is no invalid-date fallback, nullable group or `Undated` bucket.
 
+### Localized Date Labels
+
+- File: [drive_timeline_date_formatter.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_date_formatter.dart)
+- `DriveTimelineDateFormatter` is a stateless utility independent of the projection and the data layer: it does not parse timestamps, convert time zones or mutate the supplied date.
+- `formatMonth(DateTime date, String locale)` returns the `DateFormat.yMMMM(locale)` heading (for example `March 2026` / `marzo 2026`). `formatDay(DateTime date, String locale)` returns the `DateFormat.yMMMMEEEEd(locale)` heading with the weekday (for example `Thursday, March 5, 2026` / `giovedì 5 marzo 2026`).
+- Callers pass the active locale from `Localizations.localeOf(context).toLanguageTag()`. Only the supported `it` and `en` locales are used, and both come from the existing `intl` date symbols: no ARB entries, month/weekday catalogs or additional dependencies.
+- The formatter receives the local `periodStart` supplied by `DriveTimelineProjection` and formats it directly, preserving `intl`'s locale-specific ordering, punctuation, capitalization and names.
+
 ---
 
 ## Favorites & Emoji Reactions Subsystem
@@ -406,6 +415,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | PDF Viewing from Cache | **IMPLEMENTED** | `DriveItemScreen` downloads via `MediaCacheService().getFile` and renders the local file with `pdfx` `PdfView` (swipe pages, pinch zoom); the `PdfDocument` is closed on dispose and later opens reuse the cache entry |
 | Paginated Drive Sync & Checkpoints | **IMPLEMENTED** | 30-item deterministic pages; active and tombstone reads page to the short page; the shared checkpoint advances only after both reads, reconciliation and persistence |
 | Drive Timeline Projection | **IMPLEMENTED** | `DriveTimelineProjection.fromItems()` derives monthly (`yyyy-MM`) and daily (`yyyy-MM-dd`) groups from local `createdAt` values; newest-first groups and items, stable ties, no filtering or data-layer access |
+| Drive Timeline Date Labels | **IMPLEMENTED** | `DriveTimelineDateFormatter.formatMonth()` (`yMMMM`) and `formatDay()` (`yMMMMEEEEd`) use `intl` with the active locale; no ARB keys, catalogs or timezone conversion |
 | Incremental Tombstone Reconciliation | **IMPLEMENTED** | `v_drive_deleted_items` tombstones are deduplicated, removed from the drive/favorites lists and caches, and invalidate original/thumbnail media; realtime soft-delete UPDATEs and permanent DELETEs are batched by id and applied through `DriveState.applyTombstones`, tombstone-only bursts skip the full refresh, and in-flight IDs are buffered |
 | Paginated Favorites Subsystem | **IMPLEMENTED** | Dedicated 30-item `v_drive_active_items` pages filtered by `is_favorite` |
 | Emoji Reactions Subsystem | **IMPLEMENTED** | `public.drive_item_reactions` + `emoji_get_or_create` |
