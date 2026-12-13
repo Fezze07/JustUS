@@ -50,6 +50,7 @@ export 'package:justus/features/drive/drive_sync_coordinator.dart';
 export 'package:justus/features/drive/drive_timeline_controller.dart';
 export 'package:justus/features/drive/drive_timeline_date_formatter.dart';
 export 'package:justus/features/drive/drive_timeline_projection.dart';
+export 'package:justus/features/drive/widgets/drive_timeline_thumbnail.dart';
 export 'package:justus/core/realtime/drive_tombstone_batch.dart';
 export 'package:justus/features/drive/widgets/drive_upload_progress_banner.dart';
 export 'package:justus/features/mood/widgets/emoji_picker_sheet.dart';
