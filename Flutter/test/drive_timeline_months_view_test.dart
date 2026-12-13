@@ -1,0 +1,187 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'package:justus/all_imports.dart';
+import 'test_helpers/mock_path_provider.dart';
+
+DriveItem _item(
+  int id,
+  String createdAt, {
+  String type = 'image',
+  String? thumb,
+}) {
+  return DriveItem(
+    id: id,
+    type: type,
+    content: 'uploads/1/original-$id.bin',
+    metadata: thumb == null ? null : {'thumbnail': thumb},
+    createdAt: createdAt,
+    updatedAt: createdAt,
+    isFavorite: 0,
+  );
+}
+
+String _utc(int year, int month, int day) =>
+    DateTime.utc(year, month, day, 12).toIso8601String();
+
+List<DriveTimelineGroup> _months(List<DriveItem> items) =>
+    DriveTimelineProjection.fromItems(items).monthlyGroups;
+
+Widget _host(
+  Locale locale,
+  List<DriveTimelineGroup> groups, {
+  void Function(DriveItem)? onOpenItem,
+}) {
+  return MaterialApp(
+    theme: AppTheme.dark,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    locale: locale,
+    home: Scaffold(
+      body: CustomScrollView(
+        slivers: [
+          DriveTimelineMonthsView(
+            groups: groups,
+            onOpenItem: onOpenItem ?? (_) {},
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'https://example.supabase.co',
+      publishableKey: 'test-anon-key',
+    );
+  });
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    installMockPathProvider();
+  });
+
+  testWidgets('renders monthly sections with localized headings in order',
+      (tester) async {
+    final groups = _months([
+      _item(3, _utc(2026, 1, 20)),
+      _item(2, _utc(2026, 2, 10)),
+      _item(1, _utc(2026, 1, 5)),
+    ]);
+
+    await tester.pumpWidget(_host(const Locale('en'), groups));
+
+    expect(find.text('February 2026'), findsOneWidget);
+    expect(find.text('January 2026'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('February 2026')).dy,
+      lessThan(tester.getTopLeft(find.text('January 2026')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('item-2026-01-3'))).dx,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('item-2026-01-1'))).dx,
+      ),
+    );
+    expect(find.byType(DriveTimelineThumbnail), findsNWidgets(3));
+  });
+
+  testWidgets('uses the active locale for headings', (tester) async {
+    final groups = _months([_item(1, _utc(2026, 3, 5))]);
+
+    await tester.pumpWidget(_host(const Locale('it'), groups));
+
+    expect(find.text('marzo 2026'), findsOneWidget);
+    expect(find.text('March 2026'), findsNothing);
+  });
+
+  testWidgets('renders every item once under its month with stable keys',
+      (tester) async {
+    final groups = _months([
+      _item(1, _utc(2026, 1, 5)),
+      _item(2, _utc(2026, 1, 6)),
+      _item(3, _utc(2026, 2, 7)),
+    ]);
+
+    await tester.pumpWidget(_host(const Locale('en'), groups));
+
+    expect(find.byKey(const ValueKey('month-2026-01')), findsOneWidget);
+    expect(find.byKey(const ValueKey('month-2026-02')), findsOneWidget);
+    expect(find.byKey(const ValueKey('item-2026-01-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('item-2026-01-2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('item-2026-02-3')), findsOneWidget);
+    expect(find.byType(DriveTimelineThumbnail), findsNWidgets(3));
+  });
+
+  testWidgets('headings are non-interactive and cells open their item',
+      (tester) async {
+    final item = _item(7, _utc(2026, 1, 5));
+    DriveItem? opened;
+    final groups = _months([item]);
+
+    await tester.pumpWidget(
+      _host(const Locale('en'), groups, onOpenItem: (value) => opened = value),
+    );
+
+    expect(
+      find.ancestor(
+        of: find.text('January 2026'),
+        matching: find.byType(GestureDetector),
+      ),
+      findsNothing,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('item-2026-01-7')));
+
+    expect(identical(opened, item), isTrue);
+  });
+
+  testWidgets('renders thumbnails and static audio/PDF representations',
+      (tester) async {
+    final groups = _months([
+      _item(1, _utc(2026, 1, 5), thumb: 'uploads/1/image-thumb.jpg'),
+      _item(
+        2,
+        _utc(2026, 1, 6),
+        type: 'video',
+        thumb: 'uploads/1/video-thumb.jpg',
+      ),
+      _item(3, _utc(2026, 1, 7), type: 'audio'),
+      _item(4, _utc(2026, 1, 8), type: 'file'),
+    ]);
+
+    await tester.pumpWidget(_host(const Locale('en'), groups));
+
+    expect(find.byType(ProtectedNetworkImage), findsNWidgets(2));
+    expect(find.byIcon(Icons.audiotrack), findsOneWidget);
+    expect(find.byIcon(Icons.picture_as_pdf), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('empty projections render no sections and no nested scrollables',
+      (tester) async {
+    final groups = _months([
+      _item(1, _utc(2026, 1, 5)),
+    ]).where((group) => false).toList();
+    final emptyGroup = DriveTimelineGroup(
+      key: '2026-01',
+      periodStart: DateTime(2026),
+      items: const [],
+    );
+
+    await tester.pumpWidget(_host(const Locale('en'), [emptyGroup]));
+    await tester.pumpWidget(_host(const Locale('en'), groups));
+
+    expect(find.text('January 2026'), findsNothing);
+    expect(find.byType(DriveTimelineThumbnail), findsNothing);
+    expect(find.byType(SliverGrid), findsNothing);
+    expect(find.byType(Scrollable), findsOneWidget);
+  });
+}
