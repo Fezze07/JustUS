@@ -609,3 +609,1082 @@
   - Devices within the 90-day window continue using normal incremental synchronization without full ID scans.
   - No `last_app_open_at`, general cache reset, persistent tombstone cache, duplicate checkpoint or additional synchronization service is introduced.
   - Relevant Flutter tests pass and documentation reflects the offline-recovery behavior.
+
+# Phase 42 — Drive Timeline Grid (🟠 HIGH / 🟡 MEDIUM)
+
+### 42.1 Add the Drive Timeline Date Projection (🟡 MEDIUM)
+- **Sources**:
+  - Approved Drive Timeline specification — temporal grouping and ordering rules.
+  - `docs/features/shared-drive/doc.md:49-59` — Current Drive frontend architecture.
+- **Files**:
+  - `Flutter/lib/features/drive/drive_timeline_projection.dart` (new).
+  - `Flutter/lib/all_imports.dart` (generated export).
+  - `Flutter/test/drive_timeline_projection_test.dart` (new).
+  - `docs/features/shared-drive/doc.md`.
+- **Defect**:
+  - The current Drive implementation has no dedicated projection capable of transforming the already-loaded `DriveItem` collection into reusable monthly and daily timeline groups.
+  - Date parsing, temporal grouping and chronological ordering must not be duplicated across the future timeline widgets.
+  - The existing `compareDriveItems()` also uses `id` as a secondary sorting criterion, which must not become an additional ordering rule in the new timeline projection.
+- **Fix**:
+  1. Create `drive_timeline_projection.dart` as a dedicated, stateless presentation-layer component. It must consume the existing `DriveItem` collection and produce reusable monthly and daily projections without accessing repositories, providers, storage or network services.
+  2. Introduce a reusable temporal group model containing:
+     - A stable period key.
+     - The corresponding local period-start `DateTime`.
+     - The `DriveItem` references belonging to that period.
+  3. Introduce `DriveTimelineProjection` with a single construction entry point that produces both:
+     - **Monthly groups**: one group per calendar month, identified by `yyyy-MM`.
+     - **Daily groups**: one group per calendar day, identified by `yyyy-MM-dd`.
+  4. Parse each item's `createdAt` using `DateTime.parse(item.createdAt).toLocal()` before extracting its calendar year, month and day. Supabase generates these timestamps, so treat them as valid and do not introduce invalid-date fallbacks, nullable date groups or an `Undated` category.
+  5. Apply temporal grouping exclusively using the locally converted `createdAt` values. Do not use `updatedAt`, item IDs, upload order or other metadata to determine group membership.
+  6. Order both monthly and daily groups chronologically from newest to oldest. Order items inside each group by `createdAt` descending. Preserve the incoming relative order when timestamps are identical rather than introducing an additional sorting criterion.
+  7. Ensure every input item appears exactly once in the monthly projection and exactly once in the daily projection, preserving its original `DriveItem` data. Do not filter media types inside the projection; filtering will be applied by the Drive screen before grouping.
+  8. Do not generate empty groups or create a group when no items belong to its period. An empty input collection must produce empty monthly and daily projections.
+  9. Keep the existing `DriveItem`, `DriveRepository`, `DriveState` and `DriveSyncCoordinator` implementations unchanged. Do not introduce additional models for stored media, queries, RPCs, endpoints, caching or synchronization.
+  10. Run `dart tool/generate_imports.dart` from `Flutter/` to regenerate the application import barrel instead of editing `all_imports.dart` manually.
+  11. Create `Flutter/test/drive_timeline_projection_test.dart` covering:
+      - Correct monthly grouping across multiple calendar months.
+      - Correct daily grouping across multiple calendar days.
+      - Stable `yyyy-MM` and `yyyy-MM-dd` keys, including zero-padded month and day values.
+      - Local timezone conversion before determining month and day boundaries.
+      - Descending chronological ordering of groups and their items.
+      - Preservation of incoming order when multiple items have identical `createdAt` timestamps.
+      - Every input item appearing exactly once in each projection.
+      - Empty input producing no temporal groups.
+      - Preservation of the original `DriveItem` references and their data.
+  12. Update `docs/features/shared-drive/doc.md` to document the new projection component, its input/output contract, local-time conversion, stable period keys, ordering rules and separation from the existing data layer.
+- **Acceptance**:
+  - `DriveTimelineProjection` produces independent monthly and daily projections from the existing `DriveItem` collection.
+  - Monthly groups use stable `yyyy-MM` keys and daily groups use stable `yyyy-MM-dd` keys.
+  - All temporal grouping and ordering use `createdAt` after local timezone conversion.
+  - Both projections are ordered newest first, with equal timestamps preserving their incoming relative order.
+  - Every input item appears exactly once in each projection, without duplicated items or empty groups.
+  - The projection does not modify, copy into alternative media models or otherwise mutate existing `DriveItem` data.
+  - Date-invalid handling and an `Undated` group are not introduced.
+  - No repository, state management, synchronization, database, network or caching behavior changes.
+  - `dart tool/generate_imports.dart` completes successfully and the generated barrel exports the new projection.
+  - `flutter analyze` reports no issues.
+  - `flutter test test/drive_timeline_projection_test.dart` passes.
+  - `docs/features/shared-drive/doc.md` accurately documents the new projection architecture.
+
+### 42.2 Add Localized Drive Timeline Date Labels (🟡 MEDIUM)
+- **Dependencies**:
+  - 42.1 — Add the Drive Timeline Date Projection.
+- **Sources**:
+  - `Flutter/l10n.yaml` — Supported locales (`it`, `en`) and localization configuration.
+  - `Flutter/pubspec.yaml` — Existing `intl` dependency.
+  - `Flutter/lib/features/mood/screens/mood_screen.dart:339-343` — Existing locale-aware `DateFormat` usage.
+  - `docs/app/localization/doc.md` — Current Flutter localization architecture.
+  - `docs/features/shared-drive/doc.md:49-59` — Current Drive frontend architecture.
+- **Files**:
+  - `Flutter/lib/features/drive/drive_timeline_date_formatter.dart` (new).
+  - `Flutter/lib/all_imports.dart` (generated export).
+  - `Flutter/test/drive_timeline_date_formatter_test.dart` (new).
+  - `docs/features/shared-drive/doc.md`.
+- **Defect**:
+  - The new Drive Timeline projection provides local temporal group dates, but there is no dedicated formatter defining how monthly and daily group headings should be displayed.
+  - Formatting these labels independently inside different timeline widgets would duplicate date-formatting logic and risk inconsistent localization.
+  - The application already supports Italian and English, but the new timeline headings must respect the currently selected application language.
+- **Fix**:
+  1. Create `drive_timeline_date_formatter.dart` as a stateless presentation utility dedicated to Drive Timeline date labels.
+  2. Implement two formatting methods:
+     - `formatMonth(DateTime date, String locale)` — formats month headings using the localized `yMMMM` date skeleton.
+     - `formatDay(DateTime date, String locale)` — formats daily headings using the localized `yMMMMEEEEd` date skeleton, including the weekday.
+  3. Use `DateFormat` from the existing `intl` dependency. Rely on its locale-specific formatting patterns rather than manually assembling date strings or maintaining separate month and weekday translations.
+  4. Accept the active locale explicitly through the formatter API. Timeline widgets must obtain it from `Localizations.localeOf(context).toLanguageTag()` and pass it to the relevant formatting method.
+  5. Preserve the locale-specific ordering, punctuation, capitalization and month/weekday names supplied by `intl`. Do not manually capitalize or transform the formatted output.
+  6. Format the `DateTime` supplied by the timeline projection directly. The projection already converts `createdAt` into local time, so the formatter must not parse timestamps, perform another timezone conversion or modify the supplied date.
+  7. Keep this component independent of `DriveRepository`, `DriveState`, `DriveSyncCoordinator`, storage, networking and UI widgets. It must not store localized labels in the temporal projection or mutate its group dates.
+  8. Do not introduce additional localization dependencies, manually maintained month-name lists or new ARB entries. The existing `intl` date symbols already provide the localized labels for the supported locales.
+  9. Ensure the generated application import barrel exports the new formatter. Run `dart tool/generate_imports.dart` from `Flutter/`; do not edit `all_imports.dart` manually.
+  10. Create `Flutter/test/drive_timeline_date_formatter_test.dart` covering:
+      - Correct monthly formatting in Italian and English.
+      - Correct daily formatting in Italian and English, including localized weekday names.
+      - Inclusion of the year in both monthly and daily labels.
+      - Locale changes producing the corresponding localized output.
+      - Formatting preserving the supplied local calendar date without additional timezone conversion.
+  11. Update `docs/features/shared-drive/doc.md` to document the formatter, its two methods, supported locales, locale-selection mechanism and separation from the date projection.
+- **Acceptance**:
+  - Monthly labels use the localized `yMMMM` format.
+  - Daily labels use the localized `yMMMMEEEEd` format.
+  - Italian and English labels are correctly formatted using the existing `intl` localization data.
+  - Timeline widgets can format labels using the currently selected application locale.
+  - The formatter does not parse timestamps, perform timezone conversions or mutate supplied dates.
+  - Formatting logic is centralized and is not duplicated inside timeline widgets.
+  - No new ARB entries, localization dependencies, date-name catalogs or localization state mechanisms are introduced.
+  - Existing Drive projection and data-layer behavior remains unchanged.
+  - `dart tool/generate_imports.dart` completes successfully and the generated barrel exports the formatter.
+  - `flutter analyze` reports no issues.
+  - `flutter test test/drive_timeline_date_formatter_test.dart` passes.
+  - `docs/features/shared-drive/doc.md` accurately documents the localized date-formatting component.
+
+  ### 42.3 Introduce the Drive Timeline View Controller (🟡 MEDIUM)
+- **Dependencies**:
+  - None. The controller owns timeline navigation state independently of date projection and date formatting.
+- **Sources**:
+  - Approved Drive Timeline specification — Three-level navigation, initial Days level and one-level-at-a-time zoom transitions.
+  - `Flutter/lib/features/drive/drive_screen.dart` — Current Drive screen state ownership.
+  - `Flutter/lib/features/drive/drive_state.dart` — Existing separation between UI-facing state and dedicated coordinators.
+  - `docs/features/shared-drive/doc.md:49-59` — Current Drive frontend architecture.
+- **Files**:
+  - `Flutter/lib/features/drive/drive_timeline_controller.dart` (new).
+  - `Flutter/lib/all_imports.dart` (generated export).
+  - `Flutter/test/drive_timeline_controller_test.dart` (new).
+  - `docs/features/shared-drive/doc.md`.
+- **Defect**:
+  - The Drive implementation has no dedicated state controller for navigating between the three planned Timeline levels.
+  - Implementing zoom transitions directly inside `DriveScreen` would mix navigation state with screen rendering and make the transition rules difficult to test independently.
+  - Timeline navigation needs a single source of truth so future pinch gestures and the bottom level slider can operate on the same state.
+- **Fix**:
+  1. Create `drive_timeline_controller.dart` containing:
+     - `DriveTimelineLevel` enum with exactly three values: `months`, `days` and `photos`.
+     - `DriveTimelineController`, extending Flutter's `ChangeNotifier`.
+  2. Make `days` the controller's initial level.
+  3. Expose a read-only `level` getter for the currently selected timeline level. Do not expose a public mutable level field.
+  4. Implement `zoomIn()` with exactly one transition per invocation:
+     - `months` → `days`.
+     - `days` → `photos`.
+     - `photos` → remains `photos`.
+  5. Implement `zoomOut()` with exactly one transition per invocation:
+     - `photos` → `days`.
+     - `days` → `months`.
+     - `months` → remains `months`.
+  6. Make both transition methods return `true` when the level changes and `false` when the controller is already at the corresponding boundary.
+  7. Call `notifyListeners()` exactly once after each successful transition. Boundary operations must not notify listeners.
+  8. Keep the controller independent of `DriveState`, repositories, providers, storage, network services, temporal projection models and localized date formatting. It owns only the current navigation level.
+  9. Do not store selected dates, temporal group keys, selected items or scroll offsets in this controller. Temporal context and scroll-position preservation belong to a separate implementation item.
+  10. Do not integrate the controller into `DriveScreen` yet. Screen integration and controller lifecycle ownership belong to the dedicated integration item.
+  11. Do not add slider-specific arbitrary-level setters in this item. Slider synchronization will be implemented separately while preserving the same level state.
+  12. Ensure the generated application import barrel exports the new controller. Run `dart tool/generate_imports.dart` from `Flutter/`; do not edit `all_imports.dart` manually.
+  13. Create `Flutter/test/drive_timeline_controller_test.dart` covering:
+      - Initial level being `days`.
+      - `months` → `days` → `photos` through consecutive zoom-in calls.
+      - `photos` → `days` → `months` through consecutive zoom-out calls.
+      - Zooming beyond either boundary leaving the level unchanged.
+      - Correct boolean return values for successful and blocked transitions.
+      - Exactly one listener notification for each successful transition.
+      - No listener notification when a transition is blocked by a boundary.
+      - Independent controller instances maintaining independent navigation state.
+  14. Update `docs/features/shared-drive/doc.md` to document the controller, its three levels, initial state, transition rules and separation from `DriveState` and temporal context management.
+- **Acceptance**:
+  - `DriveTimelineController` exposes exactly the three approved timeline levels.
+  - Its initial level is `days`.
+  - Each zoom operation moves exactly one level and never skips an intermediate level.
+  - Boundary operations leave the current level unchanged and return `false`.
+  - Successful transitions return `true` and notify listeners exactly once.
+  - No date selection, temporal context or scroll-position state is introduced.
+  - No repository, synchronization, caching, network or existing `DriveState` behavior changes.
+  - `DriveScreen` remains untouched until its dedicated integration item.
+  - `dart tool/generate_imports.dart` completes successfully and the generated barrel exports the controller.
+  - `flutter analyze` reports no issues.
+  - `flutter test test/drive_timeline_controller_test.dart` passes.
+  - `docs/features/shared-drive/doc.md` accurately documents the new controller.
+
+  ### 42.4 Create a Protected Drive Timeline Thumbnail Widget (🟡 MEDIUM)
+- **Sources**:
+  - Approved Drive Timeline specification — Protected thumbnail rendering, lazy loading, cache reuse and original-media loading boundaries.
+  - `Flutter/lib/features/drive/widgets/drive_grid_item.dart` — Existing Drive media-type rendering and thumbnail placeholders.
+  - `Flutter/lib/shared/widgets/protected_network_image.dart` — Existing authenticated image loading, cache pinning and resource release.
+  - `Flutter/lib/core/media/media_cache_service.dart` — Shared media cache acquisition, invalidation and release.
+  - `Flutter/lib/core/media/media_cache_manager.dart` — Existing protected-media cache manager.
+  - `Flutter/test/drive_grid_item_test.dart` — Existing thumbnail rendering and fallback test conventions.
+  - `Flutter/test/protected_network_image_test.dart` — Existing protected image authentication and cache tests.
+  - `docs/features/shared-drive/doc.md` — Current Drive frontend architecture.
+  - `docs/app/storage-and-caching/doc.md` — Existing shared media-cache architecture.
+- **Files**:
+  - `Flutter/lib/features/drive/widgets/drive_timeline_thumbnail.dart` (new).
+  - `Flutter/lib/all_imports.dart` (generated export).
+  - `Flutter/test/drive_timeline_thumbnail_test.dart` (new).
+  - `docs/features/shared-drive/doc.md`.
+  - `docs/app/storage-and-caching/doc.md`.
+- **Defect**:
+  - The current Drive grid has its own thumbnail rendering implementation, while the existing `ProtectedNetworkImage` already provides a reusable component for authenticated media loading and cache lifecycle management.
+  - The new Timeline needs a dedicated thumbnail widget that reuses the established protected-media infrastructure without duplicating authentication, caching or download logic.
+  - Image and video items must never fall back to their full-size original media when a thumbnail is missing.
+- **Fix**:
+  1. Create `drive_timeline_thumbnail.dart` containing a dedicated, stateless `DriveTimelineThumbnail` widget.
+  2. Accept an existing `DriveItem` as the required input. Do not introduce alternative media models or copy the item's stored metadata into another representation.
+  3. Render image and video thumbnails using `item.contentThumb` and the existing `ProtectedNetworkImage` widget.
+  4. Pass the original thumbnail storage key directly to `ProtectedNetworkImage`. Let that component handle protected URL resolution, authentication headers, cache acquisition and release.
+  5. Use `BoxFit.cover` so thumbnails fill the grid cells without distorting their aspect ratio.
+  6. When an image or video has no `contentThumb`, display a type-appropriate placeholder. Never fall back to `item.content` or request the original media as a thumbnail.
+  7. Preserve static media representations for non-image types:
+     - **Audio**: display the existing audio icon and information-surface styling.
+     - **PDF**: display the existing PDF icon and neutral placeholder styling.
+  8. Provide consistent loading and error placeholders for protected image requests, reusing the existing Drive visual conventions and theme palette.
+  9. Keep the widget responsible exclusively for thumbnail and placeholder rendering. Do not add tap navigation, favorite indicators, video overlays, date headers, selection state or timeline-level navigation; those belong to the parent timeline components.
+  10. Do not introduce direct `CachedNetworkImage` usage, custom HTTP requests, new cache managers, prefetching services or additional media-download logic. Reuse `ProtectedNetworkImage`, `MediaCacheService` and `MediaCacheManager`.
+  11. Keep thumbnail loading lazy: the widget must request media only when its image component is mounted. Do not proactively download thumbnails for off-screen items.
+  12. Do not modify the existing `DriveGridItem` implementation or change the current Drive screen in this item.
+  13. Ensure the generated application import barrel exports the new widget. Run `dart tool/generate_imports.dart` from `Flutter/`; do not edit `all_imports.dart` manually.
+  14. Create `Flutter/test/drive_timeline_thumbnail_test.dart` covering:
+      - Image items rendering their generated thumbnail through `ProtectedNetworkImage`.
+      - Video items rendering their generated thumbnail without initializing a video player.
+      - Image items without thumbnails displaying their placeholder.
+      - Video items without thumbnails displaying their placeholder.
+      - Missing thumbnails never falling back to the original media key.
+      - Audio items displaying the existing static audio representation without requesting network media.
+      - PDF items displaying the existing static PDF representation without requesting network media.
+      - Protected thumbnail rendering reusing the existing `MediaCacheService` manager and cache key.
+      - Replacing an item's thumbnail updating the protected image source without retaining the previous thumbnail.
+  15. Update `docs/features/shared-drive/doc.md` to document the new widget, supported media types, thumbnail-only behavior and relationship with `ProtectedNetworkImage`.
+  16. Update `docs/app/storage-and-caching/doc.md` to include `DriveTimelineThumbnail` as a consumer of the existing protected-media cache, without documenting or introducing another cache policy.
+- **Acceptance**:
+  - `DriveTimelineThumbnail` renders image and video thumbnails exclusively through `ProtectedNetworkImage`.
+  - Thumbnail requests use the existing protected-media authentication and shared cache infrastructure.
+  - Original media is never downloaded or displayed as a fallback thumbnail.
+  - Missing thumbnails display the appropriate existing type placeholder.
+  - Audio and PDF items remain static representations and do not trigger media downloads.
+  - Thumbnail loading remains lazy and does not introduce proactive prefetching.
+  - Cache pinning and release remain owned by `ProtectedNetworkImage`.
+  - No new cache manager, network implementation, media model or download service is introduced.
+  - Existing `DriveGridItem` and `DriveScreen` behavior remains unchanged.
+  - `dart tool/generate_imports.dart` completes successfully and the generated barrel exports the widget.
+  - `flutter analyze` reports no issues.
+  - `flutter test test/drive_timeline_thumbnail_test.dart` passes.
+  - Both documentation files accurately describe the new widget and its use of the existing media-cache architecture.
+
+  ### 42.5 Implement the Continuous Monthly Timeline Grid (🟡 MEDIUM)
+- **Dependencies**:
+  - 42.1 — Add the Drive Timeline Date Projection.
+  - 42.2 — Add Localized Drive Timeline Date Labels.
+  - 42.4 — Create a Protected Drive Timeline Thumbnail Widget.
+- **Sources**:
+  - Approved Drive Timeline specification — Continuous grid, monthly grouping and non-interactive temporal headers.
+  - `Flutter/lib/features/drive/screens/drive_screen.dart:222-278` — Existing three-column Drive grid.
+  - `Flutter/lib/features/drive/widgets/drive_grid_item.dart` — Existing media rendering and interaction conventions.
+  - `Flutter/lib/features/drive/drive_models.dart` — Existing `DriveItem` model.
+  - `docs/features/shared-drive/doc.md:49-59` — Current Drive frontend architecture.
+- **Files**:
+  - `Flutter/lib/features/drive/widgets/drive_timeline_months_view.dart` (new).
+  - `Flutter/lib/all_imports.dart` (generated export).
+  - `Flutter/test/drive_timeline_months_view_test.dart` (new).
+  - `docs/features/shared-drive/doc.md`.
+- **Defect**:
+  - The current Drive screen renders loaded media in a flat grid without temporal sections.
+  - The monthly Timeline needs localized month headings and directly associated media grids within one continuous scrolling experience.
+  - Month headings must remain informational rather than becoming interactive collections or cards.
+- **Fix**:
+  1. Create `drive_timeline_months_view.dart` containing a dedicated `DriveTimelineMonthsView` widget.
+  2. Accept the monthly groups produced by `DriveTimelineProjection` and a callback for opening the original `DriveItem`.
+  3. Render groups in their supplied order, with each month containing a localized heading, a visual divider and its media grid. Do not duplicate date parsing, grouping, sorting or filtering.
+  4. Format headings through `DriveTimelineDateFormatter.formatMonth()`, passing the group's local period-start date and the active locale from `Localizations.localeOf(context).toLanguageTag()`.
+  5. Preserve the existing three-column grid geometry: 6 px main-axis spacing, 6 px cross-axis spacing and 16 px horizontal padding.
+  6. Compose all month sections as slivers within the parent scrollable. Do not introduce nested independent scroll views.
+  7. Keep headings non-interactive. Render media cells through `DriveTimelineThumbnail`, preserving original `DriveItem` references. Only media cells respond to taps, invoking the supplied callback with the corresponding item and preserving the existing `drive_openTooltip` accessibility convention.
+  8. Use stable keys based on the monthly projection's `yyyy-MM` key and each item's `DriveItem.id`.
+  9. Do not render empty monthly sections. Leave empty-state handling to the caller.
+  10. Keep the widget independent of `DriveState`, repositories, providers, storage, networking, pagination and synchronization. Do not integrate it into `DriveScreen` yet or implement other Timeline levels, navigation, zoom, slider controls or scroll-position preservation.
+  11. Run `dart tool/generate_imports.dart` from `Flutter/` to regenerate the application import barrel. Do not edit `all_imports.dart` manually.
+  12. Create `Flutter/test/drive_timeline_months_view_test.dart` covering:
+      - Multiple monthly sections, localized headings in Italian and English, and preservation of projection and item order.
+      - Every item appearing exactly once under its corresponding month.
+      - Non-interactive headings and correct media-cell callback behavior.
+      - Image/video thumbnail reuse and static audio/PDF representations.
+      - Stable section and item keys.
+      - Empty projections producing no sections and no nested independent scroll views.
+  13. Update `docs/features/shared-drive/doc.md` to document the widget, sliver composition, grid geometry, localized headings, media rendering and separation from state management and pagination.
+- **Acceptance**:
+  - Every non-empty monthly projection group renders exactly once, in newest-first order, with its original items and order preserved.
+  - Month headings display the localized month and year and remain non-interactive.
+  - All sections participate in one continuous vertical scrolling experience using the existing three-column geometry.
+  - Media interaction and thumbnail rendering reuse the existing callback and protected-media infrastructure.
+  - No empty sections, duplicated grouping logic, nested scroll views or data-layer dependencies are introduced.
+  - `DriveScreen` and existing Drive data-layer behavior remain unchanged.
+  - `dart tool/generate_imports.dart` completes successfully and exports the new widget.
+  - `flutter analyze` reports no issues.
+  - `flutter test test/drive_timeline_months_view_test.dart` passes.
+  - `docs/features/shared-drive/doc.md` accurately documents the implementation.
+
+### 42.6 Implement the Continuous Daily Timeline Grid (🟡 MEDIUM)
+- **Dependencies**:
+  - 42.1 — Add the Drive Timeline Date Projection.
+  - 42.2 — Add Localized Drive Timeline Date Labels.
+  - 42.4 — Create a Protected Drive Timeline Thumbnail Widget.
+- **Sources**:
+  - Approved Drive Timeline specification — Daily grouping, continuous scrolling and non-interactive temporal headers.
+  - `Flutter/lib/features/drive/screens/drive_screen.dart:222-278` — Existing three-column Drive grid.
+  - `Flutter/lib/features/drive/widgets/drive_grid_item.dart` — Existing media rendering and interaction conventions.
+  - `Flutter/lib/features/drive/drive_models.dart` — Existing `DriveItem` model.
+  - `docs/features/shared-drive/doc.md:49-59` — Current Drive frontend architecture.
+- **Files**:
+  - `Flutter/lib/features/drive/widgets/drive_timeline_days_view.dart` (new).
+  - `Flutter/lib/all_imports.dart` (generated export).
+  - `Flutter/test/drive_timeline_days_view_test.dart` (new).
+  - `docs/features/shared-drive/doc.md`.
+- **Defect**:
+  - The current Drive implementation has no daily Timeline view capable of displaying media grouped by calendar day.
+  - The daily level needs localized weekday and date headings within one continuous scrolling experience.
+  - Daily sections must follow the same visual and interaction conventions as the monthly Timeline without duplicating temporal grouping or thumbnail-loading logic.
+- **Fix**:
+  1. Create `drive_timeline_days_view.dart` containing a dedicated `DriveTimelineDaysView` widget.
+  2. Accept the daily groups produced by `DriveTimelineProjection` and a callback for opening the original `DriveItem`. Reuse the temporal group model introduced in 42.1.
+  3. Render groups in their supplied order, with each day containing a localized heading, visual divider and media grid. Do not duplicate date parsing, grouping, sorting or filtering.
+  4. Format headings through `DriveTimelineDateFormatter.formatDay()`, passing the group's local period-start date and the active locale from `Localizations.localeOf(context).toLanguageTag()`. Display the weekday, month and year.
+  5. Preserve the existing three-column grid geometry: 6 px main-axis spacing, 6 px cross-axis spacing and 16 px horizontal padding. Maintain consistent heading typography, spacing and divider styling with the monthly Timeline.
+  6. Compose all daily sections as slivers within the parent scrollable. Do not introduce nested independent scroll views.
+  7. Keep headings non-interactive. Render media cells through `DriveTimelineThumbnail`, preserving original `DriveItem` references. Only media cells respond to taps, invoking the supplied callback with the corresponding item and preserving the existing `drive_openTooltip` accessibility convention.
+  8. Use stable keys based on the daily projection's `yyyy-MM-dd` key and each item's `DriveItem.id`.
+  9. Do not render empty daily sections. Leave empty-state handling to the caller.
+  10. Keep the widget independent of `DriveState`, repositories, providers, storage, networking, pagination and synchronization. Do not integrate it into `DriveScreen` yet or implement the selected-day Photos view, navigation, zoom, pinch gestures, slider controls or scroll-position preservation.
+  11. Run `dart tool/generate_imports.dart` from `Flutter/` to regenerate the application import barrel. Do not edit `all_imports.dart` manually.
+  12. Create `Flutter/test/drive_timeline_days_view_test.dart` covering:
+      - Multiple daily sections with localized Italian and English headings, including correct weekday, month and year.
+      - Preservation of projection and item order, with every item appearing exactly once under its corresponding day.
+      - Non-interactive headings and correct media-cell callback behavior.
+      - Image/video thumbnail reuse and static audio/PDF representations.
+      - Stable section and item keys.
+      - Empty projections producing no sections and no nested independent scroll views.
+  13. Update `docs/features/shared-drive/doc.md` to document the daily Timeline widget, sliver composition, grid geometry, localized weekday headings, media rendering and separation from state management and pagination.
+- **Acceptance**:
+  - Every non-empty daily projection group renders exactly once, in newest-first order, with its original items and order preserved.
+  - Daily headings display the localized weekday, month and year and remain non-interactive.
+  - All sections participate in one continuous vertical scrolling experience using the same three-column geometry as the monthly Timeline.
+  - Media interaction and thumbnail rendering reuse the existing callback and protected-media infrastructure.
+  - No empty sections, duplicated grouping logic, nested scroll views or data-layer dependencies are introduced.
+  - The monthly Timeline implementation and existing Drive data-layer behavior remain unchanged.
+  - `dart tool/generate_imports.dart` completes successfully and exports the new widget.
+  - `flutter analyze` reports no issues.
+  - `flutter test test/drive_timeline_days_view_test.dart` passes.
+  - `docs/features/shared-drive/doc.md` accurately documents the implementation.
+
+  ### 42.7 Implement the Selected-Day Photos Grid (🟡 MEDIUM)
+- **Dependencies**:
+  - 42.1 — Add the Drive Timeline Date Projection.
+  - 42.2 — Add Localized Drive Timeline Date Labels.
+  - 42.4 — Create a Protected Drive Timeline Thumbnail Widget.
+- **Sources**:
+  - Approved Drive Timeline specification — Photos level displays the media belonging to one selected day using larger thumbnails.
+  - `Flutter/lib/features/drive/screens/drive_screen.dart:222-278` — Existing Drive grid composition and scrolling conventions.
+  - `Flutter/lib/features/drive/widgets/drive_grid_item.dart` — Existing media rendering and interaction conventions.
+  - `Flutter/lib/features/drive/drive_models.dart` — Existing `DriveItem` model and thumbnail metadata.
+  - `Flutter/lib/shared/widgets/protected_network_image.dart` — Existing protected thumbnail rendering and cache lifecycle.
+  - `docs/features/shared-drive/doc.md:49-59` — Current Drive frontend architecture.
+- **Files**:
+  - `Flutter/lib/features/drive/widgets/drive_timeline_photos_view.dart` (new).
+  - `Flutter/lib/all_imports.dart` (generated export).
+  - `Flutter/test/drive_timeline_photos_view_test.dart` (new).
+  - `docs/features/shared-drive/doc.md`.
+- **Defect**:
+  - The Drive implementation has no dedicated Photos-level view for displaying all media belonging to one selected calendar day.
+  - The closest Timeline level needs larger thumbnails than the monthly and daily grids while preserving the original media order and protected-media infrastructure.
+  - The selected-day content must be rendered independently of navigation and selection logic so temporal context management does not become coupled to thumbnail rendering.
+- **Fix**:
+  1. Create `drive_timeline_photos_view.dart` containing a dedicated `DriveTimelinePhotosView` widget.
+  2. Accept the selected daily temporal group produced by `DriveTimelineProjection` and a required callback for opening a `DriveItem`.
+  3. Reuse the temporal group model introduced in 42.1. Do not introduce another date-group model or convert existing `DriveItem` instances into alternative media representations.
+  4. Render exclusively the items belonging to the supplied daily group. Do not combine items from other days or independently parse dates, regroup items, sort items or apply media filters inside this widget.
+  5. Display one localized date heading for the selected day using `DriveTimelineDateFormatter.formatDay()`, passing the group's local period-start date and the active application locale obtained from `Localizations.localeOf(context).toLanguageTag()`.
+  6. Display the selected day's media in a two-column grid so each thumbnail is visibly larger than the three-column monthly and daily grids.
+  7. Preserve the existing grid spacing conventions:
+     - 6 px main-axis spacing.
+     - 6 px cross-axis spacing.
+     - 16 px horizontal padding.
+     - Consistent square media cells using `BoxFit.cover` for image content.
+  8. Render every media cell using `DriveTimelineThumbnail`, passing the original `DriveItem` reference without creating an alternative media model.
+  9. Preserve the existing media-type behavior:
+     - **Images**: display their protected generated thumbnails.
+     - **Videos**: display their protected generated thumbnails without initializing a video player.
+     - **Audio**: display the existing static audio representation.
+     - **PDF**: display the existing static PDF representation.
+     Never load full-size original media inside the Photos grid.
+  10. Make only media cells interactive. Tapping a cell must invoke the supplied callback with the corresponding original `DriveItem`. Preserve an accessible button semantic for opening the media item, following the existing `drive_openTooltip` convention.
+  11. Preserve the input group's item order exactly. Do not introduce additional ordering criteria or reorder items by IDs.
+  12. Use stable keys for the selected day based on its `yyyy-MM-dd` projection key and stable item keys based on each `DriveItem.id`.
+  13. Keep the widget independent of `DriveState`, repositories, providers, storage, network services, pagination and synchronization. It must render only the selected group supplied by its caller.
+  14. Compose the date heading and media grid as slivers compatible with the parent Timeline scrollable. Do not introduce a nested independent scroll view.
+  15. Do not implement the logic that determines which day is selected from the current scroll position. The caller must supply the already-selected daily group; selection through the visible `DriveItem` reference belongs to the temporal-context navigation item.
+  16. Do not implement zoom transitions, pinch gestures, slider controls, automatic pagination or scroll-position preservation in this item.
+  17. Do not integrate the Photos view into `DriveScreen` yet. Switching between Timeline levels and replacing the existing flat grid belong to the dedicated screen-integration item.
+  18. Ensure the generated application import barrel exports the new widget. Run `dart tool/generate_imports.dart` from `Flutter/`; do not edit `all_imports.dart` manually.
+  19. Create `Flutter/test/drive_timeline_photos_view_test.dart` covering:
+      - Rendering only the items belonging to the supplied selected-day group.
+      - Correct localized date headings in Italian and English.
+      - Correct weekday, month and year in the selected-day heading.
+      - Preservation of the supplied item order.
+      - Every selected-day item appearing exactly once.
+      - Two-column grid geometry and larger thumbnail dimensions compared with the three-column daily grid.
+      - Stable selected-day and item keys.
+      - Tapping a media cell invoking the callback with the correct original `DriveItem`.
+      - Image and video cells using `DriveTimelineThumbnail`.
+      - Audio and PDF cells retaining their static thumbnail representations.
+      - No video player or full-size original-media request being introduced.
+      - The Photos view not introducing a nested independent scroll view.
+      - An empty selected-day group producing no media cells.
+  20. Update `docs/features/shared-drive/doc.md` to document the Photos-level widget, selected-day input contract, localized date heading, two-column grid geometry, supported media types and separation from navigation and data management.
+- **Acceptance**:
+  - `DriveTimelinePhotosView` displays exclusively the media belonging to the supplied selected day.
+  - The selected-day heading uses the existing localized date formatter.
+  - The Photos grid uses two columns and visibly larger thumbnails than the monthly and daily grids.
+  - All media items retain their original order and `DriveItem` data.
+  - Images and videos use `DriveTimelineThumbnail` and the existing protected-media cache.
+  - Audio and PDF items retain their static representations.
+  - No full-size original media is loaded by the Photos grid.
+  - Only media cells respond to taps and invoke the supplied callback.
+  - The widget integrates with the parent scrollable without creating a nested independent scroll view.
+  - Day selection, temporal context preservation, zoom navigation and pagination remain outside this item.
+  - No repository, synchronization, caching or existing DriveState behavior changes.
+  - `dart tool/generate_imports.dart` completes successfully and the generated barrel exports the widget.
+  - `flutter analyze` reports no issues.
+  - `flutter test test/drive_timeline_photos_view_test.dart` passes.
+  - `docs/features/shared-drive/doc.md` accurately documents the Photos-level implementation.
+
+### 42.8 Integrate the Drive Timeline into DriveScreen (🟠 HIGH)
+- **Dependencies**:
+  - 42.1 — Add the Drive Timeline Date Projection.
+  - 42.2 — Add Localized Drive Timeline Date Labels.
+  - 42.3 — Introduce the Drive Timeline View Controller.
+  - 42.4 — Create a Protected Drive Timeline Thumbnail Widget.
+  - 42.5 — Implement the Continuous Monthly Timeline Grid.
+  - 42.6 — Implement the Continuous Daily Timeline Grid.
+- **Sources**:
+  - `Flutter/lib/features/drive/screens/drive_screen.dart:1-390` — Existing Drive screen, filters, flat grid, pagination, navigation and upload functionality.
+  - `Flutter/lib/features/drive/drive_state.dart` — Existing UI-facing state and loaded Drive items.
+  - `Flutter/lib/features/drive/drive_sync_coordinator.dart` — Existing pagination, caching and synchronization.
+  - `Flutter/lib/features/drive/widgets/drive_grid_item.dart` — Existing media interaction conventions.
+  - `docs/features/shared-drive/doc.md:49-59` — Current Drive frontend and data-layer architecture.
+  - Approved Drive Timeline specification — Three-level navigation, initial Days level, filter preservation and existing data-layer reuse.
+- **Files**:
+  - `Flutter/lib/features/drive/screens/drive_screen.dart`.
+  - `Flutter/test/drive_timeline_integration_test.dart` (new).
+  - `docs/features/shared-drive/doc.md`.
+- **Defect**:
+  - `DriveScreen` still renders loaded media through a flat `SliverGrid` without temporal grouping or Timeline navigation.
+  - The new Timeline views must replace the existing gallery while preserving all current Drive functionality and data ownership.
+  - Filtering, media navigation and Timeline level state must remain centralized rather than being duplicated inside individual widgets.
+- **Fix**:
+  1. Integrate `DriveTimelineController` into `_DriveScreenState`, creating and disposing exactly one instance with the screen lifecycle. Subscribe to its changes and rebuild the Timeline when the selected level changes, removing the listener during disposal.
+  2. Use `days` as the initial level and replace the existing flat `SliverGrid` with the corresponding views:
+     - `months` → `DriveTimelineMonthsView`.
+     - `days` → `DriveTimelineDaysView`.
+     - `photos` → reserved for `DriveTimelinePhotosView` integration in 42.9. Do not select an arbitrary day or introduce a fallback.
+  3. Keep all Timeline content inside the existing `CustomScrollView`. The monthly and daily views must contribute slivers to the parent scrollable without introducing nested independent scroll views.
+  4. Preserve the existing narrowly scoped `Selector<DriveState, (bool, List<DriveItem>)>` or an equivalent selector, consuming the already-loaded `driveItems` without introducing another data source.
+  5. Apply `_matchesFilter` to the loaded items before generating both monthly and daily projections through `DriveTimelineProjection`. Do not duplicate grouping or sorting logic inside `DriveScreen`.
+  6. Preserve all six existing filter chips and their semantics: All, Photos, Videos, Audio, PDF and Likes. Filter changes must update both projections without resetting the selected Timeline level.
+  7. Preserve the existing loading and empty-state behavior for initial loading, an empty Drive and filters producing no results.
+  8. Preserve media opening through a shared callback that calls `context.read<DriveState>().loadSingleItem(item.id)` and opens `AppRoutes.driveItem` with `item.id` as the route argument. Keep detail-navigation logic outside the Timeline widgets.
+  9. Preserve the existing `RefreshIndicator` and `loadData(force: true)` behavior, including `DriveState.initialLoad()` and cache checkpoint invalidation.
+  10. Keep the existing upload functionality unchanged, including the Upload FAB, `_pickFile()`, `_uploadFile()`, `DriveUploadProgressBanner` and upload feedback.
+  11. Keep manual Show More pagination unchanged. Automatic scroll pagination and its removal belong to 42.12.
+  12. Do not modify `DriveState`, `DriveRepository`, `DriveSyncCoordinator`, `DriveFavoritesCoordinator` or `DriveMutationCoordinator`. Preserve existing soft-delete, tombstone, realtime synchronization and media-cache behavior. Temporal context preservation, selected-day resolution, pinch gestures and slider controls remain separate items.
+  13. Create `Flutter/test/drive_timeline_integration_test.dart` covering:
+      - Initial Days level and switching between Months and Days through the controller.
+      - All six filters retaining their existing semantics and applying before temporal grouping.
+      - Filter changes preserving the selected Timeline level.
+      - Initial loading, empty Drive and no-filtered-results states.
+      - Existing media-opening and pull-to-refresh behavior.
+      - Upload FAB, progress banner and manual Show More functionality.
+      - Controller listener cleanup and disposal.
+      - Single-scrollable composition and absence of additional repository, network or cache requests during Timeline rendering.
+  14. Update `docs/features/shared-drive/doc.md` to document the integrated Timeline architecture, controller lifecycle, filter-before-projection flow, existing DriveState reuse and responsibilities remaining outside DriveScreen.
+- **Acceptance**:
+  - `DriveScreen` uses `DriveTimelineController` as the single source of truth for Timeline level state and initially displays Days.
+  - Monthly and daily views render inside the existing `CustomScrollView`; the old flat grid is no longer used for these levels.
+  - All existing
+
+  ### 42.9 Preserve Temporal Context Across Timeline Level Changes (🟠 HIGH)
+- **Dependencies**:
+  - 42.1 — Add the Drive Timeline Date Projection.
+  - 42.3 — Introduce the Drive Timeline View Controller.
+  - 42.5 — Implement the Continuous Monthly Timeline Grid.
+  - 42.6 — Implement the Continuous Daily Timeline Grid.
+  - 42.7 — Implement the Selected-Day Photos Grid.
+  - 42.8 — Integrate the Drive Timeline into DriveScreen.
+- **Sources**:
+  - Approved Drive Timeline specification — Preserve temporal context and use the media item at the current scroll position as the reference when changing levels.
+  - `Flutter/lib/features/drive/screens/drive_screen.dart` — Existing CustomScrollView and Drive item rendering.
+  - `Flutter/lib/features/drive/drive_models.dart` — Stable DriveItem identifiers and createdAt timestamps.
+  - `docs/features/shared-drive/doc.md` — Drive frontend architecture and Timeline integration.
+- **Files**:
+  - `Flutter/lib/features/drive/drive_timeline_context_manager.dart` (new).
+  - `Flutter/lib/features/drive/screens/drive_screen.dart`.
+  - `Flutter/lib/features/drive/widgets/drive_timeline_months_view.dart`.
+  - `Flutter/lib/features/drive/widgets/drive_timeline_days_view.dart`.
+  - `Flutter/lib/features/drive/widgets/drive_timeline_photos_view.dart`.
+  - `Flutter/test/drive_timeline_context_manager_test.dart` (new).
+  - `Flutter/test/drive_timeline_context_integration_test.dart` (new).
+  - `docs/features/shared-drive/doc.md`.
+- **Defect**:
+  - Switching between Timeline levels changes the number and dimensions of grid sections, so preserving the previous raw scroll offset does not preserve the same temporal context.
+  - The Photos level requires a selected day, but selecting an arbitrary day or always opening the newest group would disconnect the view from the user's current browsing position.
+  - The current Timeline integration does not yet preserve the visible media item's position when changing levels.
+- **Fix**:
+  1. Create `drive_timeline_context_manager.dart` containing a dedicated `DriveTimelineContextManager` responsible for capturing and restoring the visible temporal anchor during Timeline level transitions.
+  2. Keep this responsibility separate from `DriveTimelineController`. The controller continues to own only the selected Timeline level.
+  3. Introduce a lightweight immutable anchor representation containing:
+     - The reference `DriveItem.id`.
+     - The item's vertical position relative to the visible scroll viewport.
+  4. Capture the anchor immediately before a Timeline level transition:
+     - Identify the first media item intersecting the visible scroll viewport, starting from its leading edge.
+     - Record its stable item ID.
+     - Record its vertical displacement relative to the viewport's leading edge.
+     - Do not use month/day headers as reference elements.
+  5. Give every rendered media cell a stable, discoverable identity based on `DriveItem.id`. The same item must remain identifiable across monthly, daily and Photos views.
+  6. After the new Timeline level has been rendered and its layout completed, locate the same reference item in the new view.
+  7. Restore its previous vertical position relative to the viewport by adjusting the existing scroll position by the difference between its previous and current viewport coordinates.
+  8. Use the same anchor-preservation mechanism for every transition:
+     - Months → Days.
+     - Days → Photos.
+     - Photos → Days.
+     - Days → Months.
+  9. Resolve the selected Photos day exclusively from the captured reference item's daily temporal group:
+     - Find the item by its stable ID in the filtered Drive collection.
+     - Use its local `createdAt` date and the existing daily projection to identify the corresponding `yyyy-MM-dd` group.
+     - Pass that exact group to `DriveTimelinePhotosView`.
+     - Never select the newest day by default or derive the selected day from an unrelated item.
+  10. When returning from Photos to Days, use the same reference item to restore the corresponding daily section and its previous vertical position.
+  11. When moving between Days and Months, preserve the same item rather than attempting to preserve a group header or its raw scroll offset.
+  12. Keep the existing `CustomScrollView` as the single vertical scrollable. Use its existing scroll controller or introduce one owned by `DriveScreen` if required. Do not create independent scroll controllers for individual Timeline levels.
+  13. Ensure anchor capture and restoration are coordinated with the controller transition lifecycle. Do not attempt to restore positions before the new view has completed layout.
+  14. Prevent overlapping restoration operations. If multiple transitions occur before a previous restoration completes, only the restoration associated with the latest selected level may be applied.
+  15. Handle an anchor item that is no longer available because of an external data update without crashing or attempting to resolve an invalid index. Retain a valid clamped scroll position and allow normal Timeline rendering to continue.
+  16. Preserve the active media filter when resolving the anchor and selected daily group. Do not use items excluded by the current filter as temporal references.
+  17. Do not introduce a second copy of DriveItem data, another repository query, additional cache storage or persistent selected-date state.
+  18. Do not change the existing `DriveRepository`, `DriveState`, `DriveSyncCoordinator` or tombstone synchronization behavior.
+  19. Create `Flutter/test/drive_timeline_context_manager_test.dart` covering:
+      - Capturing the first visible media item as the temporal anchor.
+      - Recording its stable item ID and viewport-relative vertical position.
+      - Ignoring temporal headers when identifying the anchor.
+      - Restoring an anchor to its previous vertical position after a layout change.
+      - Handling an anchor that is no longer present in the new projection.
+      - Handling empty projections without invalid index access.
+      - Preventing an outdated restoration from overriding a newer transition.
+  20. Create `Flutter/test/drive_timeline_context_integration_test.dart` covering:
+      - Months → Days preserving the same visible reference item.
+      - Days → Photos selecting the day containing the visible reference item.
+      - Photos → Days returning to the same reference item and daily context.
+      - Days → Months preserving the same reference item.
+      - Correct anchor preservation when the reference item is not the first item in its temporal group.
+      - Correct restoration when group headers and grid dimensions change.
+      - Preserving the active filter during all level transitions.
+      - No arbitrary newest-day selection when entering Photos.
+      - Rapid consecutive transitions applying only the latest valid restoration.
+      - Missing reference items during synchronization not causing crashes.
+      - A single continuous scrollable being used across all Timeline levels.
+  21. Update `docs/features/shared-drive/doc.md` to document the temporal anchor, viewport-relative position preservation, selected-day resolution and restoration lifecycle.
+- **Acceptance**:
+  - Every Timeline level transition uses the currently visible media item as its temporal reference.
+  - The reference item's stable ID and viewport-relative vertical position are captured before changing levels.
+  - The same item is restored to its previous vertical position after the new Timeline layout completes, whenever it remains available.
+  - Photos always displays the daily group containing the captured reference item.
+  - Returning from Photos restores the corresponding daily context.
+  - Months, Days and Photos transitions do not rely on arbitrary date selection or raw scroll-offset preservation.
+  - The active media filter remains unchanged during transitions.
+  - Overlapping transitions cannot apply outdated restoration operations.
+  - Missing reference items and empty projections do not cause crashes or invalid index access.
+  - The Timeline continues using one continuous CustomScrollView.
+  - No changes are made to repositories, database queries, synchronization, tombstones or existing cache infrastructure.
+  - `flutter analyze` reports no issues.
+  - `flutter test test/drive_timeline_context_manager_test.dart` passes.
+  - `flutter test test/drive_timeline_context_integration_test.dart` passes.
+  - Existing Drive and Timeline tests continue to pass.
+  - `docs/features/shared-drive/doc.md` accurately documents temporal context preservation.
+
+### 42.10 Implement Single-Level Two-Finger Pinch Navigation (🟠 HIGH)
+- **Dependencies**:
+  - 42.3 — Introduce the Drive Timeline View Controller.
+  - 42.8 — Integrate the Drive Timeline into DriveScreen.
+  - 42.9 — Preserve Temporal Context Across Timeline Level Changes.
+- **Sources**:
+  - Approved Drive Timeline specification — Two-finger pinch navigation, one-level transitions and uninterrupted one-finger scrolling.
+  - `Flutter/lib/features/drive/screens/drive_screen.dart` — Existing `CustomScrollView` and Timeline integration.
+  - `Flutter/lib/features/drive/drive_timeline_controller.dart` — Timeline level transitions.
+  - `Flutter/lib/features/drive/drive_timeline_context_manager.dart` — Temporal anchor preservation.
+  - `docs/features/shared-drive/doc.md` — Drive frontend architecture.
+- **Files**:
+  - `Flutter/lib/features/drive/widgets/drive_timeline_pinch_detector.dart` (new).
+  - `Flutter/lib/features/drive/screens/drive_screen.dart`.
+  - `Flutter/test/drive_timeline_pinch_detector_test.dart` (new).
+  - `Flutter/test/drive_timeline_pinch_integration_test.dart` (new).
+  - `docs/features/shared-drive/doc.md`.
+- **Defect**:
+  - The Timeline has no dedicated two-finger pinch interaction for navigating between Months, Days and Photos.
+  - Gesture recognition inside `DriveScreen` would mix interaction handling with navigation and temporal-context responsibilities.
+  - Pinch gestures must never skip intermediate levels or interfere with ordinary one-finger scrolling.
+- **Fix**:
+  1. Create `drive_timeline_pinch_detector.dart` containing a reusable `DriveTimelinePinchDetector` widget. Accept the Timeline content as its child and callbacks for requesting zoom-in and zoom-out transitions.
+  2. Recognize pinch gestures exclusively when at least two pointers participate. Single-pointer gestures must remain available to the parent scrollable without being intercepted.
+  3. Determine gesture direction from the distance between the pointers:
+     - Increasing distance → request `zoomIn`.
+     - Decreasing distance → request `zoomOut`.
+  4. Use a configurable scale threshold to distinguish intentional pinches from minor finger movement. A transition must occur only after crossing the threshold.
+  5. Allow at most one navigation callback per gesture, ignoring subsequent scale changes until all participating pointers are released. Reset recognition state after pointer release or cancellation.
+  6. Delegate level changes to `DriveTimelineController.zoomIn()` and `zoomOut()`. Each gesture must move exactly one level, respecting both navigation boundaries:
+     - Months → Days → Photos.
+     - Photos → Days → Months.
+  7. Coordinate accepted transitions with `DriveTimelineContextManager`, capturing the visible reference item and viewport-relative position before changing levels and restoring them after the new layout completes. Prevent additional transitions while a previous transition or anchor restoration is in progress.
+  8. Integrate the detector around the Timeline content in `DriveScreen`, preserving the existing `CustomScrollView`, scroll physics and one-finger vertical scrolling. Do not introduce competing gesture recognizers, independent scrollables, third-party gesture dependencies, global pointer listeners or platform-specific implementations.
+  9. Preserve existing filters, refresh, uploads, media navigation and pagination behavior.
+  10. Create `Flutter/test/drive_timeline_pinch_detector_test.dart` covering:
+      - Both gesture directions requesting the correct callback exactly once.
+      - Gestures below the threshold producing no transition.
+      - Continuous scale changes not triggering duplicate callbacks.
+      - State resetting after pointer release or cancellation.
+      - Single-pointer gestures not triggering navigation.
+      - Navigation boundaries preventing level changes.
+  11. Create `Flutter/test/drive_timeline_pinch_integration_test.dart` covering:
+      - Months → Days → Photos and Photos → Days → Months through separate gestures.
+      - No intermediate level being skipped.
+      - Anchor capture before transitions and restoration after layout.
+      - One-finger scrolling remaining functional.
+      - Rapid pointer movement and overlapping gestures not causing duplicate transitions.
+      - Navigation boundaries and existing filter/upload interactions remaining functional.
+  12. Update `docs/features/shared-drive/doc.md` to document the pinch detector, pointer-count requirement, scale threshold, one-transition-per-gesture behavior and coordination with the controller and context manager.
+- **Acceptance**:
+  - Only two-finger gestures trigger Timeline navigation, with direction determined by pointer distance and the configured threshold.
+  - Each gesture triggers at most one transition and never skips an intermediate level.
+  - Gesture state resets correctly after release or cancellation.
+  - Navigation boundaries remain enforced by `DriveTimelineController`.
+  - Every accepted transition preserves temporal context through `DriveTimelineContextManager`.
+  - One-finger vertical scrolling remains fully functional.
+  - No duplicate navigation state, competing scrollables or additional gesture dependencies are introduced.
+  - Existing Drive functionality remains unchanged.
+  - `flutter analyze` reports no issues.
+  - Both new pinch detector and integration test suites pass.
+  - Existing Drive and Timeline tests continue to pass.
+  - `docs/features/shared-drive/doc.md` accurately documents the implementation.
+
+### 42.11 Add the Synchronized Three-Level Timeline Slider (🟠 HIGH)
+- **Dependencies**:
+  - 42.3 — Introduce the Drive Timeline View Controller.
+  - 42.8 — Integrate the Drive Timeline into DriveScreen.
+  - 42.9 — Preserve Temporal Context Across Timeline Level Changes.
+  - 42.10 — Implement Single-Level Two-Finger Pinch Navigation.
+- **Sources**:
+  - `Flutter/lib/features/drive/screens/drive_screen.dart` — Main Drive UI and integration point.
+  - `Flutter/lib/features/drive/drive_timeline_controller.dart` — Shared Timeline level state.
+  - `Flutter/lib/features/drive/drive_timeline_context_manager.dart` — Temporal context preservation.
+  - `docs/features/shared-drive/doc.md` — Drive frontend architecture.
+- **Files**:
+  - `Flutter/lib/features/drive/widgets/drive_timeline_level_slider.dart` (new).
+  - `Flutter/lib/features/drive/screens/drive_screen.dart`.
+  - `Flutter/test/drive_timeline_level_slider_test.dart` (new).
+  - `Flutter/test/drive_timeline_slider_integration_test.dart` (new).
+  - `docs/features/shared-drive/doc.md`.
+- **Defect**:
+  - The Timeline has no persistent control for directly selecting its three navigation levels.
+  - An independent slider state could become inconsistent with pinch navigation or other controller-driven transitions.
+  - Direct level selection must preserve sequential navigation and temporal context.
+- **Fix**:
+  1. Create a dedicated `DriveTimelineLevelSlider` widget with exactly three discrete positions, ordered Months, Days and Photos. Do not use a continuous slider or allow intermediate values.
+  2. Bind its selected position directly to `DriveTimelineController.level`. Do not introduce duplicate authoritative level state inside the slider or `DriveScreen`.
+  3. When a different level is selected, execute the required transitions through the existing controller. Non-adjacent selections must pass through the intermediate level:
+     - Months → Days → Photos.
+     - Photos → Days → Months.
+  4. Coordinate every intermediate transition with `DriveTimelineContextManager`, capturing the current reference item before changing levels and restoring its viewport position after the new layout completes.
+  5. Keep the slider synchronized with pinch and controller-driven navigation through controller notifications. Prevent conflicting selections while a transition is in progress; do not queue stale selections.
+  6. Place the slider in a persistent bottom overlay within `DriveScreen`, outside the `CustomScrollView`. Respect the device's bottom safe area and add sufficient scrollable content padding so the overlay never obscures the final media row.
+  7. Provide a clear selected-state visual distinction, localized labels through the existing localization system and accessible touch interaction for all three positions.
+  8. Do not modify Timeline projection, grouping, filters, pagination, repository, synchronization or cache architecture.
+  9. Create `Flutter/test/drive_timeline_level_slider_test.dart` covering:
+     - Exactly three positions in the correct order and the displayed position matching each controller level.
+     - Correct transition requests when selecting adjacent or unchanged levels.
+     - Slider updates following controller notifications.
+     - Disabled interaction during transitions.
+     - Localized and accessible labels.
+  10. Create `Flutter/test/drive_timeline_slider_integration_test.dart` covering:
+      - All adjacent and non-adjacent transitions, including sequential Months ↔ Photos navigation.
+      - Slider synchronization after pinch and other controller-driven navigation.
+      - Temporal context capture and restoration for every intermediate transition.
+      - Persistent slider visibility, safe-area handling and accessibility of the final media row while scrolling.
+      - Existing filters, refresh and upload interactions remaining functional.
+  11. Update `docs/features/shared-drive/doc.md` to document the slider, controller binding, sequential transitions, pinch synchronization and bottom-overlay layout.
+- **Acceptance**:
+  - The slider always displays exactly three positions and its selection matches `DriveTimelineController.level`.
+  - Slider and pinch navigation remain synchronized without duplicated level state.
+  - Non-adjacent selections execute sequential transitions through intermediate levels.
+  - Every transition preserves the temporal anchor and viewport position.
+  - Conflicting interactions are prevented while a transition is in progress.
+  - The slider remains visible, respects the bottom safe area and does not obscure the final media row.
+  - All labels are localized and accessible.
+  - Existing Drive functionality and data-layer behavior remain unchanged.
+  - `flutter analyze` reports no issues.
+  - Both new slider test suites pass.
+  - Existing Drive and Timeline tests continue to pass.
+  - `docs/features/shared-drive/doc.md` accurately documents the implementation.
+
+### **42.12 Replace Manual Show More with Automatic Scroll Pagination (🟠 HIGH)**
+- **Dependencies**:
+- 42.8 — Integrate the Drive Timeline into DriveScreen.
+- 42.9 — Preserve Temporal Context Across Timeline Level Changes.
+- **Sources**:
+- `Flutter/lib/features/drive/screens/drive_screen.dart` — Existing manual `Show More` control and `CustomScrollView`.
+- `Flutter/lib/features/drive/drive_state.dart` — Existing `hasMore`, `isLoadingMore` and `loadMore()`.
+- `Flutter/lib/features/drive/drive_sync_coordinator.dart` — Existing 30-item pagination and synchronization.
+- `Flutter/test/drive_paging_test.dart` — Existing paging behavior and repository test doubles.
+- `docs/features/shared-drive/doc.md` — Drive architecture documentation.
+- **Files**:
+- `Flutter/lib/features/drive/drive_timeline_pagination_listener.dart` (new).
+- `Flutter/lib/features/drive/screens/drive_screen.dart`.
+- `Flutter/test/drive_timeline_pagination_listener_test.dart` (new).
+- `Flutter/test/drive_timeline_pagination_integration_test.dart` (new).
+- `docs/features/shared-drive/doc.md`.
+- **Defect**:
+- Drive pagination currently depends on a visible manual `Show More` button.
+- The Timeline should load additional content naturally as the user approaches the end of the continuous grid.
+- Pagination must remain compatible with the existing `DriveState` loading flags and repository paging implementation.
+- **Fix**:
+1. Create a dedicated `DriveTimelinePaginationListener` responsible for detecting when the user approaches the end of the Timeline.
+2. Reuse the existing `ScrollController` associated with the single Timeline `CustomScrollView`. Do not introduce another scrollable or independent scroll position.
+3. Trigger `DriveState.loadMore()` when the remaining scroll extent falls below a configurable threshold. Use a default threshold of approximately 600 logical pixels.
+4. Register the scroll listener once and remove it correctly during widget disposal.
+5. Before requesting another page, verify:
+   - `DriveState.hasMore` is true.
+   - `DriveState.isLoadingMore` is false.
+   - The widget is still mounted.
+   - No pagination request is already being initiated by the listener.
+6. Call only the existing `DriveState.loadMore()` method. Do not access `DriveRepository` or `DriveSyncCoordinator` directly from the UI.
+7. Preserve the existing page size of 30 items and the repository's current offset management.
+8. Remove the manual `Show More` button and its associated loading indicator from `DriveScreen`.
+9. Keep a discreet loading indicator at the bottom of the Timeline while a page is being fetched. It must not behave as an interactive control or create a separate scrollable.
+10. Stop requesting pages when `hasMore` becomes false.
+11. Prevent duplicate requests when multiple scroll notifications occur during the same loading operation.
+12. Ensure the listener reevaluates the scroll position after a page finishes loading. If the user is still near the bottom and more data is available, another page may be requested through a new loading cycle.
+13. Keep pagination independent of the selected Timeline level. Months, Days and Photos must use the same underlying loaded `DriveItem` collection and pagination state.
+14. Apply the existing Drive filters before building the Timeline projection. Pagination must not change filter semantics or create separate page offsets for individual filters.
+15. Preserve the current temporal anchor and viewport position when newly loaded items extend the Timeline, using the existing context-management implementation.
+16. Do not introduce automatic repeated requests merely because a filter produces no visible items. The listener must require a genuine near-bottom scroll condition, and loading failures must not cause an uncontrolled request loop.
+17. Keep pull-to-refresh, incremental synchronization, tombstone reconciliation, uploads and favorites pagination unchanged.
+18. Create `Flutter/test/drive_timeline_pagination_listener_test.dart` covering:
+    - Pagination triggers inside the configured remaining-extent threshold.
+    - Pagination does not trigger outside the threshold.
+    - No request occurs when `hasMore` is false.
+    - No duplicate request occurs while `isLoadingMore` is true.
+    - Multiple scroll notifications during one request produce only one request.
+    - The listener can request another page after the previous request completes.
+    - The listener is safely detached when disposed.
+    - An unmounted widget cannot initiate pagination.
+19. Create `Flutter/test/drive_timeline_pagination_integration_test.dart` covering:
+    - The first additional page loads automatically near the bottom.
+    - Additional pages load in subsequent loading cycles.
+    - The final page stops further requests.
+    - The existing 30-item page size remains unchanged.
+    - Pagination works in Months, Days and Photos.
+    - Pagination works with each existing Drive filter.
+    - Newly loaded items appear in the correct temporal groups.
+    - The current temporal anchor and viewport position remain stable.
+    - Pull-to-refresh and incremental synchronization remain functional.
+    - No manual `Show More` control remains in the Timeline.
+20. Update `docs/features/shared-drive/doc.md` to document automatic scroll pagination, the remaining-extent threshold, the existing `DriveState.loadMore()` integration and the loading indicator.
+- **Acceptance**:
+- The manual `Show More` button is completely removed.
+- Additional pages load automatically when the user approaches the Timeline's end.
+- Existing 30-item pagination and repository offset management remain unchanged.
+- Only one pagination request can be active at a time.
+- Pagination stops when no more items are available.
+- The listener is correctly registered and disposed.
+- All three Timeline levels use the same pagination mechanism.
+- Filters do not introduce independent pagination state.
+- Newly loaded items are inserted into the correct temporal groups.
+- The visible temporal context is preserved during pagination.
+- Failed requests cannot create uncontrolled retry loops.
+- Existing synchronization, tombstones, caching, refresh and upload behavior remain unchanged.
+- `flutter analyze` reports no issues.
+- `flutter test test/drive_timeline_pagination_listener_test.dart` passes.
+- `flutter test test/drive_timeline_pagination_integration_test.dart` passes.
+- Existing Drive paging and Timeline tests continue to pass.
+- `docs/features/shared-drive/doc.md` accurately documents the implementation.
+
+### 42.13 Complete Temporal Groups Through Progressive Pagination (🟠 HIGH)
+- **Dependencies**:
+  - 42.1 — Add the Drive Timeline Date Projection.
+  - 42.3 — Introduce the Drive Timeline View Controller.
+  - 42.8 — Integrate the Drive Timeline into DriveScreen.
+  - 42.9 — Preserve Temporal Context Across Timeline Level Changes.
+  - 42.12 — Replace Manual Show More with Automatic Scroll Pagination.
+- **Sources**:
+  - `Flutter/lib/features/drive/drive_timeline_projection.dart` — Temporal grouping and period keys.
+  - `Flutter/lib/features/drive/screens/drive_screen.dart` — Timeline rendering, filters and pagination integration.
+  - `Flutter/lib/features/drive/drive_sync_coordinator.dart` — Existing page loading, item merging and pagination state.
+  - `Flutter/lib/features/drive/drive_repository.dart` — Existing 30-item page size and chronological retrieval.
+  - `Flutter/test/drive_paging_test.dart` — Existing pagination behavior.
+  - `docs/features/shared-drive/doc.md` — Drive architecture documentation.
+- **Files**:
+  - `Flutter/lib/features/drive/drive_timeline_group_completion.dart` (new).
+  - `Flutter/lib/features/drive/drive_timeline_projection.dart`.
+  - `Flutter/lib/features/drive/screens/drive_screen.dart`.
+  - `Flutter/test/drive_timeline_group_completion_test.dart` (new).
+  - `Flutter/test/drive_timeline_group_pagination_test.dart` (new).
+  - `docs/features/shared-drive/doc.md`.
+- **Defect**:
+  - Drive pagination retrieves 30 items per page, so a page boundary can split a monthly or daily group.
+  - Rendering the oldest loaded group as complete before crossing its temporal boundary can leave the Timeline missing items from that same period.
+  - The Timeline needs to progressively load additional pages until the relevant group is complete or no more data is available, without introducing independent pagination mechanisms or incorrect completion decisions caused by active filters.
+- **Fix**:
+  1. Create `drive_timeline_group_completion.dart` containing a dedicated `DriveTimelineGroupCompletion` responsible for determining whether the currently relevant temporal group is complete.
+  2. Reuse the local date conversion and stable period keys defined by `DriveTimelineProjection`. Do not duplicate date parsing, timezone conversion, grouping or sorting logic.
+  3. Determine the group that must be completed according to the active Timeline level:
+     - **Months**: the oldest non-empty monthly group in the current filtered projection (`yyyy-MM`).
+     - **Days**: the oldest non-empty daily group in the current filtered projection (`yyyy-MM-dd`).
+     - **Photos**: the selected day's period (`yyyy-MM-dd`), obtained from `DriveTimelineContextManager`.
+  4. Determine pagination completeness using the oldest item in the complete, unfiltered `DriveState.driveItems` collection. Do not use only the filtered projection to establish whether a temporal boundary has been crossed.
+  5. Compare the target group's period key with the period key of the oldest globally loaded item:
+     - If both belong to the same period, the target group may still contain unloaded items and remains incomplete.
+     - If the oldest globally loaded item belongs to an earlier period, the target group is complete.
+     - If `DriveState.hasMore` becomes false, the remaining target group is complete even without encountering an earlier period.
+  6. Keep the two data flows separate: apply existing filters before generating the visible monthly and daily projections, while using the complete unfiltered collection exclusively to verify temporal group boundaries. Never pass unfiltered items into the visible Timeline projection or create separate filtered pagination collections.
+  7. Start progressive loading when the existing pagination mechanism requests additional data or when a Timeline level/selected-day change requires further items to complete its target group. Do not initiate repeated requests merely because an active filter produces an empty projection.
+  8. When the target group remains incomplete and `DriveState.hasMore` is true, continue loading through the existing `DriveState.loadMore()` method. After every successful page, reevaluate the target group's completeness against the updated unfiltered collection.
+  9. Stop progressive loading as soon as the target period is complete, no more pages are available, or a request fails or produces no pagination progress. Do not automatically retry failed or stalled requests; explicit retry handling belongs to 42.15.
+  10. Preserve the existing 30-item page size and serialize progressive requests. Maintain a single active loading operation and never call `loadMore()` while `DriveState.isLoadingMore` is true.
+  11. Keep already loaded media visible during progressive loading. Use the existing `DriveTimelineContextManager` to preserve the temporal anchor and viewport position as additional items extend the Timeline.
+  12. Do not introduce separate pagination offsets, item collections, repository queries, synchronization mechanisms or cache systems for individual Timeline levels.
+  13. Keep existing soft-delete reconciliation, incremental synchronization, cache persistence and tombstone handling unchanged.
+  14. Create `Flutter/test/drive_timeline_group_completion_test.dart` covering:
+      - Monthly and daily groups remaining incomplete while the global pagination boundary belongs to the same period.
+      - Monthly and daily groups becoming complete when the global boundary crosses into an earlier period.
+      - Completion detection remaining correct when boundary-crossing items do not match the active filter.
+      - Photos completion using the selected day's period.
+      - The final available page completing the remaining group.
+      - Multiple temporal boundaries within one page.
+      - Empty filtered projections not initiating progressive-loading loops.
+  15. Create `Flutter/test/drive_timeline_group_pagination_test.dart` covering:
+      - Sequential loading when the target group remains incomplete.
+      - Stopping immediately after its temporal boundary is crossed.
+      - Loading multiple consecutive pages when a group spans more than two pages.
+      - Correct completion when `hasMore` becomes false.
+      - No concurrent or duplicate requests.
+      - Failed or stalled requests stopping without automatic retries.
+      - Correct completion across Months, Days and Photos.
+      - Active filters not causing premature group completion.
+      - Temporal anchor and viewport position remaining stable during progressive loading.
+      - Preservation of the existing 30-item page size.
+  16. Update `docs/features/shared-drive/doc.md` to document temporal group completion, target-period selection, global pagination boundaries, filtered projection separation and progressive-loading behavior.
+- **Acceptance**:
+  - Monthly, daily and Photos groups are considered complete only after their corresponding temporal boundaries have been crossed or no more pages are available.
+  - Visible projections use filtered items, while completion detection uses the complete unfiltered loaded collection.
+  - Boundary-crossing items are recognized even when they do not match the active filter.
+  - A 30-item page boundary alone never marks a temporal group as complete.
+  - Additional pages load sequentially until the target group is complete or pagination ends.
+  - Failed or stalled requests stop progressive loading without uncontrolled retries.
+  - Empty filtered projections do not trigger automatic repeated requests.
+  - Already loaded media remains visible and temporal context is preserved during progressive loading.
+  - No additional repositories, queries, pagination offsets, caches or synchronization mechanisms are introduced.
+  - Existing Drive pagination, soft-delete, tombstone and cache behavior remain unchanged.
+  - `flutter analyze` reports no issues.
+  - `flutter test test/drive_timeline_group_completion_test.dart` passes.
+  - `flutter test test/drive_timeline_group_pagination_test.dart` passes.
+  - Existing Drive paging and Timeline tests continue to pass.
+  - `docs/features/shared-drive/doc.md` accurately documents the implementation.
+
+### **42.14 Reevaluate Timeline Loading After In-Flight Zoom Changes (🟠 HIGH)**
+- **Sources**:
+- `Flutter/lib/features/drive/screens/drive_screen.dart:126` — Existing Timeline `CustomScrollView`.
+- `Flutter/lib/features/drive/drive_state.dart:54-55, 89-92` — Existing pagination state and `loadMore()` delegation.
+- `Flutter/lib/features/drive/drive_sync_coordinator.dart:266-290` — Asynchronous page loading, item merging and loading-state lifecycle.
+- `Flutter/lib/features/drive/drive_repository.dart:7-24` — Fixed 30-item page size and ordered retrieval.
+- `docs/features/shared-drive/doc.md` — Drive architecture documentation.
+- **Files**:
+- `Flutter/lib/features/drive/drive_timeline_controller.dart`.
+- `Flutter/lib/features/drive/drive_timeline_group_completion.dart`.
+- `Flutter/lib/features/drive/drive_timeline_context_manager.dart`.
+- `Flutter/lib/features/drive/drive_timeline_pagination_listener.dart`.
+- `Flutter/lib/features/drive/screens/drive_screen.dart`.
+- `Flutter/test/drive_timeline_inflight_zoom_test.dart` (new).
+- `Flutter/test/drive_timeline_pagination_zoom_integration_test.dart` (new).
+- `docs/features/shared-drive/doc.md`.
+- **Defect**:
+- Progressive pagination can still be running when the user changes Timeline level through pinch navigation or the three-position slider.
+- If the pagination process retains the level or temporal boundary captured when the request started, it can evaluate group completion using outdated information.
+- This can cause unnecessary page requests, premature termination of progressive loading, or incorrect completion decisions when switching between Months, Days and Photos.
+- Multiple rapid level changes must not create parallel progressive-loading operations or leave stale loading decisions active.
+- **Fix**:
+1. Extend `DriveTimelineController` with a monotonically increasing navigation revision, updated whenever the active Timeline level actually changes.
+2. Ensure the progressive pagination process can identify whether the navigation state changed while a page request was in progress.
+3. Keep a single active progressive-loading operation regardless of how many times the user changes Timeline level.
+4. Do not cancel an in-flight `DriveState.loadMore()` request. Allow it to finish so its returned items are merged and persisted through the existing synchronization coordinator.
+5. Capture the previous oldest loaded item before starting each page request. Use it as the reference for detecting whether newly loaded items cross a temporal boundary.
+6. After the page finishes loading, reevaluate group completion using the **latest** `DriveTimelineController.level`, not the level captured when the request started.
+7. Use the latest temporal context from `DriveTimelineContextManager` when evaluating the Photos level. The selected day must remain associated with the current scroll-reference item.
+8. Apply the correct completion granularity after every page:
+   - **Months**: continue until an item from an earlier month is encountered.
+   - **Days**: continue until an item from an earlier day is encountered.
+   - **Photos**: evaluate the currently selected day's temporal context and its daily boundary.
+9. If the user changes levels while a request is running, discard the previous completion decision and calculate a new one using the latest active level and temporal context.
+10. If multiple level changes occur during the same request, use only the latest state when reevaluating. Do not replay intermediate stale decisions.
+11. Before requesting another page, verify that:
+    - The previous request has completed.
+    - `DriveState.isLoadingMore` is false.
+    - `DriveState.hasMore` is true.
+    - The progressive-loading operation is still active.
+    - The current temporal group remains incomplete according to the latest Timeline state.
+12. If the latest temporal group is complete, stop progressive loading even when the previous level's completion condition would have required more pages.
+13. If the latest temporal group remains incomplete, continue loading sequentially through the existing `DriveState.loadMore()` method.
+14. Ensure that a level change does not reset repository offsets, discard loaded items, duplicate requests or restart pagination from the first page.
+15. Preserve the existing temporal anchor and viewport-relative position throughout the level change and subsequent page completion.
+16. Ensure that a pending progressive-loading operation cannot continue indefinitely using an obsolete navigation revision.
+17. Keep failed-request behavior unchanged: stop the current progressive sequence and leave explicit recovery to Phase 42.15.
+18. Do not modify the 30-item page size, repository queries, filters, synchronization, cache persistence, tombstone handling or media loading.
+19. Create `Flutter/test/drive_timeline_inflight_zoom_test.dart` covering:
+    - Navigation revision increments when the active level changes.
+    - Navigation revision does not increment when the same level is selected.
+    - A request started in Months is reevaluated in Days after a level change.
+    - A request started in Days is reevaluated in Photos after a level change.
+    - A request started in Photos is reevaluated in Months after a level change.
+    - Multiple level changes during one request use only the latest active level.
+    - The previous completion decision is discarded after a navigation revision change.
+    - An in-flight request is not cancelled or duplicated.
+20. Create `Flutter/test/drive_timeline_pagination_zoom_integration_test.dart` covering:
+    - Months → Days while a page request is in flight.
+    - Days → Photos while a page request is in flight.
+    - Photos → Days while a page request is in flight.
+    - Days → Months while a page request is in flight.
+    - Multiple rapid zoom changes during the same request.
+    - Progressive loading continuing when the newly active level's group remains incomplete.
+    - Progressive loading stopping when the newly active level's group is complete.
+    - Photos completion using the latest selected-day anchor.
+    - No overlapping page requests during level transitions.
+    - Correct item merging and repository offset advancement after an in-flight request.
+    - Temporal anchor and viewport position remaining stable.
+    - Pagination stopping correctly when no more pages exist.
+    - Failed requests not triggering uncontrolled retries.
+21. Update `docs/features/shared-drive/doc.md` to document navigation revisions, in-flight pagination behavior, latest-level reevaluation and the single-operation guarantee.
+- **Acceptance**:
+- Pagination always evaluates temporal group completion against the currently active Timeline level.
+- Level changes during an in-flight request cannot leave stale completion decisions active.
+- Multiple rapid level changes are handled using the latest navigation state.
+- Photos uses the latest selected-day temporal context.
+- In-flight requests finish normally and their results are merged exactly once.
+- Progressive pagination remains sequential, with no overlapping requests.
+- Loading continues or stops according to the latest temporal group boundary.
+- Repository offsets and the existing 30-item page size remain unchanged.
+- Temporal anchors and viewport positions are preserved during navigation and loading.
+- Existing synchronization, filters, caching, tombstones and media loading remain unaffected.
+- `flutter analyze` reports no issues.
+- `flutter test test/drive_timeline_inflight_zoom_test.dart` passes.
+- `flutter test test/drive_timeline_pagination_zoom_integration_test.dart` passes.
+- Existing Drive paging and Timeline tests continue to pass.
+- `docs/features/shared-drive/doc.md` accurately documents the implementation.
+
+### 42.15 Add Retry Handling for Failed Timeline Pagination (🟠 HIGH)
+- **Dependencies**:
+  - 42.8 — Integrate the Drive Timeline into DriveScreen.
+  - 42.9 — Preserve Temporal Context Across Timeline Level Changes.
+  - 42.12 — Replace Manual Show More with Automatic Scroll Pagination.
+  - 42.13 — Complete Temporal Groups Through Progressive Pagination.
+  - 42.14 — Reevaluate Timeline Loading After In-Flight Zoom Changes.
+- **Sources**:
+  - `Flutter/lib/features/drive/drive_state.dart` — Existing `loadMore()` delegation through `runSafe()`.
+  - `Flutter/lib/features/drive/drive_sync_coordinator.dart` — Page retrieval, error handling and pagination lifecycle.
+  - `Flutter/lib/shared/utils/state/base_state.dart` — Existing centralized error handling through `runSafe()`.
+  - `Flutter/lib/features/drive/screens/drive_screen.dart` — Timeline pagination UI and state integration.
+  - `Flutter/lib/features/drive/drive_timeline_pagination_listener.dart` — Automatic pagination and loading state.
+  - `docs/features/shared-drive/doc.md` — Drive pagination and Timeline behavior.
+- **Files**:
+  - `Flutter/lib/features/drive/drive_state.dart`.
+  - `Flutter/lib/features/drive/drive_sync_coordinator.dart`.
+  - `Flutter/lib/features/drive/drive_timeline_pagination_listener.dart`.
+  - `Flutter/lib/features/drive/drive_timeline_group_completion.dart`.
+  - `Flutter/lib/features/drive/screens/drive_screen.dart`.
+  - Existing Flutter localization ARB files.
+  - `Flutter/test/drive_timeline_pagination_retry_test.dart` (new).
+  - `Flutter/test/drive_timeline_pagination_retry_integration_test.dart` (new).
+  - `docs/features/shared-drive/doc.md`.
+- **Defect**:
+  - Failed automatic pagination requests stop progressive group completion, potentially leaving temporal groups incomplete.
+  - `DriveState.loadMore()` does not expose whether a request succeeded, failed or was skipped, preventing the Timeline pagination listener from reliably handling failures.
+  - Repeated scroll notifications and state updates must not automatically restart failed requests or create retry loops.
+- **Fix**:
+  1. Introduce a `DrivePaginationOutcome` enum with three outcomes: `loaded`, `failed` and `skipped`.
+  2. Make `DriveSyncCoordinator.loadMore()` return the explicit outcome:
+     - `loaded` — the page was successfully retrieved and processed.
+     - `failed` — the repository returned an unsuccessful `ResultWrapper`.
+     - `skipped` — pagination was unavailable because another request was active or no more items existed.
+     Preserve the existing `_onResultError` behavior.
+  3. Update `DriveState.loadMore()` to expose the outcome to the Timeline pagination listener. Map exceptions caught by the existing `runSafe()` to `failed`, while preserving the explicit outcomes returned by the coordinator.
+  4. Keep this data-layer modification limited to the pagination result contract. Do not change repository queries, page size, offset management, item merging, cache persistence or synchronization behavior. Do not modify `BaseState.runSafe()` or introduce another error-reporting mechanism.
+  5. Extend `DriveTimelinePaginationListener` with an explicit failed state. When a request fails:
+     - Stop the current progressive-loading operation.
+     - Mark pagination as failed.
+     - Preserve already loaded items and temporal context.
+     - Prevent automatic subsequent requests until an explicit retry.
+  6. Display a discreet, localized retry control in the bottom pagination area when a failure occurs and `hasMore` is true. Replace the normal loading indicator while failed and retain it during active requests.
+  7. Disable retry while a request is active or when `hasMore` is false. Clear the failed state when no more pages are available.
+  8. When the user explicitly selects Retry:
+     - Clear the failed state and initiate exactly one request through `DriveState.loadMore()`.
+     - Reuse the existing pagination mechanism without resetting offsets or discarding loaded items.
+     - If the request fails again, restore the failed state without automatically retrying.
+     - If it succeeds, reevaluate temporal group completion using the latest active Timeline level and context. Resume progressive loading only if the target group remains incomplete.
+  9. Preserve the failed state across Timeline level changes, pinch gestures, slider interactions and filter changes. None of these operations may implicitly retry a failed request.
+  10. Ensure repeated scroll notifications, widget rebuilds and state updates cannot trigger requests while the listener is in its failed state. Treat `skipped` outcomes separately from failures and never display a retry control for a skipped request.
+  11. Preserve the existing 30-item page size, sequential-request guarantee, temporal anchor, viewport position and all existing synchronization, soft-delete, tombstone and cache behavior.
+  12. Create `Flutter/test/drive_timeline_pagination_retry_test.dart` covering:
+      - Successful, failed and skipped pagination outcomes.
+      - `ResultWrapper` failures and exceptions handled by `runSafe()`.
+      - Failed page retrieval not merging items or advancing repository offsets.
+      - Skipped requests not being treated as failures.
+      - Failed state preventing automatic subsequent requests.
+      - Repeated notifications not triggering additional requests.
+      - Explicit retry clearing the failed state and issuing exactly one request.
+      - Retry being unavailable while loading or when `hasMore` is false.
+  13. Create `Flutter/test/drive_timeline_pagination_retry_integration_test.dart` covering:
+      - Automatic pagination failure displaying the retry control.
+      - Explicit retry resuming progressive group completion.
+      - Successful retry stopping when the temporal group is complete.
+      - Repeated failures restoring the retry control.
+      - Level and filter changes preserving the failed state without triggering retries.
+      - Retry using the latest Timeline level and temporal context.
+      - Temporal anchor and viewport position remaining stable.
+      - No overlapping requests or uncontrolled retry loops.
+      - Retry control disappearing when no more pages exist.
+  14. Update `docs/features/shared-drive/doc.md` to document pagination outcomes, failure states, explicit retry behavior, automatic loading suspension and progressive-loading recovery.
+- **Acceptance**:
+  - Pagination reports explicit `loaded`, `failed` and `skipped` outcomes.
+  - Repository errors and exceptions are correctly exposed to the Timeline pagination listener.
+  - Failed automatic requests stop progressive loading without triggering automatic retries.
+  - A discreet, localized retry control appears only when more items are available.
+  - Only explicit user interaction can restart failed pagination.
+  - Successful retries reevaluate group completion using the latest Timeline level and temporal context.
+  - Repeated failures correctly restore the retry state.
+  - No duplicate or overlapping requests occur.
+  - Failed page retrievals do not merge items or advance pagination offsets.
+  - Existing error handling, 30-item pagination, caching, synchronization and tombstone behavior remain unchanged.
+  - No new repository, query, RPC, endpoint or cache mechanism is introduced.
+  - `flutter analyze` reports no issues.
+  - `flutter test test/drive_timeline_pagination_retry_test.dart` passes.
+  - `flutter test test/drive_timeline_pagination_retry_integration_test.dart` passes.
+  - Existing Drive pagination and Timeline tests continue to pass.
+  - `docs/features/shared-drive/doc.md` accurately documents the implementation.
+  
+### 42.16 Preserve Timeline Context Across Drive Synchronization Updates (🟠 HIGH)
+- **Dependencies:** 42.1 date projection; 42.3 context manager; 42.8 DriveScreen integration; 42.9 Photos level; 42.10 pinch navigation; 42.11 level slider; 42.13 group completion; 42.15 pagination retry.
+- **Sources:**
+  - `Flutter/lib/features/drive/drive_sync_coordinator.dart:151-178` — cached item loading.
+  - `Flutter/lib/features/drive/drive_sync_coordinator.dart:180-258` — incremental synchronization and full refresh.
+  - `Flutter/lib/features/drive/drive_sync_coordinator.dart:298-340` — realtime refresh and collection replacement.
+  - `Flutter/lib/features/drive/drive_state.dart:75-108` — state methods exposing synchronization updates.
+  - `Flutter/lib/core/realtime/handlers/drive_realtime_handler.dart:35-58` — realtime tombstone and refresh handling.
+  - `Flutter/lib/features/drive/drive_repository.dart:14-27`.
+  - `docs/features/shared-drive/doc.md`.
+- **Files:** `drive_timeline_context_manager.dart`, `drive_state.dart` (only if needed to expose existing state information), `drive_sync_coordinator.dart` (no synchronization changes), `drive_screen.dart`, `drive_realtime_handler.dart` (only if needed for integration), context-manager and integration tests, shared-drive documentation.
+- **Defect:** Synchronization can change the collection while the user is browsing the timeline. Incremental updates insert or reorder items, tombstones remove them, and realtime refresh replaces the loaded collection with the first page. These changes can shift the grid, invalidate the visible anchor or remove an older item from memory. Restoring only the numeric scroll offset can therefore display different media, while restoring to the newest item would unexpectedly reset the user's browsing context.
+- **Fix:**
+  1. Extend `DriveTimelineContextManager` to preserve the latest viewport context continuously, rather than relying on a snapshot captured by the data layer immediately before synchronization.
+  2. Represent the viewport anchor using the visible `DriveItem.id` and its vertical position relative to the scroll viewport. Also retain the selected `yyyy-MM-dd` period when browsing Photos.
+  3. Keep scroll ownership in the mounted DriveScreen. Do not introduce callbacks from `DriveState` or `DriveSyncCoordinator` into the UI, and do not make synchronization code aware of `ScrollController` or viewport state.
+  4. Use the existing timeline `ScrollController` and stable item keys to identify and measure the anchor after the collection or layout changes.
+  5. Detect collection updates through the existing DriveState notifications. After a relevant update, schedule restoration after layout and adjust the scroll position so the same anchor returns to its previous viewport position.
+  6. Preserve the anchor across incremental merges, item updates, reordering, cache hydration, full refreshes, realtime refreshes and tombstone changes.
+  7. **Handle realtime refresh replacement:** when the anchor is no longer loaded because `refreshFromRealtime()` replaced the collection with its first page, use the existing `DriveState.loadMore()` pagination sequentially until the anchor is loaded again or `hasMore` becomes false. Reevaluate after every successful page and restore only when the anchor is available. Reuse the existing pagination flow and its failure/retry behavior from 42.15; do not introduce new queries, endpoints or caches.
+  8. If the anchor was removed or is no longer part of the active filtered projection, do not jump to the newest item or reset the timeline. Retain the current clamped scroll position.
+  9. In Photos, preserve the selected day independently from the individual anchor item. If the anchor disappears but other media from that day remain available, keep browsing that day. If the day no longer contains matching media, show the existing empty state rather than selecting an unrelated day.
+  10. Track user interaction with a `userScrollRevision`. If the user scrolls after the context was recorded, discard the stale restoration and keep the newer position.
+  11. Track collection changes and navigation/context changes with revisions so older asynchronous restorations cannot overwrite newer synchronization updates, scroll activity, zoom transitions or day selections. Only the latest valid restoration may be applied.
+  12. Handle multiple realtime updates safely. A batch may apply tombstones and then trigger a refresh, with asynchronous work between the two operations; do not assume they produce a single notification or restoration. Keep one authoritative latest context, invalidate outdated restores and let the latest data revision determine the final position.
+  13. Perform restoration only after the relevant layout is available. Skip it when the screen or context manager has been disposed or detached.
+  14. Preserve the active timeline level, filters, slider state, projection and existing scroll behavior. Continue using the single `CustomScrollView`; do not introduce nested or competing scroll views.
+  15. Do not persist viewport anchors locally. They are temporary UI state.
+  16. Do not change synchronization strategy, repository queries, page size, offsets, merge behavior, cache strategy, tombstone handling or retention logic. The only additional data loading allowed is sequential use of the existing pagination to recover an anchor omitted by a first-page realtime replacement.
+  17. Add unit tests for anchor capture, viewport-relative positioning, restoration after insertion/reordering/removal, revision invalidation, user scrolling during restoration, missing anchors and Photos day preservation.
+  18. Add integration tests for incremental sync, cache hydration, full refresh, realtime first-page replacement, sequential pagination until the anchor is recovered, pagination exhaustion/failure, tombstones, combined realtime updates, zoom/filter changes during restoration and disposed screens.
+  19. Update the shared-drive documentation with the viewport-preservation behavior and the realtime anchor-recovery flow.
+- **Acceptance:**
+  - Incremental synchronization, full refreshes, cache hydration, realtime updates and tombstones preserve the user's timeline context whenever the anchor remains available.
+  - The same media item returns to its previous viewport position after layout changes; restoration uses item identity, never an old grid index or raw scroll offset alone.
+  - When realtime refresh removes an older anchor from the loaded collection, existing pagination recovers it before restoration, or stops when no more pages are available or pagination fails.
+  - Missing or deleted anchors never cause an automatic jump to the newest item or an unexpected timeline reset.
+  - Photos preserves its selected day while matching media remains available.
+  - User scrolling and newer navigation or synchronization changes invalidate stale restorations.
+  - Multiple realtime updates cannot cause outdated restorations to overwrite the latest context.
+  - No new query, endpoint, cache, persistent anchor or synchronization behavior is introduced.
+  - Existing Drive synchronization, pagination, tombstone and timeline tests continue to pass; new tests pass and documentation is updated.
