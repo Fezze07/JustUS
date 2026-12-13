@@ -56,6 +56,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
    - [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart): Interacts with `v_drive_active_items` through explicit, deterministically ordered pages, plus `MediaService`.
    - [drive_timeline_projection.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_projection.dart): Stateless presentation projection that turns the loaded `DriveItem` collection into reusable monthly (`yyyy-MM`) and daily (`yyyy-MM-dd`) temporal groups for the timeline UI; it never touches repositories, providers, storage or network services.
    - [drive_timeline_date_formatter.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_date_formatter.dart): Stateless locale-aware formatter for the timeline's month and day headings; it only formats the local dates produced by the projection.
+   - [drive_timeline_controller.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_controller.dart): `ChangeNotifier` that owns the timeline navigation level (`months`, `days`, `photos`) and the one-level zoom transitions; it holds no temporal context or screen state.
    - [media_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart): Orchestrates MIME validation, pre-compression size checks, media compression, presigned URL acquisition, direct HTTP PUT to Cloudflare R2, thumbnail generation/upload for image and video items, and backend upload completion.
    - [compression_service.dart](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart): Performs image compression (~80% quality JPEG), video compression (MediumQuality), video first-frame extraction, and low-res thumbnail generation (~320 px JPEG).
    - [media_cache_manager.dart](file:///f:/JustUS/Flutter/lib/core/media/media_cache_manager.dart): Custom `CacheManager` intercepting R2 storage keys, acquiring fresh signed URLs from backend, and caching media files locally on disk for up to 30 days.
@@ -344,6 +345,15 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ---
 
+## Drive Timeline Navigation
+
+- File: [drive_timeline_controller.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_controller.dart)
+- `DriveTimelineLevel` has exactly three values ordered `months`, `days`, `photos`. `DriveTimelineController` is a `ChangeNotifier` that starts on `days` and exposes a read-only `level` getter.
+- `zoomIn()` moves exactly one level toward photos (`months → days → photos`) and `zoomOut()` exactly one level toward months (`photos → days → months`). At a boundary the level is unchanged and the method returns `false`; a successful transition returns `true` and calls `notifyListeners()` exactly once.
+- The controller owns only the current navigation level. It stores no selected dates, group keys, items or scroll offsets and does not reference `DriveState`, repositories, providers, storage, the temporal projection or the date formatter. `DriveScreen` integration, pinch gestures and the three-level slider remain separate items, and a single controller instance is the shared source of truth for those controls.
+
+---
+
 ## Favorites & Emoji Reactions Subsystem
 
 Favorites and emoji reactions are architecturally decoupled from media object storage:
@@ -416,6 +426,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Paginated Drive Sync & Checkpoints | **IMPLEMENTED** | 30-item deterministic pages; active and tombstone reads page to the short page; the shared checkpoint advances only after both reads, reconciliation and persistence |
 | Drive Timeline Projection | **IMPLEMENTED** | `DriveTimelineProjection.fromItems()` derives monthly (`yyyy-MM`) and daily (`yyyy-MM-dd`) groups from local `createdAt` values; newest-first groups and items, stable ties, no filtering or data-layer access |
 | Drive Timeline Date Labels | **IMPLEMENTED** | `DriveTimelineDateFormatter.formatMonth()` (`yMMMM`) and `formatDay()` (`yMMMMEEEEd`) use `intl` with the active locale; no ARB keys, catalogs or timezone conversion |
+| Drive Timeline Navigation | **IMPLEMENTED** | `DriveTimelineController` (`ChangeNotifier`) starts on `days` and zooms one level at a time between `months`, `days` and `photos`; boundaries return `false` without notifying, successful transitions return `true` and notify once |
 | Incremental Tombstone Reconciliation | **IMPLEMENTED** | `v_drive_deleted_items` tombstones are deduplicated, removed from the drive/favorites lists and caches, and invalidate original/thumbnail media; realtime soft-delete UPDATEs and permanent DELETEs are batched by id and applied through `DriveState.applyTombstones`, tombstone-only bursts skip the full refresh, and in-flight IDs are buffered |
 | Paginated Favorites Subsystem | **IMPLEMENTED** | Dedicated 30-item `v_drive_active_items` pages filtered by `is_favorite` |
 | Emoji Reactions Subsystem | **IMPLEMENTED** | `public.drive_item_reactions` + `emoji_get_or_create` |
