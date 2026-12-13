@@ -54,6 +54,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
    - [favorites_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/favorites_screen.dart): Independently paged view of media items marked as favorite by the current user.
    - [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart): UI-facing state facade for the gallery/favorites screens (messages, selection, upload flag); it delegates to [drive_sync_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_sync_coordinator.dart) (30-item drive paging, incremental sync, cache + checkpoints, media eviction), [drive_favorites_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_favorites_coordinator.dart) (independent favorites paging/cache/probe) and [drive_mutation_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_mutation_coordinator.dart) (optimistic deletions/favorites, reactions, R2 upload triggers).
    - [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart): Interacts with `v_drive_active_items` through explicit, deterministically ordered pages, plus `MediaService`.
+   - [drive_timeline_projection.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_projection.dart): Stateless presentation projection that turns the loaded `DriveItem` collection into reusable monthly (`yyyy-MM`) and daily (`yyyy-MM-dd`) temporal groups for the timeline UI; it never touches repositories, providers, storage or network services.
    - [media_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart): Orchestrates MIME validation, pre-compression size checks, media compression, presigned URL acquisition, direct HTTP PUT to Cloudflare R2, thumbnail generation/upload for image and video items, and backend upload completion.
    - [compression_service.dart](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart): Performs image compression (~80% quality JPEG), video compression (MediumQuality), video first-frame extraction, and low-res thumbnail generation (~320 px JPEG).
    - [media_cache_manager.dart](file:///f:/JustUS/Flutter/lib/core/media/media_cache_manager.dart): Custom `CacheManager` intercepting R2 storage keys, acquiring fresh signed URLs from backend, and caching media files locally on disk for up to 30 days.
@@ -319,6 +320,21 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ---
 
+## Drive Timeline Projection
+
+- File: [drive_timeline_projection.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_projection.dart)
+- `DriveTimelineProjection.fromItems(List<DriveItem>)` is the single construction entry point. It is a stateless presentation-layer component: it reads no repository, provider, storage or network service, and it neither copies nor mutates the incoming items.
+- **Output**: two independent projections built from the same input:
+  - `monthlyGroups`: one `DriveTimelineGroup` per local calendar month, key `yyyy-MM`, `periodStart` at the first day of that month.
+  - `dailyGroups`: one `DriveTimelineGroup` per local calendar day, key `yyyy-MM-dd`, `periodStart` at midnight of that day.
+- Each `DriveTimelineGroup` carries the stable period key, the corresponding local period-start `DateTime`, and immutable references to the `DriveItem`s belonging to that period.
+- **Grouping**: every item's `createdAt` is parsed and converted with `DateTime.parse(...).toLocal()`; only the resulting local year/month/day determines membership. `updatedAt`, IDs, upload order and other metadata are not used. Items are not filtered by media type: the Drive screen filters before grouping.
+- **Ordering**: both projections list groups newest first, and items inside a group newest first by `createdAt`. Items with identical timestamps keep their incoming relative order; `id` is not a tie-breaker.
+- **Completeness**: each input item appears exactly once in the monthly projection and exactly once in the daily projection. Groups are created only for periods that contain items, and an empty input yields empty projections.
+- `createdAt` values are treated as valid Supabase timestamps: there is no invalid-date fallback, nullable group or `Undated` bucket.
+
+---
+
 ## Favorites & Emoji Reactions Subsystem
 
 Favorites and emoji reactions are architecturally decoupled from media object storage:
@@ -389,6 +405,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Video Playback from Cache | **IMPLEMENTED** | `DriveItemScreen` downloads via `MediaCacheService().getFile` and plays the local file with `VideoPlayerController.file`; later opens reuse the entry |
 | PDF Viewing from Cache | **IMPLEMENTED** | `DriveItemScreen` downloads via `MediaCacheService().getFile` and renders the local file with `pdfx` `PdfView` (swipe pages, pinch zoom); the `PdfDocument` is closed on dispose and later opens reuse the cache entry |
 | Paginated Drive Sync & Checkpoints | **IMPLEMENTED** | 30-item deterministic pages; active and tombstone reads page to the short page; the shared checkpoint advances only after both reads, reconciliation and persistence |
+| Drive Timeline Projection | **IMPLEMENTED** | `DriveTimelineProjection.fromItems()` derives monthly (`yyyy-MM`) and daily (`yyyy-MM-dd`) groups from local `createdAt` values; newest-first groups and items, stable ties, no filtering or data-layer access |
 | Incremental Tombstone Reconciliation | **IMPLEMENTED** | `v_drive_deleted_items` tombstones are deduplicated, removed from the drive/favorites lists and caches, and invalidate original/thumbnail media; realtime soft-delete UPDATEs and permanent DELETEs are batched by id and applied through `DriveState.applyTombstones`, tombstone-only bursts skip the full refresh, and in-flight IDs are buffered |
 | Paginated Favorites Subsystem | **IMPLEMENTED** | Dedicated 30-item `v_drive_active_items` pages filtered by `is_favorite` |
 | Emoji Reactions Subsystem | **IMPLEMENTED** | `public.drive_item_reactions` + `emoji_get_or_create` |
