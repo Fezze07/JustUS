@@ -49,7 +49,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
 ### Component Roles
 
 1. **Flutter Frontend**:
-   - [drive_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart): UI rendering for the memories grid, category filters over the loaded items (All, Photos, Videos, Audio, PDF, Likes), a visible Show more control for additional 30-item pages, FAB upload trigger, pull-to-refresh, and upload progress banner. There is no selection mode and no header action.
+   - [drive_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart): UI rendering for the three-level Drive Timeline (Days by default, Months and Photos through the controller), category filters over the loaded items (All, Photos, Videos, Audio, PDF, Likes), a visible Show more control for additional 30-item pages, FAB upload trigger, pull-to-refresh, and upload progress banner. There is no selection mode and no header action.
    - [drive_item_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_item_screen.dart): Full-screen viewer supporting interactive zoom for images (`InteractiveViewer`), video playback from the cached local file (`VideoPlayerController.file`), audio playback from the cached local file (`AudioPlayer.setSourceDeviceFile`), PDF rendering from the cached local file (`pdfx` `PdfView` with page swipe and pinch zoom), the shared emoji picker for reactions, and favorite toggling.
    - [favorites_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/favorites_screen.dart): Independently paged view of media items marked as favorite by the current user.
    - [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart): UI-facing state facade for the gallery/favorites screens (messages, selection, upload flag); it delegates to [drive_sync_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_sync_coordinator.dart) (30-item drive paging, incremental sync, cache + checkpoints, media eviction), [drive_favorites_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_favorites_coordinator.dart) (independent favorites paging/cache/probe) and [drive_mutation_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_mutation_coordinator.dart) (optimistic deletions/favorites, reactions, R2 upload triggers).
@@ -354,7 +354,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 - File: [drive_timeline_controller.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_controller.dart)
 - `DriveTimelineLevel` has exactly three values ordered `months`, `days`, `photos`. `DriveTimelineController` is a `ChangeNotifier` that starts on `days` and exposes a read-only `level` getter.
 - `zoomIn()` moves exactly one level toward photos (`months → days → photos`) and `zoomOut()` exactly one level toward months (`photos → days → months`). At a boundary the level is unchanged and the method returns `false`; a successful transition returns `true` and calls `notifyListeners()` exactly once.
-- The controller owns only the current navigation level. It stores no selected dates, group keys, items or scroll offsets and does not reference `DriveState`, repositories, providers, storage, the temporal projection or the date formatter. `DriveScreen` integration, pinch gestures and the three-level slider remain separate items, and a single controller instance is the shared source of truth for those controls.
+- The controller owns only the current navigation level. It stores no selected dates, group keys, items or scroll offsets and does not reference `DriveState`, repositories, providers, storage, the temporal projection or the date formatter. `DriveScreen` owns one instance for the screen lifecycle (see § Drive Timeline Screen Integration), pinch gestures and the three-level slider remain separate items, and a single controller instance is the shared source of truth for those controls.
 
 ---
 
@@ -378,7 +378,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 - Sections and cells render in the supplied projection order (newest first); the view performs no date parsing, grouping, sorting or filtering, and empty groups are skipped. Empty-state handling stays with the caller.
 - Headings are non-interactive. Only cells respond to taps, invoking `onOpenItem(item)` and keeping the existing `drive_openTooltip` semantics; each cell is keyed `ValueKey('item-yyyy-MM-id')` and leaves protected thumbnail rendering to `DriveTimelineThumbnail`.
 - Geometry matches the Drive grid: three columns, 6 px main/cross spacing and 16 px horizontal padding, with a `16/24/16/12` heading inset. All sections share the parent scrollable as slivers, so there is no nested scroll view.
-- The widget has no `DriveState`, repository, provider, storage, network, pagination or synchronization dependency and is not wired into `DriveScreen` yet.
+- The widget has no `DriveState`, repository, provider, storage, network, pagination or synchronization dependency; `DriveScreen` renders it for the `months` level.
 
 ### Daily Grid
 
@@ -387,7 +387,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 - Sections and cells render in the supplied projection order (newest first); the view performs no date parsing, grouping, sorting or filtering, and empty groups are skipped. Empty-state handling stays with the caller.
 - Headings are non-interactive. Only cells respond to taps, invoking `onOpenItem(item)` and keeping the existing `drive_openTooltip` semantics; each cell is keyed `ValueKey('item-yyyy-MM-dd-id')` and leaves protected thumbnail rendering to `DriveTimelineThumbnail`.
 - Geometry is identical to the monthly grid: three columns, 6 px main/cross spacing and 16 px horizontal padding, with a `16/24/16/12` heading inset. All days share the parent scrollable as slivers, so there is no nested scroll view.
-- The widget has no `DriveState`, repository, provider, storage, network, pagination or synchronization dependency and is not wired into `DriveScreen` yet.
+- The widget has no `DriveState`, repository, provider, storage, network, pagination or synchronization dependency; `DriveScreen` renders it for the `months` level.
 
 ### Photos Grid
 
@@ -397,7 +397,20 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 - Spacing stays on the existing convention: 6 px main/cross spacing and 16 px horizontal padding, with the same `16/24/16/12` heading inset and square `BoxFit.cover` cells. Item order and `DriveItem` references are used exactly as supplied — no date parsing, regrouping, sorting, filtering or alternative media model.
 - Images and videos render through their protected generated thumbnails; audio and PDF keep their static icons. Full-size originals are never loaded, and no video player is created.
 - Headings are non-interactive. Only cells respond to taps, invoking `onOpenItem(item)` with the original item and keeping the existing `drive_openTooltip` semantics. An empty group renders nothing (no heading, no cells), leaving empty-state handling to the caller.
-- All slivers share the parent Timeline scrollable, so there is no nested scroll view. The widget has no `DriveState`, repository, provider, storage, network, pagination or synchronization dependency, performs no zoom/slider navigation and is not wired into `DriveScreen` yet.
+- All slivers share the parent Timeline scrollable, so there is no nested scroll view. The widget has no `DriveState`, repository, provider, storage, network, pagination or synchronization dependency, performs no zoom/slider navigation and is not rendered by `DriveScreen` yet — day selection through 42.9 supplies the group.
+
+---
+
+## Drive Timeline Screen Integration
+
+- File: [drive_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart)
+- `DriveScreenState` owns exactly one `DriveTimelineController` (`timelineController`, created with the state), adds its listener in `initState`, and removes the listener and disposes the controller in `dispose`. A level change rebuilds the screen with `setState`; the timeline level is the only state the controller owns.
+- The screen starts on `days` and maps the level to a sliver view: `months` → `DriveTimelineMonthsView`, `days` → `DriveTimelineDaysView`, `photos` → nothing yet. `DriveTimelinePhotosView` stays unwired and the screen never picks an arbitrary day or a fallback group; temporal context and selected-day resolution belong to 42.9.
+- Data flow stays single-sourced: the existing `Selector<DriveState, (bool, List<DriveItem>)>` reads the already-loaded `driveItems`, `_matchesFilter` narrows them with the active chip (All, Photos, Videos, Audio, PDF, Likes), and `DriveTimelineProjection.fromItems` groups the filtered list for both levels. The screen performs no grouping, sorting or date parsing, adds no repository/state data source, and every filter change re-projects without resetting the level.
+- Initial loading (spinner over an empty list), the empty drive copy and the filtered-empty copy keep their previous conditions and strings. The old flat grid, its video overlay and the "Latest Memories" section header are gone; the timeline's own month/day headings replace the header, and its `drive_latestVibes` ARB key was removed.
+- Media cells open through one screen callback: it calls `context.read<DriveState>().loadSingleItem(item.id)` and pushes `AppRoutes.driveItem` with `item.id`. Detail navigation stays outside the timeline widgets.
+- Pull-to-refresh (`loadData(force: true)`, checkpoint invalidation + `initialLoad()`), the upload FAB (`_pickFile`/`_uploadFile`, `DriveUploadProgressBanner`) and the manual Show more control are unchanged. The timeline views contribute slivers to the existing `CustomScrollView`; the horizontal filter-chip strip is the only other scrollable.
+- Out of scope here and in the views: temporal-anchor preservation (42.9), pinch navigation (42.10), the level slider (42.11), automatic scroll pagination (42.12-42.15) and context preservation across sync updates (42.16).
 
 ---
 
@@ -447,7 +460,7 @@ During reverse-engineering analysis, the following technical findings were ident
 ### 1. INFORMATION: Audio and PDF uploads exposed; grid renders static type icons
 
 * **WHAT**: The drive bottom sheet now exposes "Audio" and "Document (PDF)" pickers via `file_picker`, so audio/PDF files can be uploaded through the same R2 presigned flow. `MediaService` treats `MediaType.audio`/`MediaType.file` as already-compressed (no re-compression). In the grid, audio and PDF items render static icons (`Icons.audiotrack` / `Icons.picture_as_pdf`) and never download the payload; the actual payload is only loaded in `DriveItemScreen` (audio is playable with `audioplayers`, PDFs are rendered in-app with `pdfx`, with page swiping, pinch zoom and loading/invalid-document/download-error states).
-* **WHERE**: [media_picker_service.dart:92-119](file:///f:/JustUS/Flutter/lib/shared/utils/ui/media_picker_service.dart#L92-L119), [drive_screen.dart:298-332](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart#L298-L332), [drive_grid_item.dart:70-121](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_grid_item.dart#L70-L121)
+* **WHERE**: [media_picker_service.dart:92-119](file:///f:/JustUS/Flutter/lib/shared/utils/ui/media_picker_service.dart#L92-L119), [drive_screen.dart:331-361](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart#L331-L361), [drive_grid_item.dart:70-121](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_grid_item.dart#L70-L121)
 * **WHY**: Gallery tiles deliberately avoid downloading non-image payloads; a dedicated preview would need a generated waveform or PDF thumbnail.
 * **WHEN**: Browsing the grid after uploading audio or a PDF.
 * **IMPACT**: Audio/PDF items consume a grid cell with a type icon; acceptable for a media gallery, but a dedicated tile (e.g. waveform/PDF preview) would better signal the type.
@@ -478,6 +491,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Drive Timeline Monthly Grid | **IMPLEMENTED** | `DriveTimelineMonthsView` renders non-empty `monthlyGroups` as keyed sliver sections with localized headings, dividers and the three-column thumbnail grid; cells invoke the caller's open callback |
 | Drive Timeline Daily Grid | **IMPLEMENTED** | `DriveTimelineDaysView` renders non-empty `dailyGroups` as keyed sliver sections with localized weekday/date headings, dividers and the same three-column thumbnail grid; cells invoke the caller's open callback |
 | Drive Timeline Photos Grid | **IMPLEMENTED** | `DriveTimelinePhotosView` renders one caller-supplied selected day with a localized weekday/date heading and a two-column grid of larger `DriveTimelineThumbnail` cells; empty groups render nothing and cells invoke the caller's open callback |
+| Drive Timeline Screen Integration | **IMPLEMENTED** | `DriveScreenState` owns one `DriveTimelineController` (listened in `initState`, removed + disposed in `dispose`), starts on `days`, filters with the six chips before `DriveTimelineProjection`, and swaps months/days sliver views inside the existing `CustomScrollView`; the `photos` level stays unwired until 42.9 |
 | Incremental Tombstone Reconciliation | **IMPLEMENTED** | `v_drive_deleted_items` tombstones are deduplicated, removed from the drive/favorites lists and caches, and invalidate original/thumbnail media; realtime soft-delete UPDATEs and permanent DELETEs are batched by id and applied through `DriveState.applyTombstones`, tombstone-only bursts skip the full refresh, and in-flight IDs are buffered |
 | Paginated Favorites Subsystem | **IMPLEMENTED** | Dedicated 30-item `v_drive_active_items` pages filtered by `is_favorite` |
 | Emoji Reactions Subsystem | **IMPLEMENTED** | `public.drive_item_reactions` + `emoji_get_or_create` |

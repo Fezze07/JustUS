@@ -5,7 +5,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
@@ -20,12 +19,31 @@ class DriveScreen extends TabScreen {
       {super.key, required super.tabIndex, required super.tabNotifier});
 
   @override
-  State<DriveScreen> createState() => _DriveScreenState();
+  State<DriveScreen> createState() => DriveScreenState();
 }
 
-class _DriveScreenState extends State<DriveScreen>
+class DriveScreenState extends State<DriveScreen>
     with TabScreenMixin, StateMessageListener<DriveState, DriveScreen> {
+  final DriveTimelineController timelineController = DriveTimelineController();
+
   _DriveFilter _filter = _DriveFilter.all;
+
+  @override
+  void initState() {
+    super.initState();
+    timelineController.addListener(_onTimelineLevelChanged);
+  }
+
+  @override
+  void dispose() {
+    timelineController.removeListener(_onTimelineLevelChanged);
+    timelineController.dispose();
+    super.dispose();
+  }
+
+  void _onTimelineLevelChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   DriveState get messageSource => context.read<DriveState>();
@@ -184,41 +202,6 @@ class _DriveScreenState extends State<DriveScreen>
                     ),
                   ),
 
-                  // "Latest Vibes" Header
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
-                      child: Row(
-                        children: [
-                          Text(
-                            context.loc.drive_latestVibes,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
-                              color: context.palette.accentPurple,
-                              letterSpacing: 2.0,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Container(
-                              height: 1,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    context.palette.accentPurple
-                                        .withValues(alpha: 0.5),
-                                    Colors.transparent,
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
                   Selector<DriveState, (bool, List<DriveItem>)>(
                     selector: (_, s) => (s.isLoading, s.driveItems),
                     builder: (context, driveData, _) {
@@ -258,23 +241,20 @@ class _DriveScreenState extends State<DriveScreen>
                         );
                       }
 
-                      return SliverPadding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        sliver: SliverGrid(
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 3,
-                            mainAxisSpacing: 6,
-                            crossAxisSpacing: 6,
+                      final projection =
+                          DriveTimelineProjection.fromItems(items);
+                      return switch (timelineController.level) {
+                        DriveTimelineLevel.months => DriveTimelineMonthsView(
+                            groups: projection.monthlyGroups,
+                            onOpenItem: _openItem,
                           ),
-                          delegate: SliverChildBuilderDelegate(
-                            (context, index) {
-                              return _buildGridItem(context, items[index]);
-                            },
-                            childCount: items.length,
+                        DriveTimelineLevel.days => DriveTimelineDaysView(
+                            groups: projection.dailyGroups,
+                            onOpenItem: _openItem,
                           ),
-                        ),
-                      );
+                        DriveTimelineLevel.photos =>
+                          const SliverToBoxAdapter(child: SizedBox.shrink()),
+                      };
                     },
                   ),
 
@@ -339,88 +319,13 @@ class _DriveScreenState extends State<DriveScreen>
     );
   }
 
-  Widget _buildGridItem(BuildContext context, DriveItem item) {
-    return GestureDetector(
-      onTap: () {
-        context.read<DriveState>().loadSingleItem(item.id);
-        unawaited(Navigator.pushNamed(
-          context,
-          AppRoutes.driveItem,
-          arguments: item.id,
-        ));
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            _buildGridContent(context, item),
-
-            // Video indicator overlay
-            if (item.type.toLowerCase().contains('video') ||
-                item.content.toLowerCase().endsWith('.mp4'))
-              Container(
-                color: context.palette.shadowSoft,
-                child: Center(
-                  child: Icon(Icons.play_circle,
-                      color: context.palette.contentPrimary, size: 32),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildGridContent(BuildContext context, DriveItem item) {
-    final type = item.type.toLowerCase();
-
-    if (type == 'image' || type == 'video') {
-      final thumb = item.contentThumb;
-      if (thumb == null) {
-        return _gridPlaceholder(
-          context,
-          type == 'video'
-              ? Icons.play_circle_outline
-              : Icons.image_not_supported,
-        );
-      }
-
-      // CachedNetworkImage via MediaCacheService: R2 filename → signed URL → cached locally
-      return CachedNetworkImage(
-        imageUrl: thumb,
-        cacheManager: MediaCacheService().manager,
-        fit: BoxFit.cover,
-        placeholder: (context, url) => Container(
-          color: context.palette.surfaceElevated,
-          child: Center(
-            child:
-                Icon(Icons.image, color: context.palette.contentHint, size: 24),
-          ),
-        ),
-        errorWidget: (context, url, error) => _gridPlaceholder(
-          context,
-          Icons.broken_image,
-        ),
-      );
-    }
-
-    return _gridPlaceholder(
+  void _openItem(DriveItem item) {
+    context.read<DriveState>().loadSingleItem(item.id);
+    unawaited(Navigator.pushNamed(
       context,
-      type == 'audio' ? Icons.audiotrack : Icons.picture_as_pdf,
-    );
-  }
-
-  Widget _gridPlaceholder(BuildContext context, IconData icon) {
-    return Container(
-      color: context.palette.surfaceElevated,
-      child: Center(
-        child: Icon(icon, color: context.palette.contentHint, size: 24),
-      ),
-    );
+      AppRoutes.driveItem,
+      arguments: item.id,
+    ));
   }
 
   Widget _buildFloatingActionButton() {

@@ -1121,12 +1121,6 @@ abstract class AppLocalizations {
   /// **'Like'**
   String get drive_filterLikes;
 
-  /// No description provided for @drive_latestVibes.
-  ///
-  /// In it, this message translates to:
-  /// **'ULTIMI RICORDI'**
-  String get drive_latestVibes;
-
   /// No description provided for @drive_emptyTitle.
   ///
   /// In it, this message translates to:

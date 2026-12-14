@@ -562,9 +562,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get drive_filterLikes => 'Like';
 
   @override
-  String get drive_latestVibes => 'ULTIMI RICORDI';
-
-  @override
   String get drive_emptyTitle => 'Ancora nessun ricordo';
 
   @override

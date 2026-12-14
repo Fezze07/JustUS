@@ -556,9 +556,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get drive_filterLikes => 'Likes';
 
   @override
-  String get drive_latestVibes => 'LATEST MEMORIES';
-
-  @override
   String get drive_emptyTitle => 'No memories yet';
 
   @override
