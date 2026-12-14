@@ -27,20 +27,21 @@ Entry: `Flutter/lib/main.dart`.
 `main()` runs inside `runZonedGuarded(...)` (zone errors land in `ErrorHandler.handleGlobal`) and is invoked with `unawaited(...)`:
 
 1. `WidgetsFlutterBinding.ensureInitialized()`.
-2. `FlutterError.onError` is overridden -> `FlutterError.presentError` + `ErrorHandler.handleGlobal`.
-3. `await dotenv.load()` - loads `.env` (required for Supabase URL/anon key and Turnstile **site** key). **Hard prerequisite, blocking, throws if absent.**
-4. `await StorageService.init()` - initializes the `SharedPreferences` singleton.
-5. `await SupabaseService.initialize()` - reads `SUPABASE_URL`/`SUPABASE_ANON_KEY` from dotenv, throws `AppError(LOCAL-CONFIG-001)` if empty, then `Supabase.initialize(url, publishableKey, httpClient: LoggingHttpClient)`.
-6. On Android/iOS/Web: `await Firebase.initializeApp` (wrapped in try/catch, failure only logged), registers `FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler)`, grabs `FirebaseAnalytics.instance`.
-7. `final notificationService = NotificationService(); await notificationService.init();` - local notifications, permissions, foreground handler (see Notifications Initialization).
-8. `final languageProvider = LanguageProvider(); await languageProvider.loadSavedLocale();` - reads persisted locale before first frame.
-9. `runApp(JustUsApp(languageProvider, analytics))`.
+2. `await dotenv.load()` - loads `.env` (required for the Supabase URL/anon key and Turnstile **site** key). **Hard prerequisite, blocking, throws if absent.**
+3. `await SentrySetup.init()` - the helper (`lib/core/error_handling/sentry_setup.dart`) wraps `SentryFlutter.init` with the hardcoded public DSN, `sendDefaultPii = false` and the `debug`/`production` environment; its try/catch means a Sentry failure only logs and never blocks startup.
+4. `FlutterError.onError` is overridden -> `FlutterError.presentError` + `ErrorHandler.handleGlobal`. This runs **after** Sentry init on purpose: Sentry installs its own `FlutterError.onError` hook, and reporting through `ErrorHandler` alone keeps one event per error.
+5. `await StorageService.init()` - initializes the `SharedPreferences` singleton.
+6. `await SupabaseService.initialize()` - reads `SUPABASE_URL`/`SUPABASE_ANON_KEY` from dotenv, throws `AppError(LOCAL-CONFIG-001)` if empty, then `Supabase.initialize(url, publishableKey, httpClient: LoggingHttpClient)`.
+7. On Android/iOS/Web: `await Firebase.initializeApp` (wrapped in try/catch, failure only logged), registers `FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler)`, grabs `FirebaseAnalytics.instance`.
+8. `final notificationService = NotificationService(); await notificationService.init();` - local notifications, permissions, foreground handler (see Notifications Initialization).
+9. `final languageProvider = LanguageProvider(); await languageProvider.loadSavedLocale();` - reads persisted locale before first frame.
+10. `runApp(JustUsApp(languageProvider, analytics))`.
 
 **Characteristics**
 
 - Steps are strictly **sequential** (each `await` gates the next). No parallel warm-up of independent subsystems except the `Future.wait` inside `AuthState.init()`.
-- Steps 1-8 all run **before the first frame**. Any throw in steps 3-5 aborts startup entirely and is only reported through `handleGlobal` (no user-facing retry UI); the Flutter engine shows a blank/error state.
-- Firebase init is the only step with a local fallback (catch + log).
+- Steps 1-9 all run **before the first frame**. Any throw in steps 2, 5-6 aborts startup entirely and is only reported through `handleGlobal` (no user-facing retry UI); the Flutter engine shows a blank/error state.
+- Firebase init and Sentry init are the only steps with a local fallback (catch + log).
 - There is **no dependency injection container**: providers, repositories and services are instantiated with `new`/`?? Default()` at fixed call sites. Testability relies on constructor injection in states/repositories, but default constructors are used everywhere in production.
 
 `JustUsApp` (StatelessWidget) builds:
@@ -379,7 +380,9 @@ Feature actions call `BaseRepository.notifyPartnerOnce(notificationKey, params)`
 `ErrorHandler` (`lib/core/error_handling/error_handler.dart`) is purely static - no explicit init needed.
 
 - `navigatorKey` is a `static final GlobalKey<NavigatorState>` used by: (a) `MaterialApp.navigatorKey` in `main.dart`, (b) `CaptchaService.getCaptchaToken()` which needs a `BuildContext` for the Turnstile dialog, (c) `ErrorHandler._showReauthDialog` / `ErrorHandler.handleGlobal` which navigate without a widget context.
-- `FlutterError.onError` is wired in `main()` step 2; `runZonedGuarded` catches uncaught zone errors in step 1.
+- `FlutterError.onError` is wired in `main()` step 4; `runZonedGuarded` catches uncaught zone errors in step 1.
+- `Sentry` (`sentry_flutter`) reports only unexpected errors. `_capture` is called exclusively by `handleGlobal`; `handle` keeps logging locally through `AnsiLogger` and never reports. A handled error that still matters is reported explicitly where it is handled, not by widening `handle` or by filtering messages/types. The SDK is configured in `SentrySetup` (`lib/core/error_handling/sentry_setup.dart`), called once from `main()`.
+- One send per path: Flutter framework errors go `FlutterError.onError` -> `handleGlobal` -> one event (step 4 overwrites Sentry's own `FlutterError.onError` hook to avoid a second one); uncaught async errors go `runZonedGuarded` -> `handleGlobal` -> one event and never reach `PlatformDispatcher.onError`; anything that escapes the app's zone is reported only by Sentry's `PlatformDispatcher.onError` integration. Only exception reporting is enabled (`tracesSampleRate` stays 0), `sendDefaultPii` is `false`, and events carry the original exception, not the localized `AppError`.
 - `ErrorHandler._showSnackBar` uses an `OverlayEntry` via the root navigator overlay (NOT `ScaffoldMessenger`). It is aware of scheduler phases and defers insertion to the next frame when called during build. A `Future.delayed(4s)` removes it in release; in debug it persists until dismissed.
 - `ErrorDialog` (reusable widget in `shared/design_system/error_dialog.dart`) shows error code only in debug mode (`kDebugMode`). The reauth dialog navigates to `/login` via `pushNamedAndRemoveUntil`, clearing the navigation stack.
 - `AppError` (`lib/core/error_handling/app_error.dart`) supports factories: `.network()`, `.timeout()`, `.fromException()`, `.fromJson()` (from backend envelope). `ErrorCodes` maps codes to localized user messages and classifies severity/reauth requirements.
@@ -387,7 +390,7 @@ Feature actions call `BaseRepository.notifyPartnerOnce(notificationKey, params)`
 
 ### Logging
 
-`AnsiLogger` (`lib/core/utils/ansi_logger.dart`) provides colored ANSI-tagged debug output with named channels: `.auth()`, `.api()`, `.realtime()`, `.notification()`, `.supabase()`, `.error()`. All logging is console-only in the Flutter app (no remote logging in Flutter; the backend writes to Supabase `logs_*` tables).
+`AnsiLogger` (`lib/core/utils/ansi_logger.dart`) provides colored ANSI-tagged debug output with named channels: `.auth()`, `.api()`, `.realtime()`, `.notification()`, `.supabase()`, `.error()`. `AnsiLogger` stays console-only; the only remote channel in the Flutter app is Sentry (exceptions routed through `ErrorHandler`). The backend writes to Supabase `logs_*` tables.
 
 ---
 
@@ -495,6 +498,7 @@ Flutter test files live in `Flutter/test/` and use `mocktail`:
 | `partnership_cancellation_test.dart` | `PartnershipCancellation.fromJson`, the four repository cancellation calls (RPC names/params, signed backend endpoint, null read mapping), and push-once behaviour |
 | `profile_screen_test.dart` | `ProfileScreen` presentation: version from platform, avatar picker options, couple-emoji picker and shared header, cancellation entry hidden without a partner, confirm dialog, success navigation, cooldown stays, logout button wrapping. Profile photo flow: picking a photo opens the crop screen with no upload yet, confirming uploads the 512x512 cropped PNG (not the picked file) and deletes the temp crop, cancelling uploads nothing, and the picker is called without a resize |
 | `photo_crop_screen_test.dart` | Shared crop screen: confirming writes a 512x512 PNG whose quadrant colors match the framed 1:1 avatar crop, the Drive mode keeps a 2:1 photo's aspect ratio (512x256) with no circle, pinch changes the zoom scale, drag repositions the transform, and cancel closes the editor without a result. Uses the real rasterizer through `test_helpers/test_png.dart` |
+| `error_reporting_test.dart` | Sentry capture split: `handle` logs locally without reporting, `handleGlobal` reports exactly one event, and a `FlutterError` routed through `ErrorHandler` reports once |
 | `drive_filter_test.dart` | Drive filters (all/photos/videos/audio/PDF/likes), filtered-empty copy and empty state; an image pick opens the shared crop screen with no upload yet, then uploads the cropped PNG (not the picked file) and deletes the temp crop |
 | `profile_screen_production_test.dart` | `ProfileScreen` through real `AuthState`/`ProfileState`/`PartnerState` and the real `RealtimeSyncScope`: `initState` runs the profile startup load; a confirmed wipe clears the real feature states and replaces the channel; a failed wipe resumes processing without clearing data or replacing the channel; a confirmed logout runs the real auth teardown and navigates to login |
 | `signup_confirmation_prefill_test.dart` | `AuthState` signup confirmation: warm-start `signedIn` event, cold-start temporary session, unrelated auth events, and the `LoginScreen` one-shot email prefill. The tests synchronize on a fake-repository `signOut` completion signal (and a microtask flush in the widget test) instead of fixed event-loop turns |
@@ -504,14 +508,14 @@ Test helpers in `test_helpers/`: `mock_secure_storage.dart` and `mock_path_provi
 
 A source-scan test must **fail loudly rather than pass vacuously**: if it resolves no files, or accepts a fallback constant when a lookup misses, it reports success over nothing. The scan-based tests therefore share `test_helpers/source_scan.dart`, which resolves `lib/` at runtime, throws on an empty file list, strips comments and normalizes paths.
 
-**Not covered by tests**: `main()` bootstrap sequence, `AuthState.init()`'s broader session flow (the signup-confirmation branch is covered by `signup_confirmation_prefill_test.dart`, and the extracted collaborators by `auth_session_service_test.dart`, `installation_registrar_test.dart` and `partnership_coordinator_test.dart`), `NotificationService`, `CaptchaService`, `MainShell` lazy building, navigation flows. `ErrorHandler` is reached only through its toast path (in `version_update_test.dart`); its error and reauth dialogs are not covered. `StorageService`/`CacheService` and `BaseState` are covered — see `## Tests` in `docs/app/storage-and-caching/doc.md` and `## Implementation status` in `docs/app/state-management/doc.md` — and so is most of the realtime stack (`realtime_sync_service_test.dart` plus the per-handler files), whose remaining gaps (real WebSocket transport, the reconnect ladder, the polling fallback) are listed in `docs/app/realtime/doc.md`.
+**Not covered by tests**: `main()` bootstrap sequence, `AuthState.init()`'s broader session flow (the signup-confirmation branch is covered by `signup_confirmation_prefill_test.dart`, and the extracted collaborators by `auth_session_service_test.dart`, `installation_registrar_test.dart` and `partnership_coordinator_test.dart`), `NotificationService`, `CaptchaService`, `MainShell` lazy building, navigation flows. `ErrorHandler` is covered through its toast path (`version_update_test.dart`) and its Sentry capture split (`error_reporting_test.dart`); its snackbar rendering, error and reauth dialogs are not covered. `StorageService`/`CacheService` and `BaseState` are covered — see `## Tests` in `docs/app/storage-and-caching/doc.md` and `## Implementation status` in `docs/app/state-management/doc.md` — and so is most of the realtime stack (`realtime_sync_service_test.dart` plus the per-handler files), whose remaining gaps (real WebSocket transport, the reconnect ladder, the polling fallback) are listed in `docs/app/realtime/doc.md`.
 
 ---
 
 ## Invariants
 
-1. **StorageService.init() must be called before any StorageService read/write.** Satisfied by `main()` step 4.
-2. **SupabaseService.initialize() must be called before any `Supabase.instance.client` access.** Satisfied by `main()` step 5.
+1. **StorageService.init() must be called before any StorageService read/write.** Satisfied by `main()` step 5.
+2. **SupabaseService.initialize() must be called before any `Supabase.instance.client` access.** Satisfied by `main()` step 6.
 3. **AuthState.init() must have completed before any signed API request, and `ApiService.onMissingBindingSecret` must be wired.** `init()` performs the first session sync and sets the callback; if the secret is still missing, `ApiService` recovers on demand via that callback. Navigation relies on `SplashScreen` awaiting `init()`.
 4. **RealtimeSyncService must be configured with a non-null userId before subscribing; `partnershipId` selects the mode.** `unpaired` (no valid partnershipId) subscribes only to `public.partnerships`; `paired` subscribes to all nine tables; `unauthenticated` (userId null) creates no channel. Enforced by `RealtimeSyncConnection.subscribe()`'s identity guard and `_bindingsForMode()`.
 5. **Only one `MainShell` widget is mounted at any time** (due to `GlobalKey`). Enforced by navigation patterns.

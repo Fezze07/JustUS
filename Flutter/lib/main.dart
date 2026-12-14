@@ -38,13 +38,17 @@ void main() {
     () async {
       WidgetsFlutterBinding.ensureInitialized();
 
+      await dotenv.load();
+
+      await SentrySetup.init();
+
+      // After Sentry: this handler reports through ErrorHandler, which already
+      // forwards to Sentry. Keeping Sentry's own hook would duplicate events.
       FlutterError.onError = (FlutterErrorDetails details) {
         FlutterError.presentError(details);
         ErrorHandler.handleGlobal(
             details.exception, details.stack ?? StackTrace.current);
       };
-
-      await dotenv.load();
 
       await StorageService.init();
       await ApiService.primeDeviceFingerprint();

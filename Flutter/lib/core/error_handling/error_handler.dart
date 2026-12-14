@@ -17,6 +17,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 
 import 'package:justus/all_imports.dart';
@@ -50,6 +51,7 @@ class ErrorHandler {
   static void handleGlobal(Object error, StackTrace stackTrace) {
     final appError = toAppError(error);
     _log(appError, stackTrace);
+    _capture(error, stackTrace);
 
     // Prova a mostrare UI se c'è un contesto disponibile.
     // Defer always to post-frame: handleGlobal is called by FlutterError.onError
@@ -137,6 +139,17 @@ class ErrorHandler {
   // ---------------------------------------------------------------------------
   // Logging
   // ---------------------------------------------------------------------------
+
+  /// Invia un errore imprevisto a Sentry. No-op quando Sentry non è
+  /// configurato (test).
+  ///
+  /// Chiamato solo da [handleGlobal]: gli errori gestiti da [handle] restano
+  /// locali. Un errore gestito che merita una segnalazione va catturato
+  /// esplicitamente nel punto in cui viene gestito.
+  static void _capture(Object error, StackTrace? stackTrace) {
+    if (!Sentry.isEnabled) return;
+    unawaited(Sentry.captureException(error, stackTrace: stackTrace));
+  }
 
   static void _log(AppError err, StackTrace? stackTrace) {
     AnsiLogger.error('┌── AppError ──────────────────────────────',
