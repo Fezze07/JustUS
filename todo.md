@@ -1696,3 +1696,24 @@
   - Multiple realtime updates cannot cause outdated restorations to overwrite the latest context.
   - No new query, endpoint, cache, persistent anchor or synchronization behavior is introduced.
   - Existing Drive synchronization, pagination, tombstone and timeline tests continue to pass; new tests pass and documentation is updated.
+
+# Phase 43 - Flutter reminder cooldown requests
+
+### 43.1 Stop fetching the reminder cooldown on ordinary Realtime refreshes (🟡 MEDIUM)
+- [x] **Status: ✅ FIXED (2026-12-14, on `dev`)** — Split the synchronization: `_fetchAllInBackground` (shared by `init()` and `refreshFromRealtime()`) no longer calls `_syncReminderCooldown`, so Realtime refreshes, reconnections and the polling fallback make zero cooldown GETs. `init()` now calls `_syncReminderCooldown()` itself (unawaited, unconditionally, no longer gated by `hasGameChanges`), and `GameState` became a `WidgetsBindingObserver` that syncs only on a genuine `paused`/`hidden`/`detached` → `resumed` transition, so a system dialog (`inactive` → `resumed`) does not. 202/429 responses still apply the backend timestamp directly (no extra GET) and the per-user cache, countdown and `canRemindPartner` logic are unchanged. · **Verification**: `cd Flutter && flutter analyze` — No issues found; `flutter test` — 773 tests passed (new/updated `game_state_test.dart` cases: init sync, ordinary Realtime refresh makes no GET, genuine resume syncs, reminder send makes no GET). · **Residual**: opening or refreshing the Game tab still calls `init()`, which now always issues one cooldown GET (authoritative startup sync); the endpoint is not called anywhere else client-side.
+- **Sources**:
+  - `Flutter/lib/features/games/game_state.dart` — `init`, `_fetchAllInBackground`, `_syncReminderCooldown`, `refreshFromRealtime`.
+  - `docs/features/game/doc.md` — Partner answer reminder.
+- **Files**:
+  - `Flutter/lib/features/games/game_state.dart`
+  - `Flutter/test/game_state_test.dart`
+  - `docs/features/game/doc.md`
+  - `docs/app/notifications/doc.md`
+- **Defect**: `_fetchAllInBackground`, called by `refreshFromRealtime`, awaited `_syncReminderCooldown()`, so every Realtime refresh, reconnect and polling-fallback tick issued a `GET /notify/reminder-cooldown` even though the response can only change when the user sends a reminder (already covered by the 202/429 timestamps).
+- **Fix**: Remove the cooldown sync from `_fetchAllInBackground`; sync it in `init()` and on a genuine foreground resume only.
+- **Acceptance**:
+  - Ordinary Realtime refreshes do not call `fetchReminderCooldown`.
+  - `init()` synchronizes the cooldown once, authoritatively.
+  - A `paused`/`hidden`/`detached` → `resumed` transition synchronizes it; `inactive` → `resumed` does not.
+  - A successful reminder send applies the response cooldown without another GET.
+  - Existing cache, countdown and `canRemindPartner` behavior and tests are preserved.

@@ -10,6 +10,7 @@ import 'test_helpers/mock_secure_storage.dart';
 
 class FakeGameRepository extends GameRepository {
   int reminderCalls = 0;
+  int reminderCooldownCalls = 0;
   ResultWrapper<Map<String, dynamic>> reminderResult =
       const Success<Map<String, dynamic>>({});
   ResultWrapper<DateTime?> reminderCooldownResult =
@@ -57,8 +58,10 @@ class FakeGameRepository extends GameRepository {
   }
 
   @override
-  Future<ResultWrapper<DateTime?>> fetchReminderCooldown() async =>
-      reminderCooldownResult;
+  Future<ResultWrapper<DateTime?>> fetchReminderCooldown() async {
+    reminderCooldownCalls++;
+    return reminderCooldownResult;
+  }
 }
 
 class WaitingQuestionGameRepository extends FakeGameRepository {
@@ -381,6 +384,8 @@ void main() {
 
     await state.remindPartner();
     expect(repo.reminderCalls, 1);
+    expect(repo.reminderCooldownCalls, 0,
+        reason: 'the response already carries the new cooldown');
     expect(state.message, loc.game_reminderSent);
     expect(state.reminderAvailableAt, isNotNull);
     expect(state.canRemindPartner, isFalse,
@@ -487,21 +492,59 @@ void main() {
     expect(await StorageService.getReminderAvailableAt(42), isNull);
   });
 
-  test('the realtime refresh picks up a cooldown created on another device',
-      () async {
+  test('init() synchronizes the reminder cooldown from the server', () async {
     await StorageService.saveUserId(42);
     final availableAt = DateTime.now().add(const Duration(minutes: 8));
-    final repo = WaitingQuestionGameRepository()
+    final repo = FakeGameRepository()
       ..reminderCooldownResult = Success<DateTime?>(availableAt);
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.init();
+    await pumpEventQueue();
+
+    expect(repo.reminderCooldownCalls, 1);
+    expect(state.reminderAvailableAt!.isAtSameMomentAs(availableAt), isTrue);
+    expect(await StorageService.getReminderAvailableAt(42), isNotNull);
+  });
+
+  test('an ordinary realtime refresh does not fetch the reminder cooldown',
+      () async {
+    await StorageService.saveUserId(42);
+    final repo = WaitingQuestionGameRepository();
     final state = GameState(repository: repo);
     addTearDown(state.dispose);
 
     await state.refreshFromRealtime();
 
+    expect(repo.reminderCooldownCalls, 0,
+        reason: 'reconnects and polling fallback reuse the cached cooldown');
+    expect(state.reminderAvailableAt, isNull);
+  });
+
+  test('a genuine foreground resume synchronizes the reminder cooldown',
+      () async {
+    await StorageService.saveUserId(42);
+    final availableAt = DateTime.now().add(const Duration(minutes: 8));
+    final repo = FakeGameRepository()
+      ..reminderCooldownResult = Success<DateTime?>(availableAt);
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    final binding = TestWidgetsFlutterBinding.instance;
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpEventQueue();
+
+    expect(repo.reminderCooldownCalls, 0,
+        reason: 'a system dialog reports inactive -> resumed only');
+
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpEventQueue();
+
+    expect(repo.reminderCooldownCalls, 1);
     expect(state.reminderAvailableAt!.isAtSameMomentAs(availableAt), isTrue);
-    expect(state.canRemindPartner, isFalse,
-        reason: 'the server says another device already sent one');
-    expect(await StorageService.getReminderAvailableAt(42), isNotNull);
   });
 
   test('the cached cooldown is isolated between user accounts', () async {

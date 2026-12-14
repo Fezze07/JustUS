@@ -3,7 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:justus/all_imports.dart';
 
-class GameState extends BaseState with CheckpointMixin {
+class GameState extends BaseState
+    with CheckpointMixin, WidgetsBindingObserver {
   GameState({GameRepository? repository, LanguageProvider? languageProvider})
       : _repo = repository ?? GameRepository(),
         _languageProvider = languageProvider,
@@ -12,6 +13,7 @@ class GameState extends BaseState with CheckpointMixin {
     // change (G3). Uses `fetchActiveQuestion` — read-only, so it never
     // inserts a new question nor notifies the partner.
     _languageProvider?.addListener(_onLanguageChanged);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   final GameRepository _repo;
@@ -22,7 +24,24 @@ class GameState extends BaseState with CheckpointMixin {
   void dispose() {
     _reminderCountdownTimer?.cancel();
     _languageProvider?.removeListener(_onLanguageChanged);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        _suspended = true;
+      case AppLifecycleState.resumed:
+        if (!_suspended) break;
+        _suspended = false;
+        unawaited(_syncReminderCooldown());
+      case AppLifecycleState.inactive:
+        break;
+    }
   }
 
   void _onLanguageChanged() {
@@ -75,6 +94,7 @@ class GameState extends BaseState with CheckpointMixin {
   DateTime? _reminderAvailableAt;
   Timer? _reminderCountdownTimer;
   bool _isSendingReminder = false;
+  bool _suspended = false;
 
   int _checkpointToken = 0;
 
@@ -122,6 +142,7 @@ class GameState extends BaseState with CheckpointMixin {
     final epoch = CacheService.checkpointEpoch;
     _currentUserId = await StorageService.getUserId();
     await _loadReminderCooldown();
+    unawaited(_syncReminderCooldown());
     await loadWithChangeDetection(
       loadFromCache: _loadFromCache,
       hasChanges: _hasGameChanges,
@@ -263,7 +284,6 @@ class GameState extends BaseState with CheckpointMixin {
     await Future.wait([
       fetchHistory(epoch: epoch, token: token),
       _fetchActiveQuestion(epoch: epoch, token: token),
-      _syncReminderCooldown(),
     ]);
     if (_currentQuestion == null) {
       await _checkQuestionAvailability();
