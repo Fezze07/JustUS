@@ -60,6 +60,7 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
    - [drive_timeline_thumbnail.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_thumbnail.dart): Stateless timeline cell that renders an item's generated thumbnail through `ProtectedNetworkImage` (image/video) or a static type placeholder; it has no tap, favorite or navigation behavior.
    - [drive_timeline_months_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_months_view.dart): Sliver-based monthly timeline that renders each projection group with a localized heading, divider and three-column thumbnail grid, forwarding cell taps to the caller.
    - [drive_timeline_days_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_days_view.dart): Sliver-based daily timeline that renders each projection day group with a localized weekday heading, divider and the same three-column thumbnail grid, forwarding cell taps to the caller.
+   - [drive_timeline_photos_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_photos_view.dart): Sliver-based Photos level that renders the caller-supplied selected day with one localized heading and a two-column grid of larger thumbnails, forwarding cell taps to the caller.
    - [media_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart): Orchestrates MIME validation, pre-compression size checks, media compression, presigned URL acquisition, direct HTTP PUT to Cloudflare R2, thumbnail generation/upload for image and video items, and backend upload completion.
    - [compression_service.dart](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart): Performs image compression (~80% quality JPEG), video compression (MediumQuality), video first-frame extraction, and low-res thumbnail generation (~320 px JPEG).
    - [media_cache_manager.dart](file:///f:/JustUS/Flutter/lib/core/media/media_cache_manager.dart): Custom `CacheManager` intercepting R2 storage keys, acquiring fresh signed URLs from backend, and caching media files locally on disk for up to 30 days.
@@ -388,6 +389,16 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 - Geometry is identical to the monthly grid: three columns, 6 px main/cross spacing and 16 px horizontal padding, with a `16/24/16/12` heading inset. All days share the parent scrollable as slivers, so there is no nested scroll view.
 - The widget has no `DriveState`, repository, provider, storage, network, pagination or synchronization dependency and is not wired into `DriveScreen` yet.
 
+### Photos Grid
+
+- File: [drive_timeline_photos_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_photos_view.dart)
+- `DriveTimelinePhotosView` is a sliver widget for the Photos level: it takes one already-selected `DriveTimelineGroup` (a `dailyGroups` entry) plus an `onOpenItem` callback and renders only that day's items. Which day is selected from the scroll position stays with the caller; the view reads no projection, state or data layer.
+- The selected day renders as a keyed `SliverMainAxisGroup` (`ValueKey('day-yyyy-MM-dd')`) holding the localized `yMMMMEEEEd` heading with the accent gradient divider and a two-column `SliverGrid` of `DriveTimelineThumbnail` cells (`ValueKey('item-yyyy-MM-dd-id')`), so thumbnails are visibly larger than in the monthly and daily grids.
+- Spacing stays on the existing convention: 6 px main/cross spacing and 16 px horizontal padding, with the same `16/24/16/12` heading inset and square `BoxFit.cover` cells. Item order and `DriveItem` references are used exactly as supplied — no date parsing, regrouping, sorting, filtering or alternative media model.
+- Images and videos render through their protected generated thumbnails; audio and PDF keep their static icons. Full-size originals are never loaded, and no video player is created.
+- Headings are non-interactive. Only cells respond to taps, invoking `onOpenItem(item)` with the original item and keeping the existing `drive_openTooltip` semantics. An empty group renders nothing (no heading, no cells), leaving empty-state handling to the caller.
+- All slivers share the parent Timeline scrollable, so there is no nested scroll view. The widget has no `DriveState`, repository, provider, storage, network, pagination or synchronization dependency, performs no zoom/slider navigation and is not wired into `DriveScreen` yet.
+
 ---
 
 ## Favorites & Emoji Reactions Subsystem
@@ -466,6 +477,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Drive Timeline Thumbnails | **IMPLEMENTED** | `DriveTimelineThumbnail` renders image/video `contentThumb` through `ProtectedNetworkImage` with `BoxFit.cover` and static audio/PDF placeholders; missing thumbnails never fall back to the original object |
 | Drive Timeline Monthly Grid | **IMPLEMENTED** | `DriveTimelineMonthsView` renders non-empty `monthlyGroups` as keyed sliver sections with localized headings, dividers and the three-column thumbnail grid; cells invoke the caller's open callback |
 | Drive Timeline Daily Grid | **IMPLEMENTED** | `DriveTimelineDaysView` renders non-empty `dailyGroups` as keyed sliver sections with localized weekday/date headings, dividers and the same three-column thumbnail grid; cells invoke the caller's open callback |
+| Drive Timeline Photos Grid | **IMPLEMENTED** | `DriveTimelinePhotosView` renders one caller-supplied selected day with a localized weekday/date heading and a two-column grid of larger `DriveTimelineThumbnail` cells; empty groups render nothing and cells invoke the caller's open callback |
 | Incremental Tombstone Reconciliation | **IMPLEMENTED** | `v_drive_deleted_items` tombstones are deduplicated, removed from the drive/favorites lists and caches, and invalidate original/thumbnail media; realtime soft-delete UPDATEs and permanent DELETEs are batched by id and applied through `DriveState.applyTombstones`, tombstone-only bursts skip the full refresh, and in-flight IDs are buffered |
 | Paginated Favorites Subsystem | **IMPLEMENTED** | Dedicated 30-item `v_drive_active_items` pages filtered by `is_favorite` |
 | Emoji Reactions Subsystem | **IMPLEMENTED** | `public.drive_item_reactions` + `emoji_get_or_create` |
