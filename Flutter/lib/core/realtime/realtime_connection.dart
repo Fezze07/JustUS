@@ -43,6 +43,7 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
   bool _subscribing = false;
   bool _resubscribePending = false;
   bool _pendingRefreshAfterSubscribe = false;
+  bool _subscribedAfterSchedule = false;
   bool _usePollingFallback = false;
   int _generation = 0;
   int _reconnectAttempt = 0;
@@ -150,6 +151,7 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
       return;
     }
 
+    _subscribedAfterSchedule = false;
     _reconnectAttempt++;
     _consecutiveFailures++;
 
@@ -170,6 +172,12 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
             '_scheduleReconnect() - max fast retries (20) reached; slow retry in ${slowFinal}ms while polling fallback active (F-RT7)');
         _reconnectTimer?.cancel();
         _reconnectTimer = Timer(Duration(milliseconds: slowFinal), () {
+          _reconnectTimer = null;
+          if (_subscribedAfterSchedule) {
+            AnsiLogger.realtime(
+                '_scheduleReconnect() - slow retry fired but the channel is already subscribed; skipping');
+            return;
+          }
           unawaited(subscribe(refreshAfterSubscribe: false));
         });
       } else {
@@ -197,6 +205,12 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
         '_scheduleReconnect() - attempt=$_reconnectAttempt delay=${finalDelay}ms refreshAfterSubscribe=$refreshAfterSubscribe');
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(Duration(milliseconds: finalDelay), () {
+      _reconnectTimer = null;
+      if (_subscribedAfterSchedule) {
+        AnsiLogger.realtime(
+            '_scheduleReconnect() - timer fired but the channel is already subscribed; skipping');
+        return;
+      }
       AnsiLogger.realtime(
           '_scheduleReconnect() - timer fired, calling _subscribe');
       unawaited(subscribe(refreshAfterSubscribe: refreshAfterSubscribe));
@@ -300,6 +314,9 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
               'channel status=$status${error != null ? ' error=$error' : ''}');
 
           if (status == sb.RealtimeSubscribeStatus.subscribed) {
+            _subscribedAfterSchedule = true;
+            _reconnectTimer?.cancel();
+            _reconnectTimer = null;
             _reconnectAttempt = 0;
             _consecutiveFailures = 0;
             if (_usePollingFallback) {
@@ -358,6 +375,7 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
 
   Future<void> unsubscribe() async {
     _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     final channel = _channel;
     _channel = null;
     if (channel == null) {

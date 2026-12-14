@@ -703,6 +703,48 @@ void main() {
     });
   });
 
+  group('RealtimeSyncService reconnect backoff', () {
+    testWidgets('a channel error schedules a reconnect that resubscribes',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+
+      statusCallback?.call(sb.RealtimeSubscribeStatus.closed, null);
+      await tester.pump(const Duration(milliseconds: 1400));
+
+      verify(() => client.channel('justus-sync-42-2')).called(1);
+    });
+
+    testWidgets(
+        'a recovery before the timer fires cancels the pending reconnect',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+
+      statusCallback?.call(sb.RealtimeSubscribeStatus.closed, null);
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump(const Duration(seconds: 5));
+
+      verify(() => client.channel(any())).called(1);
+      verifyNever(() => client.removeChannel(any()));
+    });
+
+    testWidgets('a genuine failure after a recovery reconnects again',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+
+      statusCallback?.call(sb.RealtimeSubscribeStatus.closed, null);
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump(const Duration(seconds: 5));
+
+      statusCallback?.call(sb.RealtimeSubscribeStatus.closed, null);
+      await tester.pump(const Duration(milliseconds: 1400));
+
+      verify(() => client.channel('justus-sync-42-2')).called(1);
+    });
+  });
+
   group('RealtimeSyncService unpaired mode', () {
     Future<void> connectUnpaired() async {
       service.configure(userId: 42, partnerId: null, partnershipId: null);
