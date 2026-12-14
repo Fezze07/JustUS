@@ -49,6 +49,7 @@ export 'package:justus/features/drive/drive_state.dart';
 export 'package:justus/features/drive/drive_sync_coordinator.dart';
 export 'package:justus/features/drive/drive_timeline_controller.dart';
 export 'package:justus/features/drive/drive_timeline_date_formatter.dart';
+export 'package:justus/features/drive/widgets/drive_timeline_days_view.dart';
 export 'package:justus/features/drive/widgets/drive_timeline_months_view.dart';
 export 'package:justus/features/drive/drive_timeline_projection.dart';
 export 'package:justus/features/drive/widgets/drive_timeline_thumbnail.dart';
