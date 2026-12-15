@@ -53,6 +53,7 @@ export 'package:justus/features/drive/drive_timeline_date_formatter.dart';
 export 'package:justus/features/drive/widgets/drive_timeline_days_view.dart';
 export 'package:justus/features/drive/widgets/drive_timeline_months_view.dart';
 export 'package:justus/features/drive/widgets/drive_timeline_photos_view.dart';
+export 'package:justus/features/drive/widgets/drive_timeline_pinch_detector.dart';
 export 'package:justus/features/drive/drive_timeline_projection.dart';
 export 'package:justus/features/drive/widgets/drive_timeline_thumbnail.dart';
 export 'package:justus/core/realtime/drive_tombstone_batch.dart';

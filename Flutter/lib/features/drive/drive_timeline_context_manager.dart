@@ -33,8 +33,11 @@ class DriveTimelineContextManager {
 
   DriveTimelineAnchor? _anchor;
   int _generation = 0;
+  bool _restoring = false;
 
   DriveTimelineAnchor? get anchor => _anchor;
+
+  bool get isRestoring => _restoring;
 
   /// Stable, discoverable identity of one media cell, shared by every level.
   static ValueKey<String> cellKeyFor(int itemId) =>
@@ -46,6 +49,7 @@ class DriveTimelineContextManager {
   /// reference. Returns `null` when no media item is visible.
   DriveTimelineAnchor? capture({required GlobalKey viewportKey}) {
     _generation++;
+    _restoring = false;
 
     final viewport = _renderBox(viewportKey);
     final context = viewportKey.currentContext;
@@ -100,8 +104,12 @@ class DriveTimelineContextManager {
     required List<int> Function() orderedItemIds,
   }) {
     final anchor = _anchor;
-    if (anchor == null) return;
+    if (anchor == null) {
+      _restoring = false;
+      return;
+    }
 
+    _restoring = true;
     final generation = _generation;
     var attempts = 0;
     var low = double.negativeInfinity;
@@ -110,11 +118,18 @@ class DriveTimelineContextManager {
 
     void schedule() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (generation != _generation || !scrollController.hasClients) return;
+        if (generation != _generation) return;
+        if (!scrollController.hasClients) {
+          _restoring = false;
+          return;
+        }
 
         final position = scrollController.position;
         final viewport = _renderBox(viewportKey);
-        if (viewport == null) return;
+        if (viewport == null) {
+          _restoring = false;
+          return;
+        }
 
         final viewportTop = viewport.localToGlobal(Offset.zero).dy;
         final cells = _builtCells(viewportKey);
@@ -128,19 +143,29 @@ class DriveTimelineContextManager {
           if ((target - position.pixels).abs() > 0.5) {
             scrollController.jumpTo(target);
           }
+          _restoring = false;
           return;
         }
 
-        if (++attempts > maxRestoreAttempts) return;
+        if (++attempts > maxRestoreAttempts) {
+          _restoring = false;
+          return;
+        }
 
         ids ??= orderedItemIds();
         final index = ids!.indexOf(anchor.itemId);
         // The item was removed or filtered out: keep the clamped position and
         // let the level render normally.
-        if (index < 0) return;
+        if (index < 0) {
+          _restoring = false;
+          return;
+        }
 
         final builtIndex = _nearestBuiltIndex(ids!, cells, index);
-        if (builtIndex == null) return;
+        if (builtIndex == null) {
+          _restoring = false;
+          return;
+        }
 
         low = low.isFinite ? low : position.minScrollExtent;
         high = high.isFinite ? high : position.maxScrollExtent;
@@ -158,7 +183,10 @@ class DriveTimelineContextManager {
         final target = next
             .clamp(position.minScrollExtent, position.maxScrollExtent)
             .toDouble();
-        if ((target - position.pixels).abs() <= 0.5) return;
+        if ((target - position.pixels).abs() <= 0.5) {
+          _restoring = false;
+          return;
+        }
 
         scrollController.jumpTo(target);
         WidgetsBinding.instance.ensureVisualUpdate();
@@ -175,6 +203,7 @@ class DriveTimelineContextManager {
   void dispose() {
     _generation++;
     _anchor = null;
+    _restoring = false;
   }
 
   Map<int, RenderBox> _builtCells(GlobalKey viewportKey) {

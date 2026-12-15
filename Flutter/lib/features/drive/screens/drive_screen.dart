@@ -59,6 +59,16 @@ class DriveScreenState extends State<DriveScreen>
     );
   }
 
+  void _handlePinchZoomIn() {
+    if (!mounted || _contextManager.isRestoring) return;
+    timelineController.zoomIn();
+  }
+
+  void _handlePinchZoomOut() {
+    if (!mounted || _contextManager.isRestoring) return;
+    timelineController.zoomOut();
+  }
+
   /// Item ids in the exact order the Timeline renders the filtered collection.
   ///
   /// Only used by the anchor restoration when the new level has not built the
@@ -175,168 +185,172 @@ class DriveScreenState extends State<DriveScreen>
               onRefresh: () => loadData(force: true),
               color: context.palette.primary,
               backgroundColor: context.palette.canvas,
-              child: CustomScrollView(
-                key: _timelineViewportKey,
-                controller: timelineScrollController,
-                physics: const AlwaysScrollableScrollPhysics(),
-                slivers: [
-                  // Custom App Bar
-                  SliverToBoxAdapter(
-                    child: VPHeader(
-                      title: context.loc.drive_title,
-                      onBack: () => MainShell.of(context)?.switchToTab(0),
-                    ),
-                  ),
-
-                  // Filter Chips
-                  SliverToBoxAdapter(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 8),
-                      child: Row(
-                        children: [
-                          VPFilterChip(
-                              label: context.loc.drive_filterAll,
-                              isActive: _filter == _DriveFilter.all,
-                              onTap: () =>
-                                  setState(() => _filter = _DriveFilter.all)),
-                          const SizedBox(width: 12),
-                          VPFilterChip(
-                              label: context.loc.drive_filterPhotos,
-                              isActive: _filter == _DriveFilter.photos,
-                              onTap: () => setState(
-                                  () => _filter = _DriveFilter.photos)),
-                          const SizedBox(width: 12),
-                          VPFilterChip(
-                              label: context.loc.drive_filterVideos,
-                              isActive: _filter == _DriveFilter.videos,
-                              onTap: () => setState(
-                                  () => _filter = _DriveFilter.videos)),
-                          const SizedBox(width: 12),
-                          VPFilterChip(
-                              label: context.loc.drive_filterAudio,
-                              isActive: _filter == _DriveFilter.audio,
-                              onTap: () =>
-                                  setState(() => _filter = _DriveFilter.audio)),
-                          const SizedBox(width: 12),
-                          VPFilterChip(
-                              label: context.loc.drive_filterPdf,
-                              isActive: _filter == _DriveFilter.pdf,
-                              onTap: () =>
-                                  setState(() => _filter = _DriveFilter.pdf)),
-                          const SizedBox(width: 12),
-                          VPFilterChip(
-                              label: context.loc.drive_filterLikes,
-                              icon: Icons.favorite,
-                              iconColor: context.palette.danger,
-                              isActive: _filter == _DriveFilter.likes,
-                              onTap: () =>
-                                  setState(() => _filter = _DriveFilter.likes)),
-                        ],
+              child: DriveTimelinePinchDetector(
+                onZoomIn: _handlePinchZoomIn,
+                onZoomOut: _handlePinchZoomOut,
+                child: CustomScrollView(
+                  key: _timelineViewportKey,
+                  controller: timelineScrollController,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    // Custom App Bar
+                    SliverToBoxAdapter(
+                      child: VPHeader(
+                        title: context.loc.drive_title,
+                        onBack: () => MainShell.of(context)?.switchToTab(0),
                       ),
                     ),
-                  ),
 
-                  Selector<DriveState, (bool, List<DriveItem>)>(
-                    selector: (_, s) => (s.isLoading, s.driveItems),
-                    builder: (context, driveData, _) {
-                      final isLoading = driveData.$1;
-                      final allItems = driveData.$2;
-                      final items = allItems.where(_matchesFilter).toList();
+                    // Filter Chips
+                    SliverToBoxAdapter(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 8),
+                        child: Row(
+                          children: [
+                            VPFilterChip(
+                                label: context.loc.drive_filterAll,
+                                isActive: _filter == _DriveFilter.all,
+                                onTap: () =>
+                                    setState(() => _filter = _DriveFilter.all)),
+                            const SizedBox(width: 12),
+                            VPFilterChip(
+                                label: context.loc.drive_filterPhotos,
+                                isActive: _filter == _DriveFilter.photos,
+                                onTap: () => setState(
+                                    () => _filter = _DriveFilter.photos)),
+                            const SizedBox(width: 12),
+                            VPFilterChip(
+                                label: context.loc.drive_filterVideos,
+                                isActive: _filter == _DriveFilter.videos,
+                                onTap: () => setState(
+                                    () => _filter = _DriveFilter.videos)),
+                            const SizedBox(width: 12),
+                            VPFilterChip(
+                                label: context.loc.drive_filterAudio,
+                                isActive: _filter == _DriveFilter.audio,
+                                onTap: () => setState(
+                                    () => _filter = _DriveFilter.audio)),
+                            const SizedBox(width: 12),
+                            VPFilterChip(
+                                label: context.loc.drive_filterPdf,
+                                isActive: _filter == _DriveFilter.pdf,
+                                onTap: () =>
+                                    setState(() => _filter = _DriveFilter.pdf)),
+                            const SizedBox(width: 12),
+                            VPFilterChip(
+                                label: context.loc.drive_filterLikes,
+                                icon: Icons.favorite,
+                                iconColor: context.palette.danger,
+                                isActive: _filter == _DriveFilter.likes,
+                                onTap: () => setState(
+                                    () => _filter = _DriveFilter.likes)),
+                          ],
+                        ),
+                      ),
+                    ),
 
-                      if (isLoading && allItems.isEmpty) {
-                        return SliverFillRemaining(
-                          child: Center(
-                              child: CircularProgressIndicator(
-                                  color: context.palette.accentPurple)),
-                        );
-                      }
+                    Selector<DriveState, (bool, List<DriveItem>)>(
+                      selector: (_, s) => (s.isLoading, s.driveItems),
+                      builder: (context, driveData, _) {
+                        final isLoading = driveData.$1;
+                        final allItems = driveData.$2;
+                        final items = allItems.where(_matchesFilter).toList();
 
-                      if (items.isEmpty) {
-                        return SliverFillRemaining(
-                          child: Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.photo_library_outlined,
-                                    size: 64, color: context.palette.glass),
-                                const SizedBox(height: 16),
-                                Text(
-                                  allItems.isEmpty
-                                      ? context.loc.drive_emptyTitle
-                                      : context.loc.drive_noFilteredResults,
-                                  style: GoogleFonts.plusJakartaSans(
-                                    color: context.palette.contentSecondary,
+                        if (isLoading && allItems.isEmpty) {
+                          return SliverFillRemaining(
+                            child: Center(
+                                child: CircularProgressIndicator(
+                                    color: context.palette.accentPurple)),
+                          );
+                        }
+
+                        if (items.isEmpty) {
+                          return SliverFillRemaining(
+                            child: Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.photo_library_outlined,
+                                      size: 64, color: context.palette.glass),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    allItems.isEmpty
+                                        ? context.loc.drive_emptyTitle
+                                        : context.loc.drive_noFilteredResults,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      color: context.palette.contentSecondary,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
+
+                        final projection =
+                            DriveTimelineProjection.fromItems(items);
+                        return switch (timelineController.level) {
+                          DriveTimelineLevel.months => DriveTimelineMonthsView(
+                              groups: projection.monthlyGroups,
+                              onOpenItem: _openItem,
+                            ),
+                          DriveTimelineLevel.days => DriveTimelineDaysView(
+                              groups: projection.dailyGroups,
+                              onOpenItem: _openItem,
+                            ),
+                          DriveTimelineLevel.photos =>
+                            _buildPhotosLevel(projection),
+                        };
+                      },
+                    ),
+
+                    Selector<DriveState, (bool, bool)>(
+                      selector: (_, s) => (s.hasMore, s.isLoadingMore),
+                      builder: (context, more, _) {
+                        if (!more.$1) {
+                          return const SliverToBoxAdapter(
+                              child: SizedBox.shrink());
+                        }
+
+                        return SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Center(
+                              child: TextButton.icon(
+                                onPressed: more.$2
+                                    ? null
+                                    : () => unawaited(
+                                        context.read<DriveState>().loadMore()),
+                                icon: more.$2
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2),
+                                      )
+                                    : Icon(Icons.expand_more,
+                                        color: context.palette.primary),
+                                label: Text(
+                                  context.loc.mood_showMore,
+                                  style: VpWidgets.googleFont(
+                                    color: context.palette.primary,
                                     fontWeight: FontWeight.bold,
                                   ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }
-
-                      final projection =
-                          DriveTimelineProjection.fromItems(items);
-                      return switch (timelineController.level) {
-                        DriveTimelineLevel.months => DriveTimelineMonthsView(
-                            groups: projection.monthlyGroups,
-                            onOpenItem: _openItem,
-                          ),
-                        DriveTimelineLevel.days => DriveTimelineDaysView(
-                            groups: projection.dailyGroups,
-                            onOpenItem: _openItem,
-                          ),
-                        DriveTimelineLevel.photos =>
-                          _buildPhotosLevel(projection),
-                      };
-                    },
-                  ),
-
-                  Selector<DriveState, (bool, bool)>(
-                    selector: (_, s) => (s.hasMore, s.isLoadingMore),
-                    builder: (context, more, _) {
-                      if (!more.$1) {
-                        return const SliverToBoxAdapter(
-                            child: SizedBox.shrink());
-                      }
-
-                      return SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Center(
-                            child: TextButton.icon(
-                              onPressed: more.$2
-                                  ? null
-                                  : () => unawaited(
-                                      context.read<DriveState>().loadMore()),
-                              icon: more.$2
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2),
-                                    )
-                                  : Icon(Icons.expand_more,
-                                      color: context.palette.primary),
-                              label: Text(
-                                context.loc.mood_showMore,
-                                style: VpWidgets.googleFont(
-                                  color: context.palette.primary,
-                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
+                        );
+                      },
+                    ),
 
-                  // Bottom padding
-                  const SliverToBoxAdapter(child: SizedBox(height: 100)),
-                ],
+                    // Bottom padding
+                    const SliverToBoxAdapter(child: SizedBox(height: 100)),
+                  ],
+                ),
               ),
             ),
           ),

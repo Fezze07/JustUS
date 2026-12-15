@@ -44,6 +44,7 @@ const Set<String> _standalone = <String>{
   'lib/features/drive/drive_models.dart',
   'lib/features/drive/drive_timeline_controller.dart',
   'lib/features/drive/drive_timeline_date_formatter.dart',
+  'lib/features/drive/widgets/drive_timeline_pinch_detector.dart',
   'lib/features/games/game_models.dart',
   'lib/features/mood/mood_models.dart',
   'lib/shared/utils/date/app_date_utils.dart',
