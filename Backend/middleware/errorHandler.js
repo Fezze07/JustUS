@@ -7,6 +7,10 @@
 // With ENABLE_ERROR_DETAILS=true also adds:
 //   error.details — extra context
 //   error.stack   — stack trace
+//
+// Sentry's error middleware (registered in app.js just before this handler)
+// reports every thrown 5xx exactly once; 4xx are treated as client errors.
+// Do not capture here or it doubles.
 // =============================================================================
 
 const { AppError, logAppError, sanitizePayload } = require("../all_imports");

@@ -2,6 +2,7 @@ const express = require("express");
 const helmet = require("helmet");
 const {
   env,
+  setupSentryErrorHandler,
   requestContext,
   requestLogger,
   sanitizeRequest,
@@ -38,6 +39,9 @@ function createApp() {
 
   app.use("/auth", authCallbackRoutes);
   app.use("/api", createApiRouter());
+  // After the routes, before errorHandler: reports thrown 5xx once and then
+  // hands the error to the app's own handler (response + Supabase log).
+  setupSentryErrorHandler(app);
   app.use(errorHandler);
 
   return app;

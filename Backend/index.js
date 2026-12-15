@@ -1,10 +1,17 @@
 const {
   env,
+  initSentry,
+  closeSentry,
   startRetentionJobs,
   stopRetentionJobs,
   startNotificationWorker,
   stopNotificationWorker,
 } = require("./all_imports");
+
+// Must run before app.js loads: createApp() registers Sentry's error middleware
+// only when the client is initialized.
+initSentry();
+
 const { createApp } = require("./app");
 
 const app = createApp();
@@ -25,7 +32,7 @@ function registerShutdownHandlers(server) {
     await stopNotificationWorker();
     server.close(() => {
       clearTimeout(forceExitTimer);
-      process.exit(0);
+      void closeSentry().finally(() => process.exit(0));
     });
   };
 

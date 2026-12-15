@@ -123,6 +123,14 @@ Notes on the columns that constrain the record shape:
 - `device_id` is the FK to `user_devices(id)`. The auth middleware resolves the device row of the request's auth session (`resolveDeviceId`, keyed on `user_devices.session_id`) and every log of that request carries it. Rows logged before a session exists (login anomalies, rate limits on anonymous calls) keep `device_id` null, and the FK is `ON DELETE SET NULL`, so a later device deletion nulls the pointer instead of dropping the audit row.
 - `path` holds the request path only (`req.originalUrl`); the HTTP method is written to the `method` column.
 
+### Crash reporting (Sentry)
+
+[`core/sentry.js`](file:///f:/JustUS/Backend/core/sentry.js) exposes `initSentry()`, called at the top of [`index.js`](file:///f:/JustUS/Backend/index.js) before `require("./app")`. The DSN comes from `SENTRY_BACKEND_DSN` ([`config/env.js`](file:///f:/JustUS/Backend/config/env.js)); an empty value disables reporting, and a bad value is caught and logged, so neither blocks startup. `environment` comes from `NODE_ENV`, `sendDefaultPii` is `false`, and the `RequestData` integration is configured with request bodies, headers, cookies, query strings and IP collection turned off. Tracing and event filters are left off.
+
+[`app.js`](file:///f:/JustUS/Backend/app.js) registers `setupSentryErrorHandler(app)` after every route and immediately before `errorHandler`. The SDK's channel-based `Express` integration is replaced by this explicit middleware, so a thrown 5xx is captured exactly once and 4xx `AppError`s / body-parser errors are skipped; the middleware then calls `next(err)`, leaving the JSON response and the Supabase error log untouched. Do not call Sentry from `errorHandler` — the error is already reported. The `OnUnhandledRejection` integration runs in `strict` mode, preserving Node's fail-fast behaviour (report, then exit code 1). `closeSentry()` flushes pending events during graceful shutdown.
+
+[`test/sentry.test.js`](file:///f:/JustUS/Backend/test/sentry.test.js) covers the DSN/options, middleware placement in `createApp()`, one capture for 5xx, none for 4xx, the stripped request data, fail-fast on an unhandled rejection (child process), and startup without a DSN.
+
 ---
 
 ## Discovered Vulnerabilities, Inconsistencies & Defective Patterns
