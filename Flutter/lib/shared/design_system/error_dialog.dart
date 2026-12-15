@@ -3,6 +3,7 @@
 // =============================================================================
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'package:justus/all_imports.dart';
 
@@ -13,6 +14,10 @@ class ErrorDialog extends StatelessWidget {
   final String? errorCode;
   final VoidCallback? onRetry;
 
+  /// EventId (asincrono) della cattura Sentry collegata a questo errore.
+  /// `null` quando l'errore non è stato catturato.
+  final Future<SentryId?>? eventId;
+
   const ErrorDialog({
     super.key,
     required this.message,
@@ -20,6 +25,7 @@ class ErrorDialog extends StatelessWidget {
     this.details,
     this.errorCode,
     this.onRetry,
+    this.eventId,
   });
 
   static Future<void> show(
@@ -29,6 +35,7 @@ class ErrorDialog extends StatelessWidget {
     String? details,
     String? errorCode,
     VoidCallback? onRetry,
+    Future<SentryId?>? eventId,
   }) {
     return showDialog(
       context: context,
@@ -38,6 +45,7 @@ class ErrorDialog extends StatelessWidget {
         details: details,
         errorCode: errorCode,
         onRetry: onRetry,
+        eventId: eventId,
       ),
     );
   }
@@ -90,6 +98,20 @@ class ErrorDialog extends StatelessWidget {
         ),
       ),
       actions: [
+        TextButton(
+          onPressed: () async {
+            final linked =
+                await UserFeedbackDialog.show(context, eventId: eventId);
+            if (linked == null || !context.mounted) return;
+            ErrorHandler.showSnackBar(
+              context,
+              linked
+                  ? context.loc.feedback_sent
+                  : context.loc.feedback_sentUnlinked,
+            );
+          },
+          child: Text(context.loc.feedback_title),
+        ),
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: Text(context.loc.common_close),

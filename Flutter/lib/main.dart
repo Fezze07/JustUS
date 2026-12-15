@@ -80,11 +80,11 @@ void main() {
       final themeProvider = ThemeProvider();
       await themeProvider.loadSavedMode();
 
-      runApp(JustUsApp(
+      runApp(SentrySetup.wrap(JustUsApp(
         languageProvider: languageProvider,
         themeProvider: themeProvider,
         analytics: analytics,
-      ));
+      )));
     },
     (error, stackTrace) => ErrorHandler.handleGlobal(error, stackTrace),
   ));

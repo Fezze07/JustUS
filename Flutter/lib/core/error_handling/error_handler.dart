@@ -51,7 +51,7 @@ class ErrorHandler {
   static void handleGlobal(Object error, StackTrace stackTrace) {
     final appError = toAppError(error);
     _log(appError, stackTrace);
-    _capture(error, stackTrace);
+    final eventId = _capture(error, stackTrace);
 
     // Prova a mostrare UI se c'è un contesto disponibile.
     // Defer always to post-frame: handleGlobal is called by FlutterError.onError
@@ -59,7 +59,7 @@ class ErrorHandler {
     final ctx = navigatorKey.currentContext;
     if (ctx != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (ctx.mounted) _showUI(ctx, appError);
+        if (ctx.mounted) _showUI(ctx, appError, eventId: eventId);
       });
     }
   }
@@ -146,9 +146,13 @@ class ErrorHandler {
   /// Chiamato solo da [handleGlobal]: gli errori gestiti da [handle] restano
   /// locali. Un errore gestito che merita una segnalazione va catturato
   /// esplicitamente nel punto in cui viene gestito.
-  static void _capture(Object error, StackTrace? stackTrace) {
-    if (!Sentry.isEnabled) return;
-    unawaited(Sentry.captureException(error, stackTrace: stackTrace));
+  ///
+  /// Restituisce il [Future] con l'eventId della cattura: la schermata di
+  /// errore lo conserva per collegare il feedback dell'utente allo stesso
+  /// evento. `null` quando Sentry è disabilitato.
+  static Future<SentryId?>? _capture(Object error, StackTrace? stackTrace) {
+    if (!Sentry.isEnabled) return null;
+    return Sentry.captureException(error, stackTrace: stackTrace);
   }
 
   static void _log(AppError err, StackTrace? stackTrace) {
@@ -173,7 +177,8 @@ class ErrorHandler {
   // UI
   // ---------------------------------------------------------------------------
 
-  static void _showUI(BuildContext context, AppError err) {
+  static void _showUI(BuildContext context, AppError err,
+      {Future<SentryId?>? eventId}) {
     final message = kDebugMode
         ? '[${err.code}] ${err.message}' // debug: tecnico
         : err.userMessage(context.loc); // produzione: user-friendly
@@ -181,7 +186,7 @@ class ErrorHandler {
     if (err.requiresReauth) {
       _showReauthDialog(context, err);
     } else if (err.isCritical) {
-      _showErrorDialog(context, err, message);
+      _showErrorDialog(context, err, message, eventId: eventId);
     } else {
       showSnackBar(context, message, isError: true);
     }
@@ -306,10 +311,13 @@ class ErrorHandler {
 
   // ---- Dialog (errori critici) -----------------------------------------------
   static void _showErrorDialog(
-      BuildContext context, AppError err, String message) {
+      BuildContext context, AppError err, String message,
+      {Future<SentryId?>? eventId}) {
     if (!context.mounted) return;
     DialogUtils.showError(context, message,
-        errorCode: err.code, details: err.details?.toString());
+        errorCode: err.code,
+        details: err.details?.toString(),
+        eventId: eventId);
   }
 
   // ---- Dialog di reautenticazione --------------------------------------------

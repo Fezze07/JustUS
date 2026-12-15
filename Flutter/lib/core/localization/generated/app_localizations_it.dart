@@ -857,6 +857,44 @@ class AppLocalizationsIt extends AppLocalizations {
   String get error_codePrefix => 'Codice:';
 
   @override
+  String get feedback_title => 'Segnala un problema';
+
+  @override
+  String get feedback_intro =>
+      'Puoi aiutarci a capire cosa è successo. Descrivi brevemente il problema riscontrato.';
+
+  @override
+  String get feedback_label => 'La tua segnalazione';
+
+  @override
+  String get feedback_hint =>
+      'Descrivi cosa stavi facendo quando si è verificato l\'errore...';
+
+  @override
+  String get feedback_send => 'Invia segnalazione';
+
+  @override
+  String get feedback_linkedNote =>
+      'La segnalazione sarà collegata automaticamente all\'errore tecnico.';
+
+  @override
+  String get feedback_unlinkedNote =>
+      'La segnalazione non potrà essere collegata all\'errore tecnico.';
+
+  @override
+  String get feedback_sent => 'Segnalazione inviata. Grazie!';
+
+  @override
+  String get feedback_sentUnlinked =>
+      'Segnalazione inviata, ma non è stato possibile collegarla all\'errore tecnico.';
+
+  @override
+  String get feedback_empty => 'Scrivi una breve descrizione del problema.';
+
+  @override
+  String get feedback_failed => 'Invio non riuscito. Riprova.';
+
+  @override
   String get error_reauthTitle => 'Sessione scaduta';
 
   @override

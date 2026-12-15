@@ -260,13 +260,20 @@ needs a blocking scrim must build it itself from `context.palette.scrim` + a
 ### ErrorDialog - `error_dialog.dart:9-...`
 
 - **Purpose**: standard error / retry dialog.
-- **API**: constructor `{required String message, String title='', String? details, String? errorCode, VoidCallback? onRetry}` + static `ErrorDialog.show(context, {...})`.
-- **Behavior**: `AlertDialog`; resolved title falls back to `context.loc.error_dialogTitle`; message; debug-only error-code badge (`Colors.red` 10% fill, monospace 11px) and debug-only details block; actions: close (`common_close`) + optional retry (`common_retry`) that pops then calls `onRetry`.
+- **API**: constructor `{required String message, String title='', String? details, String? errorCode, VoidCallback? onRetry, Future<SentryId?>? eventId}` + static `ErrorDialog.show(context, {...})`.
+- **Behavior**: `AlertDialog`; resolved title falls back to `context.loc.error_dialogTitle`; message; debug-only error-code badge (`Colors.red` 10% fill, monospace 11px) and debug-only details block; actions: report (`feedback_title`), close (`common_close`) + optional retry (`common_retry`) that pops then calls `onRetry`. Report opens `UserFeedbackDialog` with `eventId` and, after a successful send, confirms linked/unlinked through `ErrorHandler.showSnackBar`.
 - **A11y**: no explicit semantics; title auto-label.
-- **Loc**: only the two labels localized; title/message passed by caller.
+- **Loc**: action labels localized; title/message passed by caller.
 - **Theme**: follows the app theme (no forced brightness override).
-- **Deps**: `DialogUtils.showError` uses it (error_handler reauth/error dialogs path).
+- **Deps**: `DialogUtils.showError` forwards `eventId`; `ErrorHandler` supplies it from the capture.
 - **Usage**: via `DialogUtils.showError` (error_handler.dart:240) and `ErrorDialog.show` (5 refs).
+
+### UserFeedbackDialog - `core/error_handling/user_feedback_dialog.dart`
+
+- **Purpose**: one-field "Report a problem" form linked to the Sentry event behind the error.
+- **API**: `UserFeedbackDialog.show(context, {Future<SentryId?>? eventId})`; resolves `true` when sent and linked, `false` when sent unlinked, `null` when cancelled.
+- **Behavior**: `VPDialog`; single trimmed 1000-char field (empty rejected), no name/email/PII; `Sentry.captureFeedback` once with `associatedEventId`; send disabled while in flight; failure stays in the form for retry; an empty `SentryId` (Sentry disabled/not delivered) is treated as failure; never calls `captureException`.
+- **Deps**: `Sentry`/`SentryFeedback`; opened only by `ErrorDialog`.
 
 ### ProtectedNetworkImage - `shared/widgets/protected_network_image.dart`
 

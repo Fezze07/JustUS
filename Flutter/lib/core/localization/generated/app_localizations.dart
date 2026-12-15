@@ -1697,6 +1697,72 @@ abstract class AppLocalizations {
   /// **'Codice:'**
   String get error_codePrefix;
 
+  /// No description provided for @feedback_title.
+  ///
+  /// In it, this message translates to:
+  /// **'Segnala un problema'**
+  String get feedback_title;
+
+  /// No description provided for @feedback_intro.
+  ///
+  /// In it, this message translates to:
+  /// **'Puoi aiutarci a capire cosa è successo. Descrivi brevemente il problema riscontrato.'**
+  String get feedback_intro;
+
+  /// No description provided for @feedback_label.
+  ///
+  /// In it, this message translates to:
+  /// **'La tua segnalazione'**
+  String get feedback_label;
+
+  /// No description provided for @feedback_hint.
+  ///
+  /// In it, this message translates to:
+  /// **'Descrivi cosa stavi facendo quando si è verificato l\'errore...'**
+  String get feedback_hint;
+
+  /// No description provided for @feedback_send.
+  ///
+  /// In it, this message translates to:
+  /// **'Invia segnalazione'**
+  String get feedback_send;
+
+  /// No description provided for @feedback_linkedNote.
+  ///
+  /// In it, this message translates to:
+  /// **'La segnalazione sarà collegata automaticamente all\'errore tecnico.'**
+  String get feedback_linkedNote;
+
+  /// No description provided for @feedback_unlinkedNote.
+  ///
+  /// In it, this message translates to:
+  /// **'La segnalazione non potrà essere collegata all\'errore tecnico.'**
+  String get feedback_unlinkedNote;
+
+  /// No description provided for @feedback_sent.
+  ///
+  /// In it, this message translates to:
+  /// **'Segnalazione inviata. Grazie!'**
+  String get feedback_sent;
+
+  /// No description provided for @feedback_sentUnlinked.
+  ///
+  /// In it, this message translates to:
+  /// **'Segnalazione inviata, ma non è stato possibile collegarla all\'errore tecnico.'**
+  String get feedback_sentUnlinked;
+
+  /// No description provided for @feedback_empty.
+  ///
+  /// In it, this message translates to:
+  /// **'Scrivi una breve descrizione del problema.'**
+  String get feedback_empty;
+
+  /// No description provided for @feedback_failed.
+  ///
+  /// In it, this message translates to:
+  /// **'Invio non riuscito. Riprova.'**
+  String get feedback_failed;
+
   /// No description provided for @error_reauthTitle.
   ///
   /// In it, this message translates to:

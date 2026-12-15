@@ -86,7 +86,7 @@ The utilities covered include:
 
 ### 5. ErrorHandler (feedback)
 
-* **Responsibility**: The app's single non-blocking feedback channel. `showSnackBar` displays a floating toast via a raw `OverlayEntry` inserted on the root Navigator's overlay; `ErrorHandler.handle` routes exceptions to a toast / error dialog / reauth dialog by severity.
+* **Responsibility**: The app's single non-blocking feedback channel. `showSnackBar` displays a floating toast via a raw `OverlayEntry` inserted on the root Navigator's overlay; `ErrorHandler.handle` routes exceptions to a toast / error dialog / reauth dialog by severity. `handleGlobal` is the only Sentry capture path and returns nothing, but forwards the capture's `Future<SentryId?>` to the error dialog (see `UserFeedbackDialog`).
 * **API**:
   - `static void showSnackBar(BuildContext? context, String message, {bool isError = false, Color? backgroundColor})`
   - `static void handle(Object error, {BuildContext? context, StackTrace? stackTrace, bool showUI = true})`
@@ -102,7 +102,7 @@ The utilities covered include:
 
 * **Responsibility**: Helper class to present standardized modal dialogs (`ErrorDialog`, `PartnerInviteDialog` and `PartnerInviteEmailDialog`).
 * **API**:
-  - `static void showError(BuildContext context, String message, {String? details, String? errorCode})`
+  - `static void showError(BuildContext context, String message, {String? details, String? errorCode, Future<SentryId?>? eventId})`
   - `static void showPartnerInvite(BuildContext context)`
   - `static void showPartnerInviteEmail(BuildContext context)`
 * **Dependencies**: `flutter/material.dart`, `ErrorDialog`, `PartnerInviteDialog`, `PartnerInviteEmailDialog`.

@@ -848,6 +848,44 @@ class AppLocalizationsEn extends AppLocalizations {
   String get error_codePrefix => 'Code:';
 
   @override
+  String get feedback_title => 'Report a problem';
+
+  @override
+  String get feedback_intro =>
+      'You can help us understand what happened. Briefly describe the problem you ran into.';
+
+  @override
+  String get feedback_label => 'Your report';
+
+  @override
+  String get feedback_hint =>
+      'Describe what you were doing when the error occurred...';
+
+  @override
+  String get feedback_send => 'Send report';
+
+  @override
+  String get feedback_linkedNote =>
+      'Your report will be linked to the technical error automatically.';
+
+  @override
+  String get feedback_unlinkedNote =>
+      'Your report can\'t be linked to the technical error.';
+
+  @override
+  String get feedback_sent => 'Report sent. Thank you!';
+
+  @override
+  String get feedback_sentUnlinked =>
+      'Report sent, but it couldn\'t be linked to the technical error.';
+
+  @override
+  String get feedback_empty => 'Write a short description of the problem.';
+
+  @override
+  String get feedback_failed => 'Sending failed. Please try again.';
+
+  @override
   String get error_reauthTitle => 'Session expired';
 
   @override

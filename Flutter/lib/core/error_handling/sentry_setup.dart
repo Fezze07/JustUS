@@ -3,8 +3,10 @@
 // l'ordine con FlutterError.onError deve rimanere esplicito.
 //
 // Uso: await SentrySetup.init();
+//      runApp(SentrySetup.wrap(JustUsApp(...)));
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'package:justus/all_imports.dart';
@@ -23,9 +25,23 @@ class SentrySetup {
         options.dsn = _dsn;
         options.sendDefaultPii = false;
         options.environment = kReleaseMode ? 'production' : 'debug';
+
+        // Session Replay solo attorno agli errori: registrare sessioni intere
+        // esporrebbe dati personali (profilo, drive, chat). Il buffer resta
+        // locale finché non viene catturato un errore.
+        options.replay.sessionSampleRate = 0.0;
+        options.replay.onErrorSampleRate = 1.0;
+
+        // Default dell'SDK resi espliciti: testo e immagini non-asset mascherati.
+        options.privacy.maskAllText = true;
+        options.privacy.maskAllImages = true;
       });
     } catch (e) {
       AnsiLogger.error('Sentry init error: $e', tag: 'Sentry');
     }
   }
+
+  /// Avvolge l'app per Session Replay (screenshot e interazioni). Va montato
+  /// sopra MaterialApp; senza questo wrapper ReplayIntegration non registra.
+  static Widget wrap(Widget child) => SentryWidget(child: child);
 }
