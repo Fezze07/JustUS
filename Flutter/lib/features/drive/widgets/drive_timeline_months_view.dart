@@ -77,13 +77,16 @@ class DriveTimelineMonthsView extends StatelessWidget {
           delegate: SliverChildBuilderDelegate(
             (context, index) {
               final item = group.items[index];
-              return Semantics(
-                button: true,
-                label: context.loc.drive_openTooltip,
-                child: GestureDetector(
-                  key: ValueKey('item-${group.key}-${item.id}'),
-                  onTap: () => onOpenItem(item),
-                  child: DriveTimelineThumbnail(item: item),
+              return KeyedSubtree(
+                key: DriveTimelineContextManager.cellKeyFor(item.id),
+                child: Semantics(
+                  button: true,
+                  label: context.loc.drive_openTooltip,
+                  child: GestureDetector(
+                    key: ValueKey('item-${group.key}-${item.id}'),
+                    onTap: () => onOpenItem(item),
+                    child: DriveTimelineThumbnail(item: item),
+                  ),
                 ),
               );
             },

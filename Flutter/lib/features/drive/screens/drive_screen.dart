@@ -25,6 +25,10 @@ class DriveScreen extends TabScreen {
 class DriveScreenState extends State<DriveScreen>
     with TabScreenMixin, StateMessageListener<DriveState, DriveScreen> {
   final DriveTimelineController timelineController = DriveTimelineController();
+  final DriveTimelineContextManager _contextManager =
+      DriveTimelineContextManager();
+  final GlobalKey _timelineViewportKey = GlobalKey();
+  final ScrollController timelineScrollController = ScrollController();
 
   _DriveFilter _filter = _DriveFilter.all;
 
@@ -38,11 +42,41 @@ class DriveScreenState extends State<DriveScreen>
   void dispose() {
     timelineController.removeListener(_onTimelineLevelChanged);
     timelineController.dispose();
+    timelineScrollController.dispose();
+    _contextManager.dispose();
     super.dispose();
   }
 
   void _onTimelineLevelChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+
+    _contextManager.capture(viewportKey: _timelineViewportKey);
+    setState(() {});
+    _contextManager.restore(
+      scrollController: timelineScrollController,
+      viewportKey: _timelineViewportKey,
+      orderedItemIds: _orderedItemIds,
+    );
+  }
+
+  /// Item ids in the exact order the Timeline renders the filtered collection.
+  ///
+  /// Only used by the anchor restoration when the new level has not built the
+  /// reference item yet; no state, repository or cache is involved.
+  List<int> _orderedItemIds() {
+    if (!mounted) return const <int>[];
+
+    final items = context
+        .read<DriveState>()
+        .driveItems
+        .where(_matchesFilter)
+        .toList(growable: false);
+    final projection = DriveTimelineProjection.fromItems(items);
+
+    return <int>[
+      for (final group in projection.dailyGroups)
+        for (final item in group.items) item.id,
+    ];
   }
 
   @override
@@ -142,6 +176,8 @@ class DriveScreenState extends State<DriveScreen>
               color: context.palette.primary,
               backgroundColor: context.palette.canvas,
               child: CustomScrollView(
+                key: _timelineViewportKey,
+                controller: timelineScrollController,
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
                   // Custom App Bar
@@ -253,7 +289,7 @@ class DriveScreenState extends State<DriveScreen>
                             onOpenItem: _openItem,
                           ),
                         DriveTimelineLevel.photos =>
-                          const SliverToBoxAdapter(child: SizedBox.shrink()),
+                          _buildPhotosLevel(projection),
                       };
                     },
                   ),
@@ -326,6 +362,18 @@ class DriveScreenState extends State<DriveScreen>
       AppRoutes.driveItem,
       arguments: item.id,
     ));
+  }
+
+  Widget _buildPhotosLevel(DriveTimelineProjection projection) {
+    final day = _contextManager.dayGroupFor(projection.dailyGroups);
+    if (day == null) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
+
+    return DriveTimelinePhotosView(
+      group: day,
+      onOpenItem: _openItem,
+    );
   }
 
   Widget _buildFloatingActionButton() {

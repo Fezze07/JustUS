@@ -181,8 +181,11 @@ void main() {
     controller.zoomIn();
     await tester.pumpAndSettle();
     expect(controller.level, DriveTimelineLevel.photos);
-    expect(find.byType(DriveTimelinePhotosView), findsNothing);
-    expect(find.byType(SliverGrid), findsNothing);
+    expect(find.byType(DriveTimelinePhotosView), findsOneWidget);
+    // Photos resolves the day of the captured visible item (newest day here).
+    expect(find.byKey(const ValueKey('day-2026-02-10')), findsOneWidget);
+    expect(find.byKey(const ValueKey('day-2026-01-20')), findsNothing);
+    expect(find.byType(SliverGrid), findsOneWidget);
 
     controller.zoomOut();
     await tester.pumpAndSettle();
