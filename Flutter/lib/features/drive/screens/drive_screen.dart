@@ -31,20 +31,30 @@ class DriveScreenState extends State<DriveScreen>
   final ScrollController timelineScrollController = ScrollController();
 
   _DriveFilter _filter = _DriveFilter.all;
+  bool _timelineTransitioning = false;
+
+  bool get _timelineTransitionBlocked =>
+      _timelineTransitioning || _contextManager.isRestoring;
 
   @override
   void initState() {
     super.initState();
     timelineController.addListener(_onTimelineLevelChanged);
+    _contextManager.addListener(_onTimelineContextChanged);
   }
 
   @override
   void dispose() {
     timelineController.removeListener(_onTimelineLevelChanged);
+    _contextManager.removeListener(_onTimelineContextChanged);
     timelineController.dispose();
     timelineScrollController.dispose();
     _contextManager.dispose();
     super.dispose();
+  }
+
+  void _onTimelineContextChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onTimelineLevelChanged() {
@@ -60,13 +70,55 @@ class DriveScreenState extends State<DriveScreen>
   }
 
   void _handlePinchZoomIn() {
-    if (!mounted || _contextManager.isRestoring) return;
+    if (!mounted || _timelineTransitionBlocked) return;
     timelineController.zoomIn();
   }
 
   void _handlePinchZoomOut() {
-    if (!mounted || _contextManager.isRestoring) return;
+    if (!mounted || _timelineTransitionBlocked) return;
     timelineController.zoomOut();
+  }
+
+  void _handleLevelSelected(DriveTimelineLevel level) {
+    unawaited(_selectTimelineLevel(level));
+  }
+
+  Future<void> _selectTimelineLevel(DriveTimelineLevel target) async {
+    if (!mounted || _timelineTransitionBlocked) return;
+    if (timelineController.level == target) return;
+
+    _timelineTransitioning = true;
+    setState(() {});
+
+    try {
+      while (mounted) {
+        final current = timelineController.level;
+        if (current == target) break;
+
+        final moved = current.index < target.index
+            ? timelineController.zoomIn()
+            : timelineController.zoomOut();
+        if (!moved) break;
+
+        await _awaitLayoutAndRestoration();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _timelineTransitioning = false);
+      } else {
+        _timelineTransitioning = false;
+      }
+    }
+  }
+
+  Future<void> _awaitLayoutAndRestoration() async {
+    final frame = Completer<void>();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!frame.isCompleted) frame.complete();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+    await frame.future;
+    await _contextManager.waitForRestoration();
   }
 
   /// Item ids in the exact order the Timeline renders the filtered collection.
@@ -348,8 +400,30 @@ class DriveScreenState extends State<DriveScreen>
                     ),
 
                     // Bottom padding
-                    const SliverToBoxAdapter(child: SizedBox(height: 100)),
+                    const SliverToBoxAdapter(child: SizedBox(height: 160)),
                   ],
+                ),
+              ),
+            ),
+          ),
+
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 360),
+                    child: DriveTimelineLevelSlider(
+                      controller: timelineController,
+                      enabled: !_timelineTransitionBlocked,
+                      onLevelSelected: _handleLevelSelected,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -358,7 +432,10 @@ class DriveScreenState extends State<DriveScreen>
           // Upload FAB
           Positioned(
             // Keep clear of the floating nav, which is lifted by the inset.
-            bottom: 32 + MediaQuery.paddingOf(context).bottom,
+            bottom: 32 +
+                MediaQuery.paddingOf(context).bottom +
+                DriveTimelineLevelSlider.height +
+                16,
             right: 24,
             child: _buildFloatingActionButton(),
           ),

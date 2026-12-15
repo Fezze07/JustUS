@@ -1121,6 +1121,24 @@ abstract class AppLocalizations {
   /// **'Like'**
   String get drive_filterLikes;
 
+  /// No description provided for @drive_timelineMonths.
+  ///
+  /// In it, this message translates to:
+  /// **'Mesi'**
+  String get drive_timelineMonths;
+
+  /// No description provided for @drive_timelineDays.
+  ///
+  /// In it, this message translates to:
+  /// **'Giorni'**
+  String get drive_timelineDays;
+
+  /// No description provided for @drive_timelinePhotos.
+  ///
+  /// In it, this message translates to:
+  /// **'Foto'**
+  String get drive_timelinePhotos;
+
   /// No description provided for @drive_emptyTitle.
   ///
   /// In it, this message translates to:

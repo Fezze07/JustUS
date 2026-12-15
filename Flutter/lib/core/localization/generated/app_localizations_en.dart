@@ -556,6 +556,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get drive_filterLikes => 'Likes';
 
   @override
+  String get drive_timelineMonths => 'Months';
+
+  @override
+  String get drive_timelineDays => 'Days';
+
+  @override
+  String get drive_timelinePhotos => 'Photos';
+
+  @override
   String get drive_emptyTitle => 'No memories yet';
 
   @override
