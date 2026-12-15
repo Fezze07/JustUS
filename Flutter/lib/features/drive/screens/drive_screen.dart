@@ -30,6 +30,8 @@ class DriveScreenState extends State<DriveScreen>
   final GlobalKey _timelineViewportKey = GlobalKey();
   final ScrollController timelineScrollController = ScrollController();
 
+  late final DriveTimelinePaginationListener _paginationListener;
+
   _DriveFilter _filter = _DriveFilter.all;
   bool _timelineTransitioning = false;
 
@@ -41,10 +43,16 @@ class DriveScreenState extends State<DriveScreen>
     super.initState();
     timelineController.addListener(_onTimelineLevelChanged);
     _contextManager.addListener(_onTimelineContextChanged);
+    _paginationListener = DriveTimelinePaginationListener(
+      scrollController: timelineScrollController,
+      state: context.read<DriveState>(),
+      isMounted: () => mounted,
+    );
   }
 
   @override
   void dispose() {
+    _paginationListener.dispose();
     timelineController.removeListener(_onTimelineLevelChanged);
     _contextManager.removeListener(_onTimelineContextChanged);
     timelineController.dispose();
@@ -359,10 +367,10 @@ class DriveScreenState extends State<DriveScreen>
                       },
                     ),
 
-                    Selector<DriveState, (bool, bool)>(
-                      selector: (_, s) => (s.hasMore, s.isLoadingMore),
-                      builder: (context, more, _) {
-                        if (!more.$1) {
+                    Selector<DriveState, bool>(
+                      selector: (_, s) => s.isLoadingMore,
+                      builder: (context, isLoadingMore, _) {
+                        if (!isLoadingMore) {
                           return const SliverToBoxAdapter(
                               child: SizedBox.shrink());
                         }
@@ -371,26 +379,14 @@ class DriveScreenState extends State<DriveScreen>
                           child: Padding(
                             padding: const EdgeInsets.only(top: 12),
                             child: Center(
-                              child: TextButton.icon(
-                                onPressed: more.$2
-                                    ? null
-                                    : () => unawaited(
-                                        context.read<DriveState>().loadMore()),
-                                icon: more.$2
-                                    ? const SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                            strokeWidth: 2),
-                                      )
-                                    : Icon(Icons.expand_more,
-                                        color: context.palette.primary),
-                                label: Text(
-                                  context.loc.mood_showMore,
-                                  style: VpWidgets.googleFont(
-                                    color: context.palette.primary,
-                                    fontWeight: FontWeight.bold,
-                                  ),
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  key: const ValueKey(
+                                      'drive-timeline-pagination-indicator'),
+                                  strokeWidth: 2,
+                                  color: context.palette.primary,
                                 ),
                               ),
                             ),

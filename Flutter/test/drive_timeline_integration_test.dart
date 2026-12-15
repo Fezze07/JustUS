@@ -312,7 +312,8 @@ void main() {
     expect(find.byType(DriveUploadProgressBanner), findsOneWidget);
   });
 
-  testWidgets('manual show more loads the next page', (tester) async {
+  testWidgets('automatic scroll pagination loads the next page near the end',
+      (tester) async {
     final items = [
       for (var id = 1; id <= 31; id++) _item(id, 'image', _utc(2026, 2, 10)),
     ];
@@ -320,14 +321,18 @@ void main() {
       tester,
       items,
       cachedItems: items.take(30).toList(),
-      size: const Size(800, 4200),
+      size: const Size(800, 1200),
     );
 
-    expect(_cells(tester), 30);
-    expect(find.text('Mostra altri'), findsOneWidget);
+    expect(state.driveItems, hasLength(30));
+    expect(find.text('Mostra altri'), findsNothing);
+    expect(find.byIcon(Icons.expand_more), findsNothing);
 
-    await tester.tap(find.text('Mostra altri'));
-    await tester.pumpAndSettle();
+    final scroll = tester
+        .state<DriveScreenState>(find.byType(DriveScreen))
+        .timelineScrollController;
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pump();
 
     expect(state.loadMoreCalls, 1);
   });
