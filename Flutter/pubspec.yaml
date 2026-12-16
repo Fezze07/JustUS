@@ -67,6 +67,7 @@ dev_dependencies:
   audioplayers_platform_interface: ^7.2.0
   flutter_launcher_icons: ^0.14.4
   image_picker_platform_interface: ^2.11.2
+  sentry_dart_plugin: ^3.7.0
 
 flutter:
   generate: true

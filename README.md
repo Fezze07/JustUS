@@ -113,7 +113,7 @@ The repository includes an isolated test setup for both backend and Flutter code
   ```bash
   npm run validate          # bash ./scripts/test-all.sh (`npm test` at the root delegates to it)
   ```
-- Automated gate: `.github/workflows/validate.yml` runs the Backend and Flutter suites on every push to `main`/`dev` and every pull request to `main`. The Flutter job uses `windows-latest` because `pdfx` has no Linux implementation. The Supabase SQL job is opt-in: set the repository variable `SQL_TESTS_ENABLED` to `true` and provide a `SUPABASE_DB_URL` secret pointing at a disposable test database.
+- Automated gate: `.github/workflows/validate.yml` runs the release tooling tests, Backend and Flutter suites on every push to `main`/`dev` and every pull request to `main`. The Flutter job uses `windows-latest` because `pdfx` has no Linux implementation. The Supabase SQL job is opt-in: set the repository variable `SQL_TESTS_ENABLED` to `true` and provide a `SUPABASE_DB_URL` secret pointing at a disposable test database.
 - Duplication scan only:
   ```bash
   npm run scan:duplicates
@@ -176,6 +176,13 @@ Reference documentation lives in [`docs/`](docs/) and is kept in sync with the c
 
 ## 🔔 Auto-Update System
 The application includes a built-in update mechanism. The latest release metadata is defined in `app_version.json` (on the backend's data directory, `$JUSTUS_DATA_DIR/versions/app_version.json`) and served via `GET /api/v1/app-version`. The APK is distributed exclusively through GitHub Releases; the `apk_url` field points to the release asset URL. When a newer build is available, the app prompts the user to download it from the GitHub Release. Release builds require `Flutter/android/key.properties` (git-ignored) pointing to the production keystore so consecutive releases share the same signing certificate; release builds fail closed without it.
+
+### Publishing an Android release
+Run `.github/workflows/release-android.yml` manually from `dev` and supply `min_build` (non-negative integer), `force_update` (boolean) and `changelog` (non-empty). The workflow reads `Flutter/pubspec.yaml` (`x.y.z+build`), publishes tag `v<versionName>` and uses the build number as the Sentry dist and in the server metadata.
+
+The signed release APK is attached as `justus.apk`. Its certificate is checked against the upload keystore, the Flutter Sentry release `justus-flutter@<versionName>+<buildNumber>` is created with matching debug artifacts, and the GitHub Release is created or safely updated. The workflow then writes `$JUSTUS_DATA_DIR/versions/app_version.json` over SSH with host-key verification: the JSON is validated, written to a temporary file in the same directory, atomically replaced and read back. A failed SSH, validation or write leaves the previous metadata untouched. Retries reuse an existing tag/release only when it points to the same commit; a tag pointing elsewhere fails the run.
+
+Required repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `SENTRY_AUTH_TOKEN`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, `SSH_HOST`, `SSH_PORT`, `SSH_USER`, `JUSTUS_DATA_DIR`. Required variables: `SENTRY_ORG`, `SENTRY_FLUTTER_PROJECT`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `TURNSTILE_PUB_SITE_KEY`. Values are never printed; temporary signing and SSH files are removed in an unconditional cleanup step.
 
 ---
 

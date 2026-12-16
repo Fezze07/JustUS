@@ -7,6 +7,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'package:justus/all_imports.dart';
@@ -21,8 +22,12 @@ class SentrySetup {
   /// Avvia Sentry. Non lancia: un errore qui non deve impedire l'avvio.
   static Future<void> init() async {
     try {
+      final packageInfo = await PackageInfo.fromPlatform();
       await SentryFlutter.init((options) {
         options.dsn = _dsn;
+        options.release =
+            'justus-flutter@${packageInfo.version}+${packageInfo.buildNumber}';
+        options.dist = packageInfo.buildNumber;
         options.sendDefaultPii = false;
         options.environment = kReleaseMode ? 'production' : 'debug';
 

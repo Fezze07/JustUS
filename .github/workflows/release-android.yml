@@ -1,0 +1,312 @@
+name: Release Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      min_build:
+        description: Minimum supported app build
+        required: true
+        type: string
+      force_update:
+        description: Force users to update
+        required: true
+        type: boolean
+      changelog:
+        description: Release changelog
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version_name: ${{ steps.meta.outputs.version_name }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      tag: ${{ steps.meta.outputs.tag }}
+      apk_url: ${{ steps.meta.outputs.apk_url }}
+      sentry_release: ${{ steps.meta.outputs.sentry_release }}
+      sentry_dist: ${{ steps.meta.outputs.sentry_dist }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate branch, inputs and version
+        id: meta
+        env:
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          MIN_BUILD: ${{ inputs.min_build }}
+          FORCE_UPDATE: ${{ inputs.force_update }}
+          CHANGELOG: ${{ inputs.changelog }}
+        run: node scripts/release-android.js validate --metadata-out release-metadata/app_version.json
+      - name: Check tag and release idempotency
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: node scripts/release-android.js check-tag
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-metadata
+          path: release-metadata/app_version.json
+          retention-days: 1
+
+  checks:
+    name: Flutter checks
+    needs: validate
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: Flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: touch .env
+      - run: flutter pub get
+      - name: Reject hardcoded UI strings
+        run: |
+          HARDCODED=$(grep -rnE \
+            "(title|subtitle|hintText|labelText|label|tooltip|semanticLabel|helperText|errorText|counterText|content|text|heading|actionLabel|buttonText|prefixText|suffixText):[[:space:]]*['\"][A-Za-z]|Text\([[:space:]]*['\"][A-Za-z]" \
+            lib/features/ --include="*.dart" 2>/dev/null \
+            | grep -v "context\.loc\." \
+            | grep -v "AppLocalizations\." || true)
+          if [ -n "$HARDCODED" ]; then
+            echo "Hardcoded UI strings that should use context.loc:"
+            echo "$HARDCODED"
+            exit 1
+          fi
+      - run: flutter analyze
+      - run: flutter test
+
+  build:
+    name: Build signed APK
+    needs: [validate, checks]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Validate signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/validate-release-signing.sh
+      - name: Reconstruct signing files
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          signing_dir="$RUNNER_TEMP/release-signing"
+          rm -rf "$signing_dir"
+          mkdir -p "$signing_dir"
+          chmod 700 "$signing_dir"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$signing_dir/release.keystore"
+          chmod 600 "$signing_dir/release.keystore"
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=%s\n' \
+            "$ANDROID_KEYSTORE_PASSWORD" \
+            "$ANDROID_KEY_PASSWORD" \
+            "$ANDROID_KEY_ALIAS" \
+            "$signing_dir/release.keystore" > Flutter/android/key.properties
+          chmod 600 Flutter/android/key.properties
+      - name: Generate release environment
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          TURNSTILE_PUB_SITE_KEY: ${{ vars.TURNSTILE_PUB_SITE_KEY }}
+        run: bash scripts/generate-release-env.sh
+      - name: Resolve Flutter dependencies
+        working-directory: Flutter
+        run: flutter pub get
+      - name: Build signed release APK
+        working-directory: Flutter
+        run: |
+          set -euo pipefail
+          flutter build apk --release
+          mkdir -p ../dist
+          cp build/app/outputs/flutter-apk/app-release.apk ../dist/justus.apk
+      - name: Verify release APK signing and identity
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VERSION_NAME: ${{ needs.validate.outputs.version_name }}
+          BUILD_NUMBER: ${{ needs.validate.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          apk="dist/justus.apk"
+          test -s "$apk"
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          apksigner="$(find "$sdk_root/build-tools" -type f -name apksigner | sort -V | tail -n1)"
+          aapt="$(find "$sdk_root/build-tools" -type f -name aapt | sort -V | tail -n1)"
+          test -n "$apksigner"
+          test -n "$aapt"
+          "$apksigner" verify --verbose "$apk" >/dev/null
+          expected="$(keytool -J-Duser.language=en -J-Duser.country=US -list -v \
+            -keystore "$RUNNER_TEMP/release-signing/release.keystore" \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -alias "$ANDROID_KEY_ALIAS" \
+            | sed -n 's/.*SHA256: //p' | head -n1 | tr -d ':\r ' | tr '[:upper:]' '[:lower:]')"
+          actual="$("$apksigner" verify --print-certs "$apk" \
+            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' \
+            | head -n1 | tr -d ':\r ' | tr '[:upper:]' '[:lower:]')"
+          test -n "$expected"
+          test "$actual" = "$expected"
+          badging="$("$aapt" dump badging "$apk" | head -n1)"
+          echo "$badging" | grep -q "versionCode='$BUILD_NUMBER'"
+          echo "$badging" | grep -q "versionName='$VERSION_NAME'"
+          echo "Verified release APK: version=$VERSION_NAME build=$BUILD_NUMBER"
+      - name: Upload Sentry Flutter release artifacts
+        working-directory: Flutter
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_FLUTTER_PROJECT: ${{ vars.SENTRY_FLUTTER_PROJECT }}
+          SENTRY_RELEASE: ${{ needs.validate.outputs.sentry_release }}
+          SENTRY_DIST: ${{ needs.validate.outputs.sentry_dist }}
+        run: |
+          set -euo pipefail
+          test -n "$SENTRY_FLUTTER_PROJECT"
+          dart run sentry_dart_plugin \
+            --sentry-define=org="$SENTRY_ORG" \
+            --sentry-define=project="$SENTRY_FLUTTER_PROJECT" \
+            --sentry-define=commits=false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: justus-apk
+          path: dist/justus.apk
+          retention-days: 1
+      - name: Clean temporary credentials
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/release-signing"
+          rm -f Flutter/android/key.properties Flutter/.env
+
+  publish:
+    name: Publish release and update metadata
+    needs: [validate, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-metadata
+          path: release-metadata
+      - uses: actions/download-artifact@v4
+        with:
+          name: justus-apk
+          path: dist
+      - name: Check tag and release idempotency
+        id: tagcheck
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: node scripts/release-android.js check-tag
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          VERSION_NAME: ${{ needs.validate.outputs.version_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          EXPECTED_APK_URL: ${{ needs.validate.outputs.apk_url }}
+          TAG_ACTION: ${{ steps.tagcheck.outputs.tag_action }}
+          RELEASE_EXISTS: ${{ steps.tagcheck.outputs.release_exists }}
+        run: |
+          set -euo pipefail
+          test -s dist/justus.apk
+          notes="$(node -e 'const fs=require("fs"); process.stdout.write(JSON.parse(fs.readFileSync("release-metadata/app_version.json", "utf8")).changelog);')"
+          if [ "$RELEASE_EXISTS" = "true" ]; then
+            gh release upload "$TAG" dist/justus.apk --clobber
+            gh release edit "$TAG" --title "JustUS $VERSION_NAME" --notes "$notes"
+          elif [ "$TAG_ACTION" = "create" ]; then
+            gh release create "$TAG" dist/justus.apk \
+              --target "$COMMIT_SHA" \
+              --title "JustUS $VERSION_NAME" \
+              --notes "$notes"
+          else
+            gh release create "$TAG" dist/justus.apk \
+              --verify-tag \
+              --title "JustUS $VERSION_NAME" \
+              --notes "$notes"
+          fi
+          asset_count="$(gh api "repos/$REPO/releases/tags/$TAG" --jq '[.assets[] | select(.name == "justus.apk")] | length')"
+          test "$asset_count" = "1"
+          asset_url="$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[] | select(.name == "justus.apk") | .browser_download_url')"
+          test "$asset_url" = "$EXPECTED_APK_URL"
+          case "$asset_url" in
+            */justus.apk) ;;
+            *) exit 1 ;;
+          esac
+          curl --fail --location --silent --show-error --range 0-0 --output /dev/null "$asset_url"
+          echo "Published justus.apk at $asset_url"
+      - name: Atomically update server version metadata
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          JUSTUS_DATA_DIR: ${{ secrets.JUSTUS_DATA_DIR }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/justus_deploy_key"
+          known="$RUNNER_TEMP/justus_known_hosts"
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > "$known"
+          chmod 600 "$key" "$known"
+          trap 'rm -f "$key" "$known"' EXIT
+          script_b64="$(base64 -w0 scripts/update-app-version-remote.js)"
+          remote_cmd="bash -lc \"node -e 'eval(Buffer.from(\\\"$script_b64\\\",\\\"base64\\\").toString())'\""
+          node scripts/release-android.js payload release-metadata/app_version.json \
+            | ssh -i "$key" -p "$SSH_PORT" \
+                -o IdentitiesOnly=yes \
+                -o BatchMode=yes \
+                -o StrictHostKeyChecking=yes \
+                -o UserKnownHostsFile="$known" \
+                -o GlobalKnownHostsFile=/dev/null \
+                "$SSH_USER@$SSH_HOST" "$remote_cmd"
+      - name: Clean temporary credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/justus_deploy_key" "$RUNNER_TEMP/justus_known_hosts"
