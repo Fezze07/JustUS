@@ -65,7 +65,7 @@
   - The linked Supabase database and repository schema are consistent.
   - Both affected documentation files accurately describe the new column.
 
-  ### 41.2 Create separate active and deleted Drive views (🟡 MEDIUM)
+### 41.2 Create separate active and deleted Drive views (🟡 MEDIUM)
 - [x] **Status: ✅ FIXED (2026-12-11, on `dev`)** — Added `supabase/schemas/public/views/v_drive_active_items.sql` (the `v_drive_dashboard` query plus `d.deleted_at IS NULL`, same 11 columns, favorite and reaction aggregation preserved) and `v_drive_deleted_items.sql` (`d.deleted_at IS NOT NULL`, only `id`, `partnership_id`, `name`, `metadata`, `updated_at`, `deleted_at`). Both are `security_invoker=true`, filter with `partnership_is_member`, revoke `PUBLIC`/`anon`/`authenticated` and grant `SELECT` to `authenticated` only; `service_role` keeps its default table grants. `v_drive_dashboard` is untouched. Regenerated `supabase/schemas/.pgdelta-export.json`. Extended `rls_accepted_partnership_only.test.sql` (deleted/favorite/reaction fixtures; E keeps the legacy view check, E2/E3 assert filters, exact column sets, `is_favorite` and `reactions`, E4 pins `security_invoker`; anon gets 42501 on both), `rls_anon_blocked.test.sql` (both views rejected for anon) and `rls_policy_matrix.test.sql` (new 13b: authenticated-only `SELECT`, no client writes, `security_invoker`). Updated `docs/supabase/schema/doc.md`, `docs/supabase/database-logic/doc.md` and the view grants note in `docs/supabase/rls/doc.md`. · **Verification**: created both views on the linked project with `npx supabase@3.4.0 db query --remote --yes --file …`; `rls_accepted_partnership_only.test.sql`, `rls_anon_blocked.test.sql` and `rls_policy_matrix.test.sql` all passed on the remote; a live catalog query reports `reloptions = {security_invoker=true}`, `anon SELECT = false`, `authenticated SELECT = true` / `INSERT = false` for both, and the columns match the expected lists; `node scripts/generate_pgdelta_manifest.js --check` is up to date. · **Residual**: `v_drive_dashboard` still returns tombstones and remains the Flutter consumer until 41.3 migrates it; no Flutter or backend code changed, so soft-deleted items still appear in the app until 41.3.
 - **Sources**:
   - `supabase/schemas/public/views/v_drive_dashboard.sql`
@@ -164,7 +164,7 @@
   - Existing Drive gallery, favorites, reaction, synchronization and RLS behavior remains covered by passing relevant tests.
   - Current documentation accurately describes the new database architecture and view responsibilities.
 
-  ### 41.4 Replace physical Drive deletion with backend soft deletion (🟡 MEDIUM)
+### 41.4 Replace physical Drive deletion with backend soft deletion (🟡 MEDIUM)
 - [x] **Status: ✅ FIXED (2026-12-11, on `dev`)** — `deleteMediaController` now selects `id, partnership_id, deleted_at` and soft-deletes with `UPDATE drive_items SET deleted_at = <now>`, re-asserting `id` and `partnership_id` and adding `.is("deleted_at", null)` so an existing timestamp is never overwritten. Missing and already soft-deleted rows keep the 200 no-op, non-members keep `AUTH-FAIL-004`, and a failed update keeps `DB-WRITE-001`. Deleted `purgeR2Object`/`storageKeysToPurge` and the imports they alone used (`isConfigured`, `deleteObject`, `logError`), so the R2 object/thumbnail and the favorites/reactions rows survive the delete. `Backend/test/media.routes.test.js` replaces the five physical-delete/R2-cleanup cases with soft-delete, already-deleted idempotency, update-failure, partnership isolation and R2-absence assertions; `Backend/test/support/mockSupabase.js` gains `is()`. Updated `docs/features/shared-drive/doc.md` and `docs/backend/api-architecture/doc.md`. · **Verification**: `npx jest test/media.routes.test.js` 38 passed; full suite `npx jest` 35 suites / 409 tests passed. · **Residual**: the soft-deleted row still references its R2 keys, so the 24 h orphan sweep will not reclaim them; permanent cleanup (41.9) and tombstone consumption (41.5/41.7) remain open, and `docs/audits/media-delete-audit.md` / `docs/audits/data-retention.md` are rewritten in 41.10.
 - **Sources**:
   - `Backend/features/media/media.controller.js` — `deleteMediaController()`.
@@ -200,7 +200,7 @@
   - Database failures preserve the existing structured error response.
   - Backend regression tests pass and affected documentation reflects the new lifecycle.
 
-  ### 41.5 Add paginated incremental tombstone reads to DriveRepository (🟡 MEDIUM)
+### 41.5 Add paginated incremental tombstone reads to DriveRepository (🟡 MEDIUM)
 - [x] **Status: ✅ FIXED (2026-12-11, on `dev`)** — Added `DriveItemTombstone` (id, `content` = `name`, `contentThumb` from `metadata.thumbnail`, `updatedAt`, `deletedAt`) and `DriveRepository.fetchDeletedDriveItemsIncremental({limit = drivePageSize, offset = 0})`, which reads only `v_drive_deleted_items` and selects `id, name, metadata, updated_at, deleted_at`. It reuses `CacheService.kDriveItems`: a valid checkpoint applies the inclusive `gte('updated_at', checkpoint)` bound with `updated_at`/`id` ascending and a bounded `.range()`; `null`/empty/`kCheckpointEmpty` returns an empty list without a query; an unparseable checkpoint returns a `GenericError` (from an `AppError`) without a query. The method never writes the checkpoint, and gallery/favorites still read only `v_drive_active_items`. Extended `Flutter/test/drive_incremental_cursor_test.dart` with 5 tests (view/columns/order/range mapping and checkpoint preserved, custom limit/offset, null, `EMPTY`, malformed) and updated `docs/features/shared-drive/doc.md` plus the `kDriveItems` row in `docs/app/storage-and-caching/doc.md`. · **Verification**: `flutter analyze` clean; `flutter test test/drive_incremental_cursor_test.dart` 11 passed (6 existing + 5 new); all 12 Drive test files 68 passed. · **Residual**: no caller yet — tombstone reconciliation is 41.7 — and `drive_change_probe().item_count` still counts tombstones until 41.6.
 - **Dependencies**:
   - 41.2 — `v_drive_active_items` and `v_drive_deleted_items`.
@@ -298,7 +298,7 @@
   - The new transactional SQL tests pass and roll back their fixtures.
   - The linked database definitions and documentation match the repository.
 
-  ### 41.7 Reconcile Drive tombstones through incremental synchronization (🟡 MEDIUM)
+### 41.7 Reconcile Drive tombstones through incremental synchronization (🟡 MEDIUM)
 - [x] **Status: ✅ FIXED (2026-12-11, on `dev`)** — `DriveSyncCoordinator.sync()`/`refreshFromRealtime()` now read every active page (`fetchDriveItemsIncremental`) and every tombstone page (`fetchDeletedDriveItemsIncremental`) with the existing 30-item size and shared `CacheService.kDriveItems` checkpoint; there is no page cap, and an absent/`EMPTY` checkpoint reloads only the first active page without querying the retained tombstone history. Active changes and tombstones stay separate (tombstones are never merged into `DriveItem` results); both reconcile through one `_reconcileTombstones` path, exposed to realtime batches as `DriveState.applyTombstones`. That path deduplicates by id, removes the ids from the loaded drive and favorites lists (loading the persisted favorites cache through `removeTombstonedItems` even when the favorites screen was never opened), rewinds each page offset by the rows actually removed and clamps at zero, and invalidates `content`/`contentThumb` through `MediaCacheService` using the loaded `DriveItem` or the tombstone's `name`/`metadata.thumbnail` fallback; duplicate/unknown ids are no-ops, the selected detail item stops resolving, and only local lists change — the `favorites` DB rows survive the 90-day recovery period. Tombstones received while a sync is in flight are buffered by id in `_pendingTombstones` and drained by that sync instead of being discarded; `clear()` empties the buffer. The checkpoint advances from `drive_change_probe().max_updated_at` only after both reads, reconciliation and cache persistence succeed; a failed/incomplete page reports the error and preserves the previous checkpoint so the next sync retries. The active-only `item_count` no longer triggers a full refresh or infers deletions, and `_evictDeletedMedia()`/`_fetchAllDriveItemIds()` plus the ten-page incremental cap and `_pendingFullRefresh` are removed. Added/updated tests in `drive_sync_test.dart`, `drive_sync_coordinator_test.dart`, `drive_favorites_coordinator_test.dart`, `drive_mutation_coordinator_test.dart` and `drive_cache_serialization_test.dart`; updated `docs/features/shared-drive/doc.md` and `docs/app/storage-and-caching/doc.md`. · **Verification**: `flutter analyze` clean; the 13 Drive/logout test files pass (80 tests); full `flutter test` 685 passed. · **Residual**: permanent tombstone/R2 cleanup is 41.9 and tombstone-only realtime batching is 41.8 (which now consumes `DriveState.applyTombstones`); `refreshFromRealtime` intentionally still reloads the newest bounded page.
 - **Dependencies**:
   - 41.2 — `v_drive_active_items` and `v_drive_deleted_items`.
@@ -361,7 +361,7 @@
   - No additional checkpoint, persistent tombstone cache, pagination abstraction or synchronization service is introduced.
   - Relevant Flutter tests pass and documentation reflects the implemented behavior.
 
-  ### 41.8 Handle Drive tombstones through realtime batching (🟡 MEDIUM)
+### 41.8 Handle Drive tombstones through realtime batching (🟡 MEDIUM)
 - [x] **Status: ✅ FIXED (2026-12-11, on `dev`)** — Replaced the Drive `RefetchRealtimeHandler` wiring in `RealtimeSyncService` (`Flutter/lib/core/realtime/realtime_sync_service.dart:69-72,166,225,296`) with `DriveRealtimeHandler` (`Flutter/lib/core/realtime/handlers/drive_realtime_handler.dart:12-108`) backed by `DriveTombstoneBatch` (`Flutter/lib/core/realtime/drive_tombstone_batch.dart:20-110`), reusing the shared 150 ms `TrailingEdgeDebounce` mixin (no second timer or separate subscription). Soft-delete `UPDATE`s (`deleted_at` non-null) and permanent `DELETE`s (with old-record metadata when present or `id`-only fallback so `DriveState` supplies local media keys) are buffered and deduplicated by item id; `INSERT`s, active `UPDATE`s and `drive_item_reactions` events set the burst's refresh flag. At the trailing edge, tombstones flush through `DriveState.applyTombstones` (which buffers IDs in `DriveSyncCoordinator` while a sync is in flight), and `DriveState.refreshFromRealtime()` runs at most once and only when an active change or reaction was in the same burst (tombstone-only bursts trigger no full refresh). `DriveTombstoneBatch` and `DriveRealtimeHandler` drop pending work on `clear()`, `dispose()`, `suppress()` and `configure()` identity changes, and guard both steps of an in-flight flush against `RealtimeSyncSession.configGeneration`. Exported in `Flutter/lib/all_imports.dart:45,50`; updated `Flutter/lib/core/realtime/refetch_realtime_handler.dart:9-11`, `docs/app/realtime/doc.md`, `docs/features/shared-drive/doc.md` and `docs/app/architecture/doc.md`; added unit and pipeline tests in `Flutter/test/drive_realtime_handler_test.dart` and `Flutter/test/realtime_sync_service_test.dart:442-517`. · **Verification**: `flutter analyze` clean (0 issues); full `flutter test` passed (700/700); `node scripts/generate_pgdelta_manifest.js --check` up to date. · **Residual**: permanent retention purge of 90-day tombstones and R2 objects is 41.9; cross-cutting audit/suite verification across SQL, backend and Flutter is 41.10; 90-day offline stale-cache recovery is 41.11.
 - **Dependencies**:
   - 41.7 — Incremental tombstone reconciliation through `DriveState`.
@@ -528,7 +528,7 @@
   - `npm test` passes, and any SQL tests not executed against a configured database are explicitly reported as unverified.
   - No duplicate synchronization, checkpoint, retention or caching implementation is introduced.
 
-  ### 41.11 Recover stale Drive caches after extended offline periods (🟡 MEDIUM)
+### 41.11 Recover stale Drive caches after extended offline periods (🟡 MEDIUM)
 - [x] **Status: ✅ FIXED (2026-12-12, on `dev`)** — Added partnership-scoped `CacheService.kDriveLastSuccessfulSync` (`chk_drive_last_successful_sync`, in `_allKeys`, so `clearAll`/`purge` remove it) and `DriveRepository.fetchActiveDriveItemIds({limit = drivePageSize, offset = 0})` (id-only, `id` ascending, bounded `.range()`). `DriveSyncCoordinator.hasChanges()` treats a missing, malformed or at-least-90-day-old timestamp as stale when persisted Drive/favorites data exists and forces the sync; a fresh install with empty caches keeps the normal initial load. On the stale path `sync()` invalidates the probe, reads every 30-ID page, requires an identical second `(max_updated_at, item_count)` probe (otherwise it aborts without advancing anything), removes union-cached IDs absent from the active set from the in-memory list, persisted Drive cache and favorites through the existing callbacks/`CacheWriteQueue`, evicts their original + thumbnail via `MediaCacheService`, then runs the unchanged incremental reads. Both `kDriveItems` and the new timestamp advance only after every read, reconciliation and cache write succeeds; `refreshFromRealtime()` still never scans IDs. · **Verification**: `flutter analyze` clean; `flutter test` 713 passed (13 new tests across the coordinator, cursor and partnership-scope suites, covering missing/invalid/valid timestamps, the exact 90-day boundary and just-under, scoping/clearing, fresh install, ID-only query shape and 30-item paging, drive+favorites removal, media invalidation, probe-change abort, page/persistence failure preservation and retry); the `settleMicrotasks` default was raised from 50 to 100 event turns so the extra sync awaits cannot exhaust the old pump budget under parallel full-suite load. · **Residual**: a stale device pays one ID-only scan per launch until it completes (cost proportional to the active Drive size, 30 IDs at a time); a probe change during the scan simply retries on the next sync; no new sync service, cache or schema change was introduced.
 - **Dependencies**:
   - 41.5 — Paginated active and deleted Drive repository queries.
@@ -1090,7 +1090,7 @@
   - Monthly and daily views render inside the existing `CustomScrollView`; the old flat grid is no longer used for these levels.
   - All existing
 
-  ### 42.9 Preserve Temporal Context Across Timeline Level Changes (🟠 HIGH)
+### 42.9 Preserve Temporal Context Across Timeline Level Changes (🟠 HIGH)
 - [x] **Status: ✅ FIXED (2026-12-15, on `dev`)** — Added `drive_timeline_context_manager.dart` with immutable `DriveTimelineAnchor` (`itemId`, `viewportOffset`) and `DriveTimelineContextManager`, kept separate from `DriveTimelineController`. `capture` walks the built viewport subtree and records the first media cell intersecting the leading edge (headers ignored), while every rendered cell in the months/days/photos views carries shared `ValueKey<String>('timeline-cell-<id>')` identity via `KeyedSubtree` (no GlobalKeys on sliver cells; the three views no longer accept an `itemKeyBuilder`). `restore` runs in a post-frame callback, locates the anchor cell and adjusts the single `CustomScrollView`'s owned `ScrollController` by the current-vs-recorded viewport delta; when the anchor is not built yet it runs a bounded bisection (`maxRestoreAttempts` 10) using lazily supplied IDs in rendered order from the filtered projection, and `ensureVisualUpdate()` schedules the post-frame pass. A generation counter bumped by `capture`/`dispose` discards stale restorations, missing anchors and empty projections do no index lookup or jump, and all transitions (Months↔Days, Days→Photos, Photos→Days) share this path. `DriveScreenState` owns one manager and public `timelineScrollController`, captures before `setState`, restores after layout, and builds Photos only from `dayGroupFor(dailyGroups)` (empty sliver when unresolved; never an arbitrary/newest day). The filter is applied before anchor/projection resolution and remains unchanged across transitions. No data-layer files (`DriveState`, `DriveRepository`, `DriveSyncCoordinator`, `DriveFavoritesCoordinator`, `DriveMutationCoordinator`) were modified. Updated `docs/features/shared-drive/doc.md` with the context-preservation section, component role, view cell identities, screen wiring and status-matrix row. · **Verification**: `flutter analyze` clean (0 issues); `dart format --output=none --set-exit-if-changed` clean on changed Dart files; `flutter test test/drive_timeline_context_manager_test.dart` 9 passed (capture, header ignoring, layout-change restore, empty projections, missing anchor, day resolution, outdated-restoration guard, deep bisection fallback, stable cell IDs); `flutter test test/drive_timeline_context_integration_test.dart` 5 passed (Months↔Days anchor, Photos reference day + return, filter preservation, rapid transitions, removed anchor during sync); combined `flutter test` over the two new files plus `drive_timeline_integration_test.dart`, `drive_filter_test.dart`, `drive_grid_item_test.dart`, `drive_timeline_days_view_test.dart`, `drive_timeline_months_view_test.dart`, `drive_timeline_photos_view_test.dart`, `drive_timeline_controller_test.dart`, `drive_timeline_projection_test.dart`, `drive_timeline_date_formatter_test.dart`, `drive_timeline_thumbnail_test.dart` and `import_hygiene_test.dart` 87 passed (42.8's integration expectation was updated: `photos` now renders the anchor's resolved day instead of nothing). · **Residual**: the unbuilt-anchor fallback is bounded to 10 bisection frames and only searches items present in the current filtered projection; on Photos a day shorter than the viewport clamps the restored offset to the scrollable range, and multi-column reflow can leave a different cell of the same leading row at the anchor's vertical offset; pinch navigation (42.10), the level slider (42.11), automatic scroll pagination (42.12-42.15) and context preservation across sync updates (42.16) remain separate items.
 - **Dependencies**:
   - 42.1 — Add the Drive Timeline Date Projection.
@@ -1314,7 +1314,7 @@
   - Existing Drive and Timeline tests continue to pass.
   - `docs/features/shared-drive/doc.md` accurately documents the implementation.
 
-### **42.12 Replace Manual Show More with Automatic Scroll Pagination (🟠 HIGH)**
+### 42.12 Replace Manual Show More with Automatic Scroll Pagination (🟠 HIGH)
 - [x] **Status: ✅ FIXED (2026-12-15, on `dev`)** — Added `Flutter/lib/features/drive/drive_timeline_pagination_listener.dart`: `DriveTimelinePaginationListener` attaches one scroll listener to the existing `DriveScreenState.timelineScrollController` (no second scrollable/position), is created in `initState` and disposed with the screen, and calls only `DriveState.loadMore()` after checking not disposed, mounted, no in-flight listener request, `hasMore == true`, `isLoadingMore == false`, attached controller and `extentAfter < threshold` (`defaultThreshold = 600` logical pixels, configurable and asserted > 0). A synchronous in-flight guard collapses multiple scroll notifications during one request into one call; after a page adds items and grows `maxScrollExtent` (checked after layout) the near-bottom condition is reevaluated so the next page can load in a new cycle, while no item-count growth (failed load) or no layout growth (empty/filter-hidden page) schedules no retry loop. Removed the manual Show more `TextButton.icon` and its spinner from `DriveScreen`; while `isLoadingMore` is true a non-interactive 18×18 `CircularProgressIndicator` (`ValueKey('drive-timeline-pagination-indicator')`) renders in a bottom `SliverToBoxAdapter` with no tap handler or extra `Scrollable`. Existing 30-item pages, repository offsets, deduplication, cache, pull-to-refresh, incremental sync/tombstones, uploads and favorites paging are untouched; all three Timeline levels share the same loaded items and controller, filters still apply before projection with the single global offset, newly loaded older items keep stable temporal-group keys and preserve the visible anchor/viewport, and the manual test in `drive_timeline_integration_test.dart` now verifies automatic pagination instead. Added `drive_timeline_pagination_listener_test.dart` and `drive_timeline_pagination_integration_test.dart`, regenerated `all_imports.dart` via `dart tool/generate_imports.dart` (142 entries), and updated `docs/features/shared-drive/doc.md` (component role, new automatic scroll pagination section, screen integration, status matrix and stale Show more references). · **Verification**: `flutter analyze` clean (0 issues); `dart format --output=none --set-exit-if-changed` clean on changed Dart files; `flutter test test/drive_timeline_pagination_listener_test.dart` 10 passed (default threshold 600, inside vs outside threshold, `hasMore` false, `isLoadingMore` true, multiple notifications during one request, next page after completion, disposal detach, unmounted suppression, failed-page no loop); `flutter test test/drive_timeline_pagination_integration_test.dart` 17 passed (automatic first page near bottom, consecutive cycles and final stop, new cycle still near bottom after sparse LIKE page, non-interactive keyed indicator during gated load, temporal anchor/offset stability, new items in correct daily/monthly groups, Months/Days/Photos, all six filters with shared `(30, 30)` offsets and preserved filter semantics, pull-to-refresh + incremental sync, failed-page no retry loop); `flutter test test/drive_timeline_integration_test.dart` 11 passed; combined `flutter test` over all 29 `drive*` test files plus `import_hygiene_test.dart` 225 passed. · **Residual**: the listener reacts to scroll notifications and post-page layout growth, so a viewport that starts within the threshold without any scroll event or page completion is not sampled until the first scroll; after a failed request `hasMore` stays true and another request requires a later near-bottom scroll (no automatic retry loop); the post-page recheck waits two post-frame callbacks before another near-bottom cycle; progressive temporal-group completion (42.13-42.15) and context preservation across sync updates (42.16) remain separate items.
 - **Dependencies**:
 - 42.8 — Integrate the Drive Timeline into DriveScreen.
@@ -1479,7 +1479,7 @@
   - Existing Drive paging and Timeline tests continue to pass.
   - `docs/features/shared-drive/doc.md` accurately documents the implementation.
 
-### **42.14 Reevaluate Timeline Loading After In-Flight Zoom Changes (🟠 HIGH)**
+### 42.14 Reevaluate Timeline Loading After In-Flight Zoom Changes (🟠 HIGH)
 - **Sources**:
 - `Flutter/lib/features/drive/screens/drive_screen.dart:126` — Existing Timeline `CustomScrollView`.
 - `Flutter/lib/features/drive/drive_state.dart:54-55, 89-92` — Existing pagination state and `loadMore()` delegation.
@@ -1701,3 +1701,430 @@
   - No new query, endpoint, cache, persistent anchor or synchronization behavior is introduced.
   - Existing Drive synchronization, pagination, tombstone and timeline tests continue to pass; new tests pass and documentation is updated.
 
+# Phase 43 — Fix Flutter/Backend Release Pipeline and Version Publishing
+
+### 43.1 Configure and validate GitHub Actions release inputs (🟠 HIGH)
+- [x] **Status: ✅ FIXED (2026-12-16, on `dev`)** — Configured the repository secrets and variables with `gh` (names checked with `gh secret list` / `gh variable list`): secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, `SSH_HOST`, `SSH_PORT`, `SSH_USER`, `JUSTUS_DATA_DIR`, `SENTRY_AUTH_TOKEN`; variables `SENTRY_ORG`, `SENTRY_FLUTTER_PROJECT`, `SENTRY_BACKEND_PROJECT`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `TURNSTILE_PUB_SITE_KEY`. Decision: the SSH connection values and `JUSTUS_DATA_DIR` are stored as secrets rather than variables because the repository is public and `vars` are unmasked and exposed to fork `pull_request` workflows; only public client configuration (Supabase, Turnstile) and Sentry slugs stay variables. Added `scripts/generate-release-env.sh`, whose key list comes from the `dotenv.env[...]` census in `Flutter/lib` (`SUPABASE_ANON_KEY`, `SUPABASE_URL`, `TURNSTILE_PUB_SITE_KEY`), failing on any missing/empty value by key name, asserting one entry per key with no extras and writing mode 600 without printing values; and `scripts/validate-release-signing.sh`, which Base64-decodes the keystore into a `mktemp -d` cleaned by `trap`, then checks store password and alias with `keytool -list`. `Flutter/.env.example` already documented the three census keys, API origins stay dart-defines, and `build.gradle.kts` already rejects a missing/incomplete `key.properties` with no debug fallback and was left unchanged. · **Verification**: Git Bash run of `scripts/generate-release-env.sh` wrote 3 keys and exited 1 without a file on a missing key; `scripts/validate-release-signing.sh` exited 0 for the real keystore/alias and 1 for a wrong alias; `gh secret list` / `gh variable list` show exactly the names above; SSH login to the configured host confirmed `/var/www/justus/JustUS-Data` exists. · **Residual**: workflow reference checks (`vars.SENTRY_FLUTTER_PROJECT` in Flutter workflows, `vars.SENTRY_BACKEND_PROJECT` in Backend workflows, calls to both scripts) can only be asserted once 43.2/43.4 add those workflows; the key password is not validated by `keytool`, the 43.2 Gradle build exercises it.
+- **Sources:**
+  - `Flutter/pubspec.yaml` — Application version and build number.
+  - `Flutter/.env.example` — Required Flutter dotenv keys.
+  - `Flutter/lib/main.dart` — Dotenv loading.
+  - `Flutter/lib/core/network/supabase_service.dart` — Supabase dotenv consumers.
+  - `Flutter/lib/features/auth/captcha_service.dart` — Turnstile dotenv consumer.
+  - `Flutter/lib/core/network/api_config.dart` — Compile-time API-origin dart-defines.
+  - `Flutter/android/app/build.gradle.kts` — Android release signing configuration.
+  - `.github/workflows/validate.yml` — Existing CI conventions.
+- **Files:**
+  - GitHub Actions repository secrets and variables.
+  - `Flutter/.env.example` (only if the dotenv census identifies missing documented keys).
+  - Workflow-focused validation tests or scripts, if needed.
+- **Defect:**
+  - There is no verified release-ready set of GitHub Actions credentials and configuration for building and publishing a signed APK.
+  - The release environment must provide all dotenv values consumed by Flutter, while API origins are compile-time dart-defines rather than dotenv entries.
+  - Android signing credentials and Sentry upload credentials must be available without exposing their values.
+  - Flutter and Backend use two separate Sentry projects, so their project identifiers must not be shared or confused.
+  - Public client configuration values must not be unnecessarily stored as GitHub Actions secrets.
+- **Fix:**
+  1. Configure these GitHub Actions **secrets**:
+     - `ANDROID_KEYSTORE_BASE64`
+     - `ANDROID_KEYSTORE_PASSWORD`
+     - `ANDROID_KEY_ALIAS`
+     - `ANDROID_KEY_PASSWORD`
+     - `SENTRY_AUTH_TOKEN`
+     - `SSH_PRIVATE_KEY`
+     - `SSH_KNOWN_HOSTS`
+     - `SSH_HOST`
+     - `SSH_PORT`
+     - `SSH_USER`
+     - `JUSTUS_DATA_DIR`
+  2. Configure these GitHub Actions **variables**:
+     - `SENTRY_ORG`
+     - `SENTRY_FLUTTER_PROJECT`
+     - `SENTRY_BACKEND_PROJECT`
+     - `SUPABASE_URL`
+     - `SUPABASE_ANON_KEY`
+     - `TURNSTILE_PUB_SITE_KEY`
+  3. Use `SENTRY_FLUTTER_PROJECT` for Flutter release creation, source-map/debug-symbol uploads and other Flutter-specific Sentry operations.
+  4. Use `SENTRY_BACKEND_PROJECT` for Backend release tracking and other Backend-specific Sentry operations. Do not use the Flutter project identifier in Backend workflows or vice versa.
+  5. Share `SENTRY_ORG` and `SENTRY_AUTH_TOKEN` between the two projects, provided the token has the required permissions for both. Do not expose `SENTRY_AUTH_TOKEN` to the application runtime.
+  6. Generate the release `.env` from the exact dotenv keys consumed by the Flutter application. Include:
+     - `SUPABASE_URL`, populated from the corresponding GitHub Actions variable.
+     - `SUPABASE_ANON_KEY`, populated from the corresponding GitHub Actions variable.
+     - `TURNSTILE_PUB_SITE_KEY`, populated from the corresponding GitHub Actions variable.
+  7. Perform a repository-wide census of `dotenv.env` reads before finalizing the environment-variable list. Ensure every runtime dotenv consumer is represented in the generated release environment.
+  8. Pass `JUSTUS_DEV_SERVER_ORIGIN` and `JUSTUS_PROD_SERVER_ORIGIN` as dart-defines only if explicit overrides are required. Do not add them to `.env`; preserve the existing defaults otherwise.
+  9. Keep all credential values masked. Never print secret values, generated `.env` contents, keystore bytes, private keys or signing properties in workflow logs or artifacts. Treat public client configuration as non-secret even though it is supplied through GitHub Actions variables.
+  10. Preserve the mandatory release-signing contract in `build.gradle.kts`; do not add a debug-signing fallback.
+  11. Validate that all configured secret and variable names match the workflow references and the application's actual configuration consumers. Ensure that Flutter and Backend workflows reference their respective Sentry project variables.
+- **Tests:**
+  - Add or update a focused validation script/test to assert that every required dotenv key is generated exactly once and that no required key is missing.
+  - Validate the generated environment file using key-name checks without printing its values.
+  - Validate keystore Base64 decoding and the configured alias with `keytool` in a credential-safe CI step.
+  - Verify that a release build fails clearly when a mandatory signing input is absent and never falls back to debug signing.
+  - Verify that Flutter Sentry operations reference `SENTRY_FLUTTER_PROJECT` and Backend Sentry operations reference `SENTRY_BACKEND_PROJECT`.
+  - Verify that both Sentry project variables and the shared organization/token configuration are correctly referenced by their respective workflows.
+  - Run the existing `validate.yml` checks and ensure secrets are absent from logs and test artifacts.
+- **Acceptance:**
+  - Every runtime dotenv consumer is represented in the generated release environment.
+  - API-origin dart-defines remain separate from dotenv configuration.
+  - All listed GitHub secrets and variables are configured and referenced by their exact names.
+  - Flutter and Backend workflows use their respective Sentry projects without cross-project configuration.
+  - The shared Sentry organization and authentication token have the required access to both projects.
+  - Public Supabase and Turnstile client configuration is stored in GitHub Actions variables, not secrets.
+  - Release signing remains mandatory and uses the configured upload keystore.
+  - No credential value is exposed in logs, artifacts or committed files.
+  - The new configuration checks and existing CI validation pass.
+
+### 43.2 Build, publish and atomically register a signed Android release (🟠 HIGH)
+- **Dependencies:**
+  - 43.1 — Configure and validate GitHub Actions release inputs.
+- **Sources:**
+  - `Flutter/pubspec.yaml` — `version: x.y.z+build` source of truth.
+  - `Flutter/android/app/build.gradle.kts` — Signed release APK configuration.
+  - `Flutter/lib/core/error_handling/sentry_setup.dart` — Existing Sentry initialization and privacy settings.
+  - `Backend/services/versionService.js` — Server-side version metadata contract and canonical file path.
+  - `.env.example` — `JUSTUS_DATA_DIR` and backend data-directory configuration.
+  - `.github/workflows/validate.yml` — Existing CI workflow conventions.
+- **Files:**
+  - `.github/workflows/release-android.yml` (new).
+  - `Flutter/pubspec.yaml` (read version only).
+  - `Flutter/lib/core/error_handling/sentry_setup.dart` (release/dist wiring only if required).
+  - `Backend/services/versionService.js` (reference only; no backend behavior change).
+  - Workflow-focused tests or validation scripts.
+- **Defect:**
+  - The repository has validation CI but no verified automated signed-APK release pipeline.
+  - The release process must publish an APK and update backend version metadata using the exact contract consumed by `versionService.js`.
+  - The backend reads `$JUSTUS_DATA_DIR/versions/app_version.json`, not `app.json`; writing the latter would leave the application update endpoint serving stale metadata.
+  - Version name and Android build number are separate values and must not be conflated when creating GitHub tags or Sentry release identifiers.
+  - Release metadata currently requires explicit values for `min_build`, `force_update` and `changelog`, which must be configurable for each manual workflow execution rather than hardcoded in the workflow.
+- **Fix:**
+  1. Add a manually triggered `workflow_dispatch` workflow and reject execution unless the selected branch is `dev`.
+  2. Define the following required `workflow_dispatch` inputs:
+     - `min_build`: numeric input representing the minimum supported application build.
+     - `force_update`: boolean input indicating whether the update is mandatory.
+     - `changelog`: string input containing the release changelog.
+  3. Validate all workflow inputs before starting the build:
+     - `min_build` must be a valid non-negative integer and must not exceed the new `buildNumber`.
+     - `force_update` must be interpreted as a boolean, preserving both `true` and `false` values correctly.
+     - `changelog` must not be empty or contain only whitespace.
+     - Fail before building if any input is invalid.
+  4. Parse `Flutter/pubspec.yaml` version `x.y.z+build` into:
+     - `versionName = x.y.z`
+     - `buildNumber = build`
+  5. Validate both version values and fail before building if either is missing or malformed.
+  6. Use `v<versionName>` as the GitHub tag, without appending the build number:
+     - `1.0.1+2` → `v1.0.1`
+     - `1.0.2+3` → `v1.0.2`
+     - `1.0.3+4` → `v1.0.3`
+  7. Use the Android build number as the Sentry dist and in the server metadata.
+  8. Make retries idempotent: detect an existing tag/release, verify that it refers to the intended commit and reuse or safely update the release rather than creating duplicates or silently overwriting a different release.
+  9. Reconstruct the signing keystore and required signing properties from configured secrets in temporary runner files. Restrict file permissions and remove all temporary credentials in an unconditional cleanup step.
+  10. Generate the complete release `.env` using the configuration validated in 43.1, resolve dependencies, run the required Flutter checks and build the signed release APK using the existing Android signing configuration.
+  11. Do not enable obfuscation or `--split-debug-info` in this task.
+  12. Produce the canonical asset name `justus.apk`. Verify that the APK exists, is non-empty and is signed with the expected release certificate before publishing.
+  13. Configure Flutter Sentry release tracking using the dedicated Flutter Sentry project configured in 43.1:
+      - Sentry project: `SENTRY_FLUTTER_PROJECT`
+      - Release identifier: `justus-flutter@<versionName>+<buildNumber>`
+      - Dist: `<buildNumber>`
+  14. Upload matching release debug symbols/source artifacts using a Sentry-compatible Flutter upload workflow. Verify compatibility with the installed `sentry_flutter` version before adding or configuring `sentry_dart_plugin`; do not assume the proposed plugin version is compatible.
+  15. Create or update the GitHub Release for tag `v<versionName>` and attach the verified `justus.apk`.
+  16. Set the server's `apk_url` to the actual downloadable GitHub Release asset URL.
+  17. After the GitHub Release asset is available, update `$JUSTUS_DATA_DIR/versions/app_version.json` over SSH. Preserve the backend contract and include:
+      - `version`: `<versionName>`
+      - `build`: numeric `<buildNumber>`
+      - `min_build`: validated `min_build` workflow input
+      - `force_update`: validated `force_update` workflow input
+      - `apk_url`: the published `justus.apk` asset URL
+      - `changelog`: validated `changelog` workflow input
+  18. Use host-key verification through `SSH_KNOWN_HOSTS`; do not disable SSH host checking. Use a restricted deployment account and least-privilege filesystem permissions.
+  19. On the remote host, validate the generated JSON against the fields and types consumed by `Backend/services/versionService.js`.
+  20. Write to a temporary file in the same directory/filesystem, validate it, then atomically replace `app_version.json`.
+  21. Read the file back and verify the published values. On any SSH, validation or write failure, leave the previous metadata file intact and fail the workflow.
+  22. Do not modify backend version-service behavior, the metadata schema, application update behavior or the existing API.
+  23. Apply least-privilege workflow permissions, concurrency protection and explicit job dependencies. Do not expose secrets in command output, release notes or artifacts.
+- **Tests:**
+  - Add workflow validation tests for branch rejection, required input validation, version parsing, tag generation (`1.0.1+2` → `v1.0.1`; `1.0.2+3` → `v1.0.2`) and build-number extraction.
+  - Test invalid `min_build` values, including negative values, non-integers and values greater than the new `buildNumber`.
+  - Test both `force_update: true` and `force_update: false`, ensuring the boolean is not accidentally converted into a string or defaulted.
+  - Test empty and whitespace-only `changelog` values.
+  - Test malformed/missing versions, duplicate tag handling, retry/idempotency and a tag already pointing to a different commit.
+  - Test that the generated server JSON uses the exact `app_version.json` path and contains the expected field names and types, including numeric `build` and `min_build`, boolean `force_update` and string `changelog`.
+  - Verify that the metadata values exactly match the inputs supplied to `workflow_dispatch`.
+  - Test remote validation failure and interrupted upload/write behavior; verify that the old metadata remains intact unless the validated atomic replacement succeeds.
+  - Verify that the release asset URL resolves to the published `justus.apk`, and that the Sentry release/dist values match the APK version/build.
+  - Run `flutter analyze`, `flutter test` and the existing repository validation workflow before release publication.
+  - Run a signed release build on the CI JDK supported by the project, verify the APK signature and inspect the produced artifact. Do not treat a debug build as release verification.
+- **Acceptance:**
+  - The workflow is manually triggerable from `dev` only and is safe to retry.
+  - `min_build`, `force_update` and `changelog` can be supplied independently for each manual workflow execution and are validated before the build starts.
+  - The generated server metadata contains exactly the validated values supplied through the workflow inputs.
+  - `1.0.1+2` produces GitHub tag `v1.0.1`; `1.0.2+3` produces `v1.0.2`. Build metadata is not appended to the GitHub tag.
+  - A signed, verified `justus.apk` is attached to the matching GitHub Release.
+  - Sentry release and dist identify the exact application version and Android build that produced the APK, using the dedicated Flutter Sentry project, and matching debug symbols are uploaded.
+  - Backend metadata is written only to `$JUSTUS_DATA_DIR/versions/app_version.json` and matches the existing `versionService.js` contract.
+  - The remote update is validated, atomic, read back successfully and leaves the previous file intact on failure.
+  - No backend behavior, update API contract, signing policy, obfuscation setting or unrelated workflow is changed.
+  - All new workflow tests and existing Flutter/repository checks pass; a signed release build is verified.
+
+### 43.3 Configure the Runtime Sentry Release (🟡 MEDIUM)
+- **Sources**:
+  - Sentry Backend Architectural Plan — Sections 2.1, 3.1 and 4.3.
+  - `Backend/core/sentry.js` — `initSentry()`.
+  - `Backend/config/env.js` — `env` configuration.
+- **Files**:
+  - `Backend/config/env.js`
+  - `Backend/core/sentry.js`
+  - Existing Sentry-related tests under `Backend/test/`
+  - Existing Backend environment and Sentry documentation.
+- **Defect**: Sentry is already initialized by the Backend, but the SDK does not receive a release identifier. Consequently, runtime events cannot be reliably associated with the corresponding Sentry release.
+- **Fix**:
+  1. Add the optional `SENTRY_RELEASE` environment variable to the centralized Backend environment configuration.
+  2. Pass its value to `Sentry.init()` through the existing `initSentry()` implementation.
+  3. Use the exact release format `justus-backend@<FULL_COMMIT_SHA>`.
+  4. Preserve the existing Sentry initialization order and the current behavior when the DSN is missing or Sentry initialization fails.
+  5. Preserve `sendDefaultPii: false`, the existing data-collection restrictions and the current error-handling behavior.
+  6. Do not expose or require `SENTRY_AUTH_TOKEN` in the Backend runtime.
+  7. Add or extend automated tests covering:
+     - A configured release being passed to `Sentry.init()`.
+     - Missing `SENTRY_RELEASE`.
+     - Missing Sentry DSN.
+     - Sentry initialization failures not preventing Backend startup.
+     - Existing privacy options remaining unchanged.
+  8. Update the Backend documentation with the new variable, its format and its relationship with the running commit.
+- **Acceptance**:
+  - `Sentry.init()` receives the configured release identifier.
+  - The identifier uses the full commit SHA.
+  - The Backend remains operational when `SENTRY_RELEASE` is absent.
+  - No server-side Sentry authentication token is introduced.
+  - Existing Sentry privacy, initialization and shutdown behavior remains unchanged.
+  - Relevant Backend tests pass.
+  - Backend environment and Sentry documentation accurately describe the implementation.
+
+### 43.4 Create the GitHub Actions Release Workflow (🟡 MEDIUM)
+- **Sources**:
+  - Sentry Backend Architectural Plan — Sections 2.3, 3.2 and 5.1.
+  - `.github/workflows/validate.yml` — existing validation workflow.
+- **Files**:
+  - `.github/workflows/sentry-backend-release.yml`
+  - Relevant GitHub Actions tests or workflow validation configuration, if available.
+  - Backend deployment and observability documentation.
+- **Defect**: The repository has a validation workflow, but no dedicated workflow that creates and finalizes Sentry releases for Backend commits pushed to `main`.
+- **Fix**:
+  1. Create a dedicated GitHub Actions workflow, independent of `validate.yml`.
+  2. Trigger it on pushes to `main`.
+  3. Check out the commit associated with the workflow execution.
+  4. Retrieve the full commit SHA from `github.sha`.
+  5. Generate the release identifier `justus-backend@<FULL_COMMIT_SHA>`.
+  6. Install a pinned stable version of Sentry CLI.
+  7. Authenticate using:
+     - `SENTRY_AUTH_TOKEN` as a GitHub Secret.
+     - `SENTRY_ORG` as a GitHub Variable.
+     - `SENTRY_PROJECT` as a GitHub Variable.
+  8. Create the release in the Sentry Backend project.
+  9. Associate commits using `set-commits --auto`.
+  10. Verify the GitHub integration and provide an explicit fallback if automatic commit association is unavailable.
+  11. Finalize the release.
+  12. Register the `production` deploy only under the agreed assumption that a push to `main` corresponds to the Backend version actually running in production.
+  13. Do not execute a deployment or modify the running server.
+  14. Validate the workflow configuration and release identifier generation.
+  15. Document the workflow, required GitHub Secrets and Variables, commit association and production deployment assumption.
+- **Acceptance**:
+  - A push to `main` triggers the dedicated workflow.
+  - The generated release identifier uses the full commit SHA.
+  - The Sentry release is created and finalized.
+  - Commits are associated with the release, or the documented fallback is used.
+  - The `production` deploy is registered only when the agreed deployment assumption is satisfied.
+  - The workflow does not deploy or modify the Backend.
+  - Existing validation workflow behavior remains unchanged.
+  - Workflow validation and relevant tests pass.
+  - Documentation accurately describes the release process.
+
+# Phase 44 — Add Sentry HTTP Performance Monitoring and Cron Monitoring
+
+### 44.1 Instrument existing HTTP requests with privacy-safe Sentry performance spans (🟠 HIGH)
+- **Dependencies:**
+- 43.1 — Configure Sentry and release workflow credentials.
+- 43.2 — Publish the matching Sentry release and build dist.
+- **Sources:**
+- `Flutter/pubspec.yaml` — Installed `sentry_flutter` dependency.
+- `Flutter/lib/core/error_handling/sentry_setup.dart` — Existing Sentry initialization and privacy configuration.
+- `Flutter/lib/core/network/logging_http_client.dart` — Shared HTTP client, request tags, stopwatch and exception propagation.
+- `Flutter/lib/core/network/supabase_service.dart` — Supabase HTTP client integration.
+- `Flutter/lib/core/network/api_service.dart` — Backend API HTTP client integration.
+- `Flutter/test/logging_restrictions_test.dart` — Existing logging restrictions.
+- **Files:**
+- `Flutter/lib/core/error_handling/sentry_setup.dart`.
+- `Flutter/lib/core/network/logging_http_client.dart`.
+- Relevant HTTP client and Sentry tests under `Flutter/test/`.
+- Relevant observability/architecture documentation, if applicable.
+- **Defect:**
+- Sentry is initialized, but application HTTP requests do not currently create explicit application-level performance spans.
+- The existing `LoggingHttpClient` already wraps the API and Supabase HTTP clients and measures request duration. Adding another HTTP client layer would duplicate instrumentation and risk changing request behavior.
+- Its formatted request description may contain query parameters, request bodies or sensitive values and must never be forwarded to Sentry.
+- The existing stopwatch ends when response headers arrive; it does not measure complete response-body download time.
+- **Fix:**
+1. Add performance instrumentation to the existing `LoggingHttpClient`; do not introduce a second client, interceptor or parallel request path.
+2. Reuse the existing `_tag` to distinguish services, such as backend API and Supabase.
+3. Record only:
+   - Service category.
+   - HTTP method.
+   - Normalized endpoint category.
+   - Response status.
+   - Elapsed time to response headers.
+   - Request outcome.
+4. Normalize endpoint names to stable route templates or safe categories. Never attach raw URLs, query strings, path identifiers, request/response headers, request/response bodies, authorization values, Supabase keys, tokens, signed URLs or user-provided data.
+5. Do not forward `_formatRequestDescription()`, existing log messages or raw exception messages to Sentry. Preserve current local logging behavior and `AnsiLogger` restrictions.
+6. Create and finish a Sentry child span around the existing `_inner.send(request)` operation. Record status and elapsed time when response headers arrive. Name and document the measurement as time-to-response-headers; do not describe it as full download duration.
+7. Mark spans with the appropriate success, HTTP-error or internal-error status.
+8. Preserve current exception rethrow behavior and ensure spans are finished on both success and failure.
+9. Avoid duplicate spans if automatic Sentry HTTP instrumentation already captures the same request. Verify SDK behavior and disable only overlapping instrumentation if necessary; retain one trace per request.
+10. Configure a conservative production `tracesSampleRate` (initial target: `0.1`) and a higher development/debug sample rate. Keep the value configurable and document the chosen rates.
+11. Preserve `sendDefaultPii = false`, existing Replay sampling and masking settings, and all current error-reporting behavior. Do not enable session replay or change its sampling as part of performance monitoring.
+12. Keep Sentry release and dist aligned with Phase 43:
+    - Release: `justus_flutter@<versionName>+<buildNumber>`
+    - Dist: `<buildNumber>`
+13. Keep Supabase Realtime, database queries outside this HTTP client and unrelated operations out of scope.
+14. Update relevant observability/architecture documentation with span fields, sampling rates, timing semantics, privacy exclusions and known instrumentation boundaries.
+- **Tests:**
+- Add unit tests using a controlled/fake inner HTTP client to verify successful spans, HTTP error spans, transport exceptions, span completion and elapsed-time capture.
+- Verify that the measured duration ends when response headers are returned and does not claim to include response-body consumption.
+- Verify that API and Supabase tags produce the expected safe service categories and that method, normalized route, status and outcome are recorded.
+- Add privacy regression tests proving that query parameters, request/response bodies, headers, tokens, keys, signed URLs, raw URLs and formatted request descriptions never appear in Sentry span data.
+- Verify that exceptions are still rethrown unchanged and existing local logging behavior remains intact.
+- Verify that each request produces at most one HTTP span when SDK automatic instrumentation is enabled/configured.
+- Verify release/debug sampling configuration and that `sendDefaultPii`, Replay sampling and masking settings remain unchanged.
+- Run `flutter analyze`, the new focused tests, `flutter test test/logging_restrictions_test.dart` and the complete `flutter test` suite.
+- **Acceptance:**
+- Both backend API and Supabase HTTP requests are instrumented through the existing `LoggingHttpClient`.
+- Each request produces no more than one Sentry span with only approved low-cardinality, privacy-safe fields.
+- The recorded duration is explicitly time-to-response-headers.
+- HTTP failures and transport exceptions are observable without changing returned responses or exception propagation.
+- No request/response payload, header, token, key, query string, raw URL, signed URL or PII is sent as span data.
+- Production sampling starts at `0.1`; development/debug sampling is higher and configurable.
+- Existing Sentry error reporting, PII opt-out, Replay sampling/masking, local logging and logging restrictions are preserved.
+- Sentry release/dist match the APK generated by Phase 43.
+- All new tests, logging restriction tests, Flutter analysis and the complete Flutter test suite pass.
+
+### 44.2 Implement the Shared Cron Monitoring Wrapper (🟢 LOW) 
+- **Sources**:
+  - Sentry Backend Architectural Plan — Sections 3.3 and 3.5.
+  - `Backend/core/jobs/retentionJob.js` — existing job functions and startup scheduling.
+  - `Backend/core/sentry.js` — existing Sentry initialization.
+- **Files**:
+  - New shared module under `Backend/core/jobs/` for Cron Monitoring.
+  - `Backend/core/jobs/retentionJob.js`
+  - New or existing tests under `Backend/test/`
+  - Backend observability documentation.
+- **Defect**: Retention jobs currently handle exceptions internally. A wrapper that only catches thrown exceptions would therefore report some failed executions as successful.
+- **Fix**:
+  1. Implement a shared wrapper responsible for monitored job execution.
+  2. Associate each execution with a stable Sentry monitor slug.
+  3. Send an `in_progress` check-in before starting the job.
+  4. Execute the job and obtain its explicit outcome.
+  5. Send the final check-in with the appropriate `ok` or `error` status.
+  6. Support explicit outcomes for successful execution, failure, partial failure and legitimate skip.
+  7. Ensure exceptions and failures are recorded without losing the original error information.
+  8. Ensure a Sentry check-in failure never prevents the underlying retention job from running or completing.
+  9. Avoid introducing duplicate error reporting when a job already records an error through `logError()`.
+  10. Add automated tests covering:
+      - Successful execution.
+      - Thrown exceptions.
+      - Explicit failure results.
+      - Partial failure results.
+      - Legitimate skipped executions.
+      - Sentry check-in failures.
+      - Final check-in behavior when the job itself fails.
+  11. Document the wrapper contract, supported outcomes and error-handling behavior.
+- **Acceptance**:
+  - Every monitored execution sends an initial check-in.
+  - The final check-in reflects the actual execution outcome.
+  - Partial failures cannot be silently reported as successful.
+  - Legitimate skips are distinguishable from failures.
+  - Sentry unavailability does not interrupt job execution.
+  - Original job errors remain available to the existing logging system.
+  - All wrapper tests pass.
+  - Documentation describes the actual implementation.
+
+### 44.3 Make All Nine Retention Jobs Report Their Actual Outcomes (🟢 LOW)
+- **Sources**:
+  - Sentry Backend Architectural Plan — Sections 2.2 and 3.5.
+  - `Backend/core/jobs/retentionJob.js` — all nine retention functions.
+- **Files**:
+  - `Backend/core/jobs/retentionJob.js`
+  - Relevant Backend tests under `Backend/test/`
+  - Backend retention and observability documentation.
+- **Defect**: Several retention jobs catch exceptions internally and return without exposing failure to their caller. Other jobs can partially fail while continuing execution. This prevents Cron Monitoring from determining the actual result.
+- **Fix**:
+  1. Review and adapt the following nine jobs:
+| Job                             | Monitor slug                         |
+| ------------------------------- | ------------------------------------ |
+| `sweepExpiredNonces()`          | `retention-expired-nonces`           |
+| `sweepOldLogs()`                | `retention-old-logs`                 |
+| `sweepStaleUserDevices()`       | `retention-stale-user-devices`       |
+| `sweepStaleMultipartUploads()`  | `retention-stale-multipart-uploads`  |
+| `sweepStaleOrphanObjects()`     | `retention-stale-orphan-objects`     |
+| `sweepExpiredInvitations()`     | `retention-expired-invitations`      |
+| `sweepSentNotifications()`      | `retention-sent-notifications`       |
+| `sweepExpiredCancellations()`   | `retention-expired-cancellations`    |
+| `sweepExpiredDriveTombstones()` | `retention-expired-drive-tombstones` |
+2. Make each job expose an explicit outcome that can be interpreted by the shared monitoring wrapper.
+3. Ensure `sweepOldLogs()` reports partial failures when one or more tables fail, even if the remaining tables are processed.
+4. Ensure `fetchReferencedKeys()` errors are distinguishable from a legitimate empty result.
+5. Ensure `sweepStaleOrphanObjects()` reports a failed execution when referenced-key retrieval fails.
+6. Ensure `sweepStaleMultipartUploads()` reports partial failures when individual multipart uploads cannot be aborted.
+7. Ensure `sweepExpiredDriveTombstones()` reports partial failures when individual tombstones cannot be purged.
+8. Preserve legitimate skips, including jobs that cannot execute because R2 is not configured.
+9. Preserve existing retention behavior, database operations, R2 cleanup logic and execution intervals.
+10. Add or update tests for all nine jobs, covering successful execution, failures, partial failures and legitimate skips where applicable.
+11. Update the retention documentation to describe the outcome semantics and the behavior of each job.
+- **Acceptance**:
+- All nine jobs expose an explicit execution outcome.
+- Internally handled exceptions cannot make failed jobs appear successful.
+- Partial failures are reported accurately.
+- R2 configuration skips are not reported as failures.
+- Existing retention operations and intervals remain unchanged.
+- Tests cover the relevant outcomes of all nine jobs.
+- Retention documentation matches the implementation.
+
+### 44.4 Integrate Cron Monitoring and Configure the Nine Sentry Monitors (🟢 LOW)
+- **Sources**:
+  - Sentry Backend Architectural Plan — Sections 3.3, 3.4 and 5.2.
+  - `Backend/core/jobs/retentionJob.js` — `startRetentionJobs()` and existing interval constants.
+- **Files**:
+  - `Backend/core/jobs/retentionJob.js`
+  - Shared Cron Monitoring module.
+  - Backend Cron Monitoring tests under `Backend/test/`
+  - Sentry Backend project monitor configuration.
+  - Backend observability documentation.
+- **Defect**: The nine retention jobs are started by `startRetentionJobs()` without Sentry check-ins. Sentry therefore cannot identify failed, delayed or missing executions.
+- **Fix**:
+  1. Integrate all nine jobs with the shared Cron Monitoring wrapper.
+  2. Use the stable monitor slugs defined in item 44.2.
+  3. Preserve the existing initial execution on Backend startup.
+  4. Preserve the existing scheduling intervals:
+     - Six hours: `sweepExpiredNonces`, `sweepStaleMultipartUploads`, `sweepStaleOrphanObjects`, `sweepExpiredInvitations`, `sweepExpiredCancellations`.
+     - Twenty-four hours: `sweepOldLogs`, `sweepStaleUserDevices`, `sweepSentNotifications`, `sweepExpiredDriveTombstones`.
+  5. Create one Sentry Cron Monitor for each retention job.
+  6. Configure the monitor schedules to match the actual job intervals.
+  7. Verify the schedule type and timezone against the existing `setInterval()`-based execution model. Do not silently convert the jobs to a different scheduling mechanism.
+  8. Configure check-in margin and maximum runtime using observed execution durations and the actual scheduling behavior.
+  9. Add automated tests verifying:
+     - All nine jobs are wrapped.
+     - Each job uses the correct monitor slug.
+     - The correct schedule is associated with each job.
+     - Initial executions are monitored.
+     - Periodic executions are monitored.
+     - Existing stop and shutdown behavior is preserved.
+  10. Verify the monitor configuration in the Sentry Backend project and perform practical check-in tests.
+  11. Document the nine monitors, their slugs, schedules, timezone, tolerances and operational behavior.
+- **Acceptance**:
+  - All nine retention jobs are monitored.
+  - Each job uses its correct stable monitor slug.
+  - Sentry receives `in_progress` and final check-ins.
+  - Monitor schedules match the actual six-hour and twenty-four-hour intervals.
+  - Missing and delayed executions can be detected according to the configured schedules.
+  - Initial and periodic executions are both monitored.
+  - Existing startup, shutdown and retention behavior remains unchanged.
+  - All relevant automated tests pass.
+  - Practical monitor check-ins are verified in Sentry.
+  - Backend observability documentation is updated.
