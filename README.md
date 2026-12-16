@@ -111,7 +111,7 @@ The repository includes an isolated test setup for both backend and Flutter code
   ```
 - Full local runner (backend lint + circular-dependency + syntax + tests, `jscpd` duplication scan, `flutter analyze` + hardcoded-string check + Flutter tests):
   ```bash
-  npm run validate          # bash ./scripts/test-all.sh (`npm test` at the root delegates to it)
+  npm run validate          # bash ./scripts/ci/test-all.sh (`npm test` at the root delegates to it)
   ```
 - Automated gate: `.github/workflows/validate.yml` runs the release tooling tests, Backend and Flutter suites on every push to `main`/`dev` and every pull request to `main`. The Flutter job uses `windows-latest` because `pdfx` has no Linux implementation. The Supabase SQL job is opt-in: set the repository variable `SQL_TESTS_ENABLED` to `true` and provide a `SUPABASE_DB_URL` secret pointing at a disposable test database.
 - Duplication scan only:
@@ -124,7 +124,7 @@ Test environment highlights:
 - mocked Supabase / R2 boundaries for backend route tests
 - backend Jest suite runs on the host via `npx jest` (no Docker required)
 - Flutter unit/widget tests under `Flutter/test/`
-- Supabase RLS/SQL tests under `supabase/test/` (run via `scripts/run-sql-tests.sh`, skipped without a database URL)
+- Supabase RLS/SQL tests under `supabase/test/` (run via `scripts/db/run-sql-tests.sh`, skipped without a database URL)
 - reports/logs from a failed run are preserved under `Backend/test/logs/`
 
 ---

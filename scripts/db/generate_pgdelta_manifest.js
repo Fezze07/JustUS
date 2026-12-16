@@ -4,8 +4,8 @@
 // sync with the SQL files under supabase/schemas.
 //
 // Usage:
-//   node scripts/generate_pgdelta_manifest.js          # rewrite the manifest
-//   node scripts/generate_pgdelta_manifest.js --check  # fail on drift, no write
+//   node scripts/db/generate_pgdelta_manifest.js          # rewrite the manifest
+//   node scripts/db/generate_pgdelta_manifest.js --check  # fail on drift, no write
 //
 // `files` is rebuilt alphabetically from the directory. `loadOrder` keeps the
 // existing order for files that still exist and appends new files to the end of
@@ -16,7 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const REPO_ROOT = path.resolve(__dirname, '..');
+const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const SCHEMA_DIR = path.join(REPO_ROOT, 'supabase', 'schemas');
 const MANIFEST_PATH = path.join(SCHEMA_DIR, '.pgdelta-export.json');
 const CHECK_ONLY = process.argv.includes('--check');
@@ -100,7 +100,7 @@ function main() {
     console.error('pgdelta manifest is stale:');
     if (missing.length) console.error(`  missing: ${missing.join(', ')}`);
     if (stale.length) console.error(`  stale: ${stale.join(', ')}`);
-    console.error('Run: node scripts/generate_pgdelta_manifest.js');
+    console.error('Run: node scripts/db/generate_pgdelta_manifest.js');
     process.exit(1);
   }
 

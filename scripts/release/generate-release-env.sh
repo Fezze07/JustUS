@@ -4,7 +4,7 @@
 # GitHub variable/secret is supplied. Prints key names only, never values.
 set -euo pipefail
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 out="${1:-$root/Flutter/.env}"
 
 mapfile -t keys < <(

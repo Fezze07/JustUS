@@ -5,8 +5,8 @@
 # Runs, in parallel:
 #   - Backend: eslint, circular-dependency check, syntax check, Jest suite
 #   - Flutter: analyze, hardcoded-string scan, widget/unit suite
-#   - Duplication scan (jscpd, repo-wide) + analyze_report.js summary
-#   - Supabase SQL tests (via scripts/run-sql-tests.sh — skipped with no DB)
+#   - Duplication scan (jscpd, repo-wide) + scripts/ci/analyze_report.js summary
+#   - Supabase SQL tests (via scripts/db/run-sql-tests.sh — skipped with no DB)
 #
 # PORTABILITY
 #   It dispatches through `run()` below, so the same script works on WSL,
@@ -22,7 +22,7 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 # -----------------------------------------------------------------------------
 # Environment detection
@@ -75,7 +75,7 @@ if ! (cd "$ROOT_DIR/Backend" && run node tool/generate_imports.js); then
   exit 1
 fi
 log "Generating pgdelta manifest..."
-if ! (cd "$ROOT_DIR" && run node scripts/generate_pgdelta_manifest.js); then
+if ! (cd "$ROOT_DIR" && run node scripts/db/generate_pgdelta_manifest.js); then
   err "pgdelta manifest generation failed."
   exit 1
 fi
@@ -131,7 +131,7 @@ BACKEND_PID=$!
   # the log instead of having to re-run the scan by hand.
   echo ""
   echo "--- PHASE 1.5: Duplication Report Summary ---"
-  run node scripts/analyze_report.js || { echo "X: could not summarise the duplication report."; exit 1; }
+  run node scripts/ci/analyze_report.js || { echo "X: could not summarise the duplication report."; exit 1; }
 ) > "$DUPLICATION_LOG" 2>&1 &
 DUPLICATION_PID=$!
 
@@ -188,7 +188,7 @@ FLUTTER_PID=$!
 # Supabase SQL tests (skips cleanly when no database is configured)
 # -----------------------------------------------------------------------------
 (
-  bash "$SCRIPT_DIR/run-sql-tests.sh"
+  bash "$ROOT_DIR/scripts/db/run-sql-tests.sh"
 ) > "$SQL_LOG" 2>&1 &
 SQL_PID=$!
 

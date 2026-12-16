@@ -22,7 +22,7 @@ const {
   checkTag,
 } = require("./release-android.js");
 
-const ROOT_DIR = path.resolve(__dirname, "..");
+const ROOT_DIR = path.resolve(__dirname, "..", "..");
 const RELEASE_SCRIPT = path.join(__dirname, "release-android.js");
 const REMOTE_SCRIPT = path.join(__dirname, "update-app-version-remote.js");
 const REPO = "Fezze07/JustUS";

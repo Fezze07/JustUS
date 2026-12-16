@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test scripts/release-android.test.js
+      - run: node --test scripts/release/release-android.test.js
 
   backend:
     name: Backend (lint + tests)
@@ -85,4 +85,4 @@ jobs:
         env:
           SQL_REQUIRED: "1"
           DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
-        run: bash scripts/run-sql-tests.sh
+        run: bash scripts/db/run-sql-tests.sh

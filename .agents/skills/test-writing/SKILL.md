@@ -19,7 +19,7 @@ How tests are written in this repo. Read this before writing, rewriting or debug
 | Flutter analyzer | `cd Flutter && flutter analyze test/<file>.dart` | Must be clean |
 | Full Flutter suite | `cd Flutter && flutter test` | Run when a test touches a shared singleton or the app root |
 | Backend (Jest + Supertest) | `cd Backend && npm test` | `npm run lint` if style-sensitive |
-| Unified | `bash scripts/test-all.sh` | Runs Backend, Flutter, `jscpd`, and optional SQL tests (`npm run validate`); see `.agents/skills/testing-implementation` |
+| Unified | `bash scripts/ci/test-all.sh` | Runs Backend, Flutter, `jscpd`, and optional SQL tests (`npm run validate`); see `.agents/skills/testing-implementation` |
 
 Flutter tests live in `Flutter/test/` and import `package:justus/all_imports.dart` plus `test_helpers/*`. Backend tests live in `Backend/test/` and are colocated with the backend.
 

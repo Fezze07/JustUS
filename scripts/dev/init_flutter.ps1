@@ -19,8 +19,8 @@
       EMULATOR_EXTRA_ARGS              extra emulator flags (e.g. "-no-window")
 
 .EXAMPLE
-    pwsh ./scripts/init_flutter.ps1
-    pwsh ./scripts/init_flutter.ps1 -EmulatorExtraArgs "-no-window -gpu swiftshader_indirect"
+    pwsh ./scripts/dev/init_flutter.ps1
+    pwsh ./scripts/dev/init_flutter.ps1 -EmulatorExtraArgs "-no-window -gpu swiftshader_indirect"
 #>
 [CmdletBinding()]
 param(
@@ -34,7 +34,7 @@ $ErrorActionPreference = 'Stop'
 # Locate the Flutter project relative to this script (never a personal path).
 # -----------------------------------------------------------------------------
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$repoRoot = Split-Path -Parent $scriptDir
+$repoRoot = Split-Path -Parent (Split-Path -Parent $scriptDir)
 $flutterDir = if ($env:FLUTTER_DIR) { $env:FLUTTER_DIR } else { Join-Path $repoRoot 'Flutter' }
 
 if (-not (Test-Path -LiteralPath $flutterDir)) {

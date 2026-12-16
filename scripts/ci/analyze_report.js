@@ -3,7 +3,7 @@
 // analyze_report.js — summarise a jscpd duplication report.
 //
 // Usage:
-//   node scripts/analyze_report.js [path/to/jscpd-report.json]
+//   node scripts/ci/analyze_report.js [path/to/jscpd-report.json]
 //
 // The previous version read the hardcoded relative path
 // 'jscpd-report/jscpd-report.json', which only resolved when the process was
@@ -21,7 +21,7 @@ const fs = require('fs');
 const path = require('path');
 
 const SCRIPT_DIR = __dirname;
-const REPO_ROOT = path.resolve(SCRIPT_DIR, '..');
+const REPO_ROOT = path.resolve(SCRIPT_DIR, '..', '..');
 
 const DEFAULT_REPORT_DIR = path.join(REPO_ROOT, 'jscpd-report');
 const REPORT_FILENAME = 'jscpd-report.json';
@@ -29,7 +29,7 @@ const REPORT_FILENAME = 'jscpd-report.json';
 const TOP_N = 10;
 
 function usage() {
-  console.log('Usage: node scripts/analyze_report.js [path/to/jscpd-report.json]');
+  console.log('Usage: node scripts/ci/analyze_report.js [path/to/jscpd-report.json]');
 }
 
 /**

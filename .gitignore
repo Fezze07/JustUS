@@ -29,7 +29,7 @@ key.properties
 jscpd-report/
 node_modules/
 
-#Test run artifacts (scripts/test-all.sh, only kept when a check fails)
+#Test run artifacts (scripts/ci/test-all.sh, only kept when a check fails)
 /Backend/test/logs/
 
 #File vari

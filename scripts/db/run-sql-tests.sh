@@ -6,10 +6,10 @@
 # ROLLBACKs at the end, so running them never leaves data behind.
 #
 # Usage:
-#   scripts/run-sql-tests.sh                       # run all discovered tests
-#   scripts/run-sql-tests.sh rls_user_isolation retention_cleanup_old_logs  # subset
+#   scripts/db/run-sql-tests.sh                       # run all discovered tests
+#   scripts/db/run-sql-tests.sh rls_user_isolation retention_cleanup_old_logs  # subset
 #
-# scripts/test-all.sh always invokes this (one of its four parallel phases);
+# scripts/ci/test-all.sh always invokes this (one of its four parallel phases);
 # it passes no arguments, so every supabase/test/*.test.sql is selected.
 #
 # Connection resolution (first match wins):
@@ -19,14 +19,14 @@
 #
 # SKIP BEHAVIOUR:
 #   With no database configured the script SKIPS (exit 0) instead of failing,
-#   so `scripts/test-all.sh` stays usable offline. Set SQL_REQUIRED=1 to turn a
+#   so `scripts/ci/test-all.sh` stays usable offline. Set SQL_REQUIRED=1 to turn a
 #   missing database into a hard failure (use this in CI).
 #
 # Each file is run with -v ON_ERROR_STOP=1 and the variable __sql_test_name set,
 # so a script can interpolate its own name into failure messages.
 #
 # TWO-SESSION CONCURRENCY TESTS:
-#   scripts/concurrency/*.sh own their psql processes (advisory-lock and
+#   scripts/db/concurrency/*.sh own their psql processes (advisory-lock and
 #   serialization checks), so they are not *.test.sql files. A full run (no
 #   arguments) executes every one of them after the SQL files; an explicit
 #   subset runs only the named *.test.sql files.
@@ -34,7 +34,7 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SQL_DIR="$REPO_ROOT/supabase/test"
 
 log()  { printf '%s\n' "$*"; }
@@ -144,7 +144,7 @@ done
 
 # -----------------------------------------------------------------------------
 # Two-session concurrency tests. They need their own psql processes, so they are
-# not *.test.sql files; run every script in scripts/concurrency/ for a full run.
+# not *.test.sql files; run every script in scripts/db/concurrency/ for a full run.
 # -----------------------------------------------------------------------------
 if [ "$#" -eq 0 ]; then
   CONCURRENCY_DIR="$SCRIPT_DIR/concurrency"

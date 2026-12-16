@@ -49,14 +49,14 @@ jobs:
           MIN_BUILD: ${{ inputs.min_build }}
           FORCE_UPDATE: ${{ inputs.force_update }}
           CHANGELOG: ${{ inputs.changelog }}
-        run: node scripts/release-android.js validate --metadata-out release-metadata/app_version.json
+        run: node scripts/release/release-android.js validate --metadata-out release-metadata/app_version.json
       - name: Check tag and release idempotency
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
           RELEASE_SHA: ${{ github.sha }}
-        run: node scripts/release-android.js check-tag
+        run: node scripts/release/release-android.js check-tag
       - uses: actions/upload-artifact@v4
         with:
           name: release-metadata
@@ -121,7 +121,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: bash scripts/validate-release-signing.sh
+        run: bash scripts/release/validate-release-signing.sh
       - name: Reconstruct signing files
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -148,7 +148,7 @@ jobs:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
           TURNSTILE_PUB_SITE_KEY: ${{ vars.TURNSTILE_PUB_SITE_KEY }}
-        run: bash scripts/generate-release-env.sh
+        run: bash scripts/release/generate-release-env.sh
       - name: Resolve Flutter dependencies
         working-directory: Flutter
         run: flutter pub get
@@ -241,7 +241,7 @@ jobs:
           RELEASE_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.validate.outputs.tag }}
           RELEASE_SHA: ${{ github.sha }}
-        run: node scripts/release-android.js check-tag
+        run: node scripts/release/release-android.js check-tag
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -297,9 +297,9 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > "$known"
           chmod 600 "$key" "$known"
           trap 'rm -f "$key" "$known"' EXIT
-          script_b64="$(base64 -w0 scripts/update-app-version-remote.js)"
+          script_b64="$(base64 -w0 scripts/release/update-app-version-remote.js)"
           remote_cmd="bash -lc \"node -e 'eval(Buffer.from(\\\"$script_b64\\\",\\\"base64\\\").toString())'\""
-          node scripts/release-android.js payload release-metadata/app_version.json \
+          node scripts/release/release-android.js payload release-metadata/app_version.json \
             | ssh -i "$key" -p "$SSH_PORT" \
                 -o IdentitiesOnly=yes \
                 -o BatchMode=yes \

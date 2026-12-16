@@ -1,2 +1,2 @@
-node scripts/generate_pgdelta_manifest.js
+node scripts/db/generate_pgdelta_manifest.js
 git add supabase/schemas/.pgdelta-export.json Flutter/lib/all_imports.dart Backend/all_imports.js

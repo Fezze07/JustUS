@@ -27,7 +27,7 @@
 --
 -- Run:
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/test/rls_user_isolation.test.sql
---   scripts/run-sql-tests.sh rls_user_isolation
+--   scripts/db/run-sql-tests.sh rls_user_isolation
 -- =============================================================================
 
 BEGIN;
