@@ -1704,14 +1704,14 @@
 # Phase 43 — Fix Flutter/Backend Release Pipeline and Version Publishing
 
 ### 43.1 Configure and validate GitHub Actions release inputs (🟠 HIGH)
-- [x] **Status: ✅ FIXED (2026-12-16, on `dev`)** — Configured the repository secrets and variables with `gh` (names checked with `gh secret list` / `gh variable list`): secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, `SSH_HOST`, `SSH_PORT`, `SSH_USER`, `JUSTUS_DATA_DIR`, `SENTRY_AUTH_TOKEN`; variables `SENTRY_ORG`, `SENTRY_FLUTTER_PROJECT`, `SENTRY_BACKEND_PROJECT`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `TURNSTILE_PUB_SITE_KEY`. Decision: the SSH connection values and `JUSTUS_DATA_DIR` are stored as secrets rather than variables because the repository is public and `vars` are unmasked and exposed to fork `pull_request` workflows; only public client configuration (Supabase, Turnstile) and Sentry slugs stay variables. Added `scripts/generate-release-env.sh`, whose key list comes from the `dotenv.env[...]` census in `Flutter/lib` (`SUPABASE_ANON_KEY`, `SUPABASE_URL`, `TURNSTILE_PUB_SITE_KEY`), failing on any missing/empty value by key name, asserting one entry per key with no extras and writing mode 600 without printing values; and `scripts/validate-release-signing.sh`, which Base64-decodes the keystore into a `mktemp -d` cleaned by `trap`, then checks store password and alias with `keytool -list`. `Flutter/.env.example` already documented the three census keys, API origins stay dart-defines, and `build.gradle.kts` already rejects a missing/incomplete `key.properties` with no debug fallback and was left unchanged. · **Verification**: Git Bash run of `scripts/generate-release-env.sh` wrote 3 keys and exited 1 without a file on a missing key; `scripts/validate-release-signing.sh` exited 0 for the real keystore/alias and 1 for a wrong alias; `gh secret list` / `gh variable list` show exactly the names above; SSH login to the configured host confirmed `/var/www/justus/JustUS-Data` exists. · **Residual**: workflow reference checks (`vars.SENTRY_FLUTTER_PROJECT` in Flutter workflows, `vars.SENTRY_BACKEND_PROJECT` in Backend workflows, calls to both scripts) can only be asserted once 43.2/43.4 add those workflows; the key password is not validated by `keytool`, the 43.2 Gradle build exercises it.
+- [x] **Status: ✅ FIXED (2026-12-16, on `dev`)** — Configured the repository secrets and variables with `gh` (names checked with `gh secret list` / `gh variable list`): secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, `SSH_HOST`, `SSH_PORT`, `SSH_USER`, `JUSTUS_DATA_DIR`, `SENTRY_AUTH_TOKEN`; variables `SENTRY_ORG`, `SENTRY_FLUTTER_PROJECT`, `SENTRY_BACKEND_PROJECT`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `TURNSTILE_PUB_SITE_KEY`. Decision: the SSH connection values and `JUSTUS_DATA_DIR` are stored as secrets rather than variables because the repository is public and `vars` are unmasked and exposed to fork `pull_request` workflows; only public client configuration (Supabase, Turnstile) and Sentry slugs stay variables. Added `scripts/generate-release-env.sh`, whose key list comes from the `dotenv.env[...]` census in `Flutter/lib` (`SUPABASE_ANON_KEY`, `SUPABASE_URL`, `TURNSTILE_PUB_SITE_KEY`), failing on any missing/empty value by key name, asserting one entry per key with no extras and writing mode 600 without printing values; and `scripts/validate-release-signing.sh`, which Base64-decodes the keystore into a `mktemp -d` cleaned by `trap`, then checks store password and alias with `keytool -list`. `Flutter/.env.example` already documented the three census keys, API origins stay fixed per build mode in `api_config.dart` (removed the `JUSTUS_DEV/PROD_SERVER_ORIGIN` dart-defines on 2026-12-16), and `build.gradle.kts` already rejects a missing/incomplete `key.properties` with no debug fallback and was left unchanged. · **Verification**: Git Bash run of `scripts/generate-release-env.sh` wrote 3 keys and exited 1 without a file on a missing key; `scripts/validate-release-signing.sh` exited 0 for the real keystore/alias and 1 for a wrong alias; `gh secret list` / `gh variable list` show exactly the names above; SSH login to the configured host confirmed `/var/www/justus/JustUS-Data` exists. · **Residual**: workflow reference checks (`vars.SENTRY_FLUTTER_PROJECT` in Flutter workflows, `vars.SENTRY_BACKEND_PROJECT` in Backend workflows, calls to both scripts) can only be asserted once 43.2/43.4 add those workflows; the key password is not validated by `keytool`, the 43.2 Gradle build exercises it.
 - **Sources:**
   - `Flutter/pubspec.yaml` — Application version and build number.
   - `Flutter/.env.example` — Required Flutter dotenv keys.
   - `Flutter/lib/main.dart` — Dotenv loading.
   - `Flutter/lib/core/network/supabase_service.dart` — Supabase dotenv consumers.
   - `Flutter/lib/features/auth/captcha_service.dart` — Turnstile dotenv consumer.
-  - `Flutter/lib/core/network/api_config.dart` — Compile-time API-origin dart-defines.
+  - `Flutter/lib/core/network/api_config.dart` — Per-build-mode API origins fixed in code.
   - `Flutter/android/app/build.gradle.kts` — Android release signing configuration.
   - `.github/workflows/validate.yml` — Existing CI conventions.
 - **Files:**
@@ -1720,7 +1720,7 @@
   - Workflow-focused validation tests or scripts, if needed.
 - **Defect:**
   - There is no verified release-ready set of GitHub Actions credentials and configuration for building and publishing a signed APK.
-  - The release environment must provide all dotenv values consumed by Flutter, while API origins are compile-time dart-defines rather than dotenv entries.
+  - The release environment must provide all dotenv values consumed by Flutter, while API origins are fixed per build mode in code rather than dotenv entries.
   - Android signing credentials and Sentry upload credentials must be available without exposing their values.
   - Flutter and Backend use two separate Sentry projects, so their project identifiers must not be shared or confused.
   - Public client configuration values must not be unnecessarily stored as GitHub Actions secrets.
@@ -1752,7 +1752,7 @@
      - `SUPABASE_ANON_KEY`, populated from the corresponding GitHub Actions variable.
      - `TURNSTILE_PUB_SITE_KEY`, populated from the corresponding GitHub Actions variable.
   7. Perform a repository-wide census of `dotenv.env` reads before finalizing the environment-variable list. Ensure every runtime dotenv consumer is represented in the generated release environment.
-  8. Pass `JUSTUS_DEV_SERVER_ORIGIN` and `JUSTUS_PROD_SERVER_ORIGIN` as dart-defines only if explicit overrides are required. Do not add them to `.env`; preserve the existing defaults otherwise.
+  8. Keep API origins out of `.env`: they are fixed per build mode in `lib/core/network/api_config.dart` and take no dart-define overrides.
   9. Keep all credential values masked. Never print secret values, generated `.env` contents, keystore bytes, private keys or signing properties in workflow logs or artifacts. Treat public client configuration as non-secret even though it is supplied through GitHub Actions variables.
   10. Preserve the mandatory release-signing contract in `build.gradle.kts`; do not add a debug-signing fallback.
   11. Validate that all configured secret and variable names match the workflow references and the application's actual configuration consumers. Ensure that Flutter and Backend workflows reference their respective Sentry project variables.
@@ -1766,7 +1766,7 @@
   - Run the existing `validate.yml` checks and ensure secrets are absent from logs and test artifacts.
 - **Acceptance:**
   - Every runtime dotenv consumer is represented in the generated release environment.
-  - API-origin dart-defines remain separate from dotenv configuration.
+  - API origins remain separate from dotenv configuration.
   - All listed GitHub secrets and variables are configured and referenced by their exact names.
   - Flutter and Backend workflows use their respective Sentry projects without cross-project configuration.
   - The shared Sentry organization and authentication token have the required access to both projects.

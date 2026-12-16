@@ -68,11 +68,11 @@ This audit evaluates the JustUS repository for accidentally committed secrets, h
 
 ### 4. Server Origins & API Config
 
-* **File**: [`Flutter/lib/core/network/api_config.dart`](file:///f:/JustUS/Flutter/lib/core/network/api_config.dart#L6-L15)
+* **File**: [`Flutter/lib/core/network/api_config.dart`](file:///f:/JustUS/Flutter/lib/core/network/api_config.dart#L6-L7)
 * **Type of Secret**: Server Domain Names (`https://justus-dev.serverfede.eu`, `https://justus.serverfede.eu`).
 * **Appears Live**: **CONFIG** (Compile-time configuration defaults).
 * **Tracked by Git**: **YES**.
-* **Exposure Impact**: Config defaults only. The origins are selected per Flutter build mode and overrideable at build time via `--dart-define=JUSTUS_DEV_SERVER_ORIGIN` / `JUSTUS_PROD_SERVER_ORIGIN` (documented in `Flutter/.env.example`), so builds no longer hardcode a single non-configurable domain.
+* **Exposure Impact**: Server domain names only, fixed per Flutter build mode in `api_config.dart`; they are not credentials and are not configurable at build time or through `.env`.
 
 ---
 
@@ -127,4 +127,4 @@ key.properties
 | `.env.test` | Mock credentials | **NO** | **YES** | None | Keep placeholders clean |
 | `Flutter/lib/firebase_options.dart` | Firebase Client API Key | **YES** | **YES** | Low-Medium (Public client key) | Restrict API keys via Google Cloud Console & App Check |
 | `Flutter/android/app/google-services.json` | Firebase Android Config & API Key | **YES** | **YES** | Low-Medium (Public client key) | Enforce Firebase RLS rules and package restriction |
-| `Flutter/lib/core/network/api_config.dart` | Dev & Prod Hostnames (config defaults) | **YES** | **YES** | Low | Override per build via `--dart-define` (`JUSTUS_DEV/PROD_SERVER_ORIGIN`) |
+| `Flutter/lib/core/network/api_config.dart` | Dev & Prod Hostnames (fixed per build mode) | **YES** | **YES** | Low | None — domain names are fixed in code and not configurable |

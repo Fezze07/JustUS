@@ -94,7 +94,7 @@ Your privacy is our priority.
    ```bash
    cd Flutter
    ```
-2. Create a `.env` file in the `Flutter` directory (refer to `Flutter/.env.example`). Server origins are resolved from the build mode and can be overridden with `--dart-define=JUSTUS_DEV_SERVER_ORIGIN=…` / `--dart-define=JUSTUS_PROD_SERVER_ORIGIN=…`.
+2. Create a `.env` file in the `Flutter` directory (refer to `Flutter/.env.example`).
 3. Run the app:
    ```bash
    flutter pub get
