@@ -21,13 +21,10 @@ Future<DriveTimelineController> _pumpSlider(
       locale: locale,
       home: Scaffold(
         body: Center(
-          child: SizedBox(
-            width: 320,
-            child: DriveTimelineLevelSlider(
-              controller: resolved,
-              enabled: enabled,
-              onLevelSelected: onLevelSelected ?? (_) {},
-            ),
+          child: DriveTimelineLevelSlider(
+            controller: resolved,
+            enabled: enabled,
+            onLevelSelected: onLevelSelected ?? (_) {},
           ),
         ),
       ),
@@ -45,23 +42,23 @@ Semantics _option(
       find.byKey(DriveTimelineLevelSlider.optionKeyFor(level)),
     );
 
-BoxDecoration _optionDecoration(
-  WidgetTester tester,
-  DriveTimelineLevel level,
-) {
-  final container = tester.widget<Container>(
+Color _dotColor(WidgetTester tester, DriveTimelineLevel level) {
+  final dot = tester.widget<AnimatedContainer>(
     find.descendant(
       of: find.byKey(DriveTimelineLevelSlider.optionKeyFor(level)),
-      matching: find.byType(Container),
+      matching: find.byType(AnimatedContainer),
     ),
   );
-  return container.decoration! as BoxDecoration;
+  return (dot.decoration! as BoxDecoration).color!;
 }
+
+IconButton _zoomButton(WidgetTester tester, ValueKey<String> key) =>
+    tester.widget<IconButton>(find.byKey(key));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('renders exactly three discrete positions in level order',
+  testWidgets('renders a compact rail with minus, three dots and plus',
       (tester) async {
     await _pumpSlider(tester);
 
@@ -72,22 +69,53 @@ void main() {
     ]);
     expect(find.byType(DriveTimelineLevelSlider), findsOneWidget);
     expect(find.byType(Slider), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(DriveTimelineLevelSlider),
+        matching: find.byType(Text),
+      ),
+      findsNothing,
+    );
 
+    final size = tester.getSize(find.byType(DriveTimelineLevelSlider));
+    expect(size.height, DriveTimelineLevelSlider.height);
+    expect(size.width, lessThanOrEqualTo(240));
+
+    final rail = tester.getRect(find.byType(DriveTimelineLevelSlider));
+    expect(
+      tester.getCenter(find.byKey(DriveTimelineLevelSlider.zoomOutKey)).dx,
+      lessThan(tester
+          .getCenter(find.byKey(
+            DriveTimelineLevelSlider.optionKeyFor(DriveTimelineLevel.months),
+          ))
+          .dx),
+    );
+    expect(
+      tester.getCenter(find.byKey(DriveTimelineLevelSlider.zoomInKey)).dx,
+      greaterThan(tester
+          .getCenter(find.byKey(
+            DriveTimelineLevelSlider.optionKeyFor(DriveTimelineLevel.photos),
+          ))
+          .dx),
+    );
+
+    final positions = <double>[];
     for (final level in DriveTimelineLevel.values) {
+      final finder = find.byKey(DriveTimelineLevelSlider.optionKeyFor(level));
+      expect(finder, findsOneWidget);
+      positions.add(tester.getCenter(finder).dx);
       expect(
-        find.byKey(DriveTimelineLevelSlider.optionKeyFor(level)),
-        findsOneWidget,
-      );
+          tester.getCenter(finder).dx,
+          inInclusiveRange(
+            rail.left,
+            rail.right,
+          ));
     }
-
-    final monthsX = tester.getCenter(find.text('Mesi')).dx;
-    final daysX = tester.getCenter(find.text('Giorni')).dx;
-    final photosX = tester.getCenter(find.text('Foto')).dx;
-    expect(monthsX, lessThan(daysX));
-    expect(daysX, lessThan(photosX));
+    expect(positions[0], lessThan(positions[1]));
+    expect(positions[1], lessThan(positions[2]));
   });
 
-  testWidgets('follows controller notifications and highlights the selection',
+  testWidgets('follows controller notifications and highlights the dot',
       (tester) async {
     final controller = await _pumpSlider(tester);
     const palette = AppPalette.dark;
@@ -97,29 +125,61 @@ void main() {
         expect(_option(tester, level).properties.selected, level == expected);
         expect(_option(tester, level).properties.button, isTrue);
         expect(_option(tester, level).properties.enabled, isTrue);
-      }
-
-      final selected = _optionDecoration(tester, expected).color;
-      expect(selected, palette.primary);
-      for (final level in DriveTimelineLevel.values) {
-        if (level == expected) continue;
-        expect(_optionDecoration(tester, level).color, Colors.transparent);
+        expect(
+          _dotColor(tester, level),
+          level == expected
+              ? palette.primary
+              : palette.primary.withValues(alpha: 0.28),
+        );
       }
     }
 
     expectSelected(DriveTimelineLevel.days);
 
     controller.zoomIn();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expectSelected(DriveTimelineLevel.photos);
 
     controller.zoomOut();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expectSelected(DriveTimelineLevel.days);
 
     controller.zoomOut();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expectSelected(DriveTimelineLevel.months);
+  });
+
+  testWidgets('plus and minus request the adjacent level and stop at the edges',
+      (tester) async {
+    final requested = <DriveTimelineLevel>[];
+    final controller =
+        await _pumpSlider(tester, onLevelSelected: requested.add);
+
+    await tester.tap(find.byKey(DriveTimelineLevelSlider.zoomInKey));
+    await tester.pump();
+    expect(requested, [DriveTimelineLevel.photos]);
+
+    await tester.tap(find.byKey(DriveTimelineLevelSlider.zoomOutKey));
+    await tester.pump();
+    expect(requested, [
+      DriveTimelineLevel.photos,
+      DriveTimelineLevel.months,
+    ]);
+
+    controller.zoomOut();
+    await tester.pumpAndSettle();
+    expect(_zoomButton(tester, DriveTimelineLevelSlider.zoomOutKey).onPressed,
+        isNull);
+    expect(_zoomButton(tester, DriveTimelineLevelSlider.zoomInKey).onPressed,
+        isNotNull);
+
+    controller.zoomIn();
+    controller.zoomIn();
+    await tester.pumpAndSettle();
+    expect(_zoomButton(tester, DriveTimelineLevelSlider.zoomInKey).onPressed,
+        isNull);
+    expect(_zoomButton(tester, DriveTimelineLevelSlider.zoomOutKey).onPressed,
+        isNotNull);
   });
 
   testWidgets('requests only different levels and ignores the unchanged one',
@@ -172,6 +232,14 @@ void main() {
       expect(_option(tester, level).properties.enabled, isFalse);
       expect(_option(tester, level).properties.onTap, isNull);
     }
+    for (final key in [
+      DriveTimelineLevelSlider.zoomOutKey,
+      DriveTimelineLevelSlider.zoomInKey,
+    ]) {
+      expect(_zoomButton(tester, key).onPressed, isNull);
+      await tester.tap(find.byKey(key));
+      await tester.pump();
+    }
     await tester.tap(
       find.byKey(
         DriveTimelineLevelSlider.optionKeyFor(DriveTimelineLevel.months),
@@ -201,14 +269,18 @@ void main() {
     expect(requested, [DriveTimelineLevel.months]);
   });
 
-  for (final (locale, labels) in [
+  for (final (locale, labels, zoomOut, zoomIn) in [
     (
       const Locale('it'),
       const ['Mesi', 'Giorni', 'Foto'],
+      'Riduci',
+      'Ingrandisci',
     ),
     (
       const Locale('en'),
       const ['Months', 'Days', 'Photos'],
+      'Zoom out',
+      'Zoom in',
     ),
   ]) {
     testWidgets('exposes localized accessible labels in ${locale.languageCode}',
@@ -217,10 +289,13 @@ void main() {
 
       await _pumpSlider(tester, locale: locale);
 
+      expect(find.byTooltip(zoomOut), findsOneWidget);
+      expect(find.byTooltip(zoomIn), findsOneWidget);
+
       for (var index = 0; index < DriveTimelineLevel.values.length; index++) {
         final level = DriveTimelineLevel.values[index];
         final label = labels[index];
-        expect(find.text(label), findsOneWidget);
+        expect(find.text(label), findsNothing);
         expect(find.bySemanticsLabel(label), findsOneWidget);
 
         final semantics = _option(tester, level).properties;
@@ -234,7 +309,7 @@ void main() {
           find.byKey(DriveTimelineLevelSlider.optionKeyFor(level)),
         );
         expect(size.height, greaterThanOrEqualTo(48));
-        expect(size.width, greaterThanOrEqualTo(48));
+        expect(size.width, greaterThanOrEqualTo(40));
       }
 
       handle.dispose();

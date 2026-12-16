@@ -1705,6 +1705,106 @@
   - No new query, endpoint, cache, persistent anchor or synchronization behavior is introduced.
   - Existing Drive synchronization, pagination, tombstone and timeline tests continue to pass; new tests pass and documentation is updated.
 
+### 42.17 Replace the Timeline Level Slider with a Minimal Three-Step Control (🟢 LOW)
+- [x] **Status: ✅ FIXED (2026-12-16, on `dev`)** — Replaced the labeled three-segment pill with the Compact Zoom Rail in `Flutter/lib/features/drive/widgets/drive_timeline_level_slider.dart:1-197`: a centered pill (`height` 50, 216 wide, `surfaceElevated` fill, border and shared shadow) holding a minus `IconButton`, three dot buttons and a plus `IconButton`, with no visible text. The active dot is a 10 px bright `primary` circle with a soft glow; inactive dots are 8 px `primary` at 28% alpha (muted purple-gray). Tapping a non-selected dot requests it; minus/plus request the previous/next level and are disabled at the `months`/`photos` boundaries and while `enabled` is false. The shared `DriveTimelineController` binding via `AnimatedBuilder`, the `enabled` dim/disable behavior, the `optionKeyFor` keys, the `button`/`selected`/`enabled`/`onTap` dot semantics and the localized `drive_timelineMonths`/`drive_timelineDays`/`drive_timelinePhotos` labels are preserved; new `drive_timelineZoomOut`/`drive_timelineZoomIn` ARB keys (en + it) label the zoom buttons and their tooltips. Removed the now-unnecessary 360 px `ConstrainedBox` in `Flutter/lib/features/drive/screens/drive_screen.dart:924-930`; the FAB offset follows the new 50 px height. Decision: plus/minus go through `onLevelSelected` with the adjacent level instead of calling `zoomIn()`/`zoomOut()` directly, so dot taps and zoom buttons share the screen's existing transition guard and sequential orchestration. Updated `Flutter/test/drive_timeline_level_slider_test.dart` (7 tests, adds zoom-button boundaries and rail layout coverage) and `docs/features/shared-drive/doc.md`. · **Verification**: `flutter gen-l10n` regenerated en/it localizations; `dart format` clean on the touched Dart files; `flutter analyze` clean (0 issues); `flutter test test/drive_timeline_level_slider_test.dart` 7 passed; combined `flutter test` across all 36 `drive*` test files 300 passed. · **Residual**: not committed or pushed on request; the rail shows no level names visually, so the three levels are conveyed only by dot position and accessibility labels.
+- **Files:**
+  - `Flutter/lib/features/drive/widgets/drive_timeline_level_slider.dart`
+  - Relevant slider widget tests.
+- **Defect:** The current slider displays the visible labels "Months", "Days" and "Photos", making the bottom navigation control unnecessarily bulky.
+- **Fix:**
+  1. Replace the labeled slider with a compact, centered zoom rail: a pill-shaped control with a minus icon, three selectable dots and a plus icon.
+  2. Display the three levels as dots only, with a bright purple active dot and muted purple-gray inactive dots.
+  3. Remove visible text labels while preserving accessibility semantics for all three levels.
+  4. Support selecting a level by tapping its dot; the minus and plus buttons step one level and disable at the `months` and `photos` boundaries.
+  5. Preserve the existing `DriveTimelineController` binding and pinch-to-zoom synchronization. Do not introduce duplicate state or change navigation logic.
+- **Acceptance:**
+  - The slider is small, minimal and visually unobtrusive.
+  - Exactly three selectable positions remain available.
+  - Dot selection, plus/minus and pinch navigation remain synchronized.
+  - Accessibility semantics are preserved.
+  - Existing slider and Timeline tests pass.
+
+### 42.18 Require a Non-Null Drive Item Creation Timestamp (🟡 MEDIUM)
+- **Dependencies:**
+  - 42.1 — Add the Drive Timeline Date Projection.
+- **Sources:**
+  - `supabase/schemas/public/tables/drive_items.sql:9` — `created_at` currently has `DEFAULT now()` but is nullable.
+  - `supabase/test/media_complete_drive_upload.test.sql` — Existing Drive upload database behavior.
+  - `docs/features/shared-drive/doc.md` — Timeline date grouping contract.
+- **Files:**
+  - `supabase/schemas/public/tables/drive_items.sql`.
+  - `supabase/test/drive_items_created_at_not_null.test.sql` (new).
+  - `supabase/test/media_complete_drive_upload.test.sql`, only if existing assertions need to cover the default.
+  - `docs/features/shared-drive/doc.md`, if the required timestamp contract is not already explicit.
+- **Defect:**
+  - `drive_items.created_at` is a nullable `timestamp with time zone`, even though the Timeline requires a creation timestamp for monthly and daily grouping.
+  - `DEFAULT now()` handles inserts that omit the column, but it does not prevent an explicit `NULL`.
+  - There are currently no existing rows with `created_at IS NULL`; no existing data needs to be backfilled.
+- **Fix:**
+  1. Declare `drive_items.created_at` as `timestamp with time zone NOT NULL DEFAULT now()` in the canonical table schema.
+  2. Do not add a backfill or create a separate migration file. The existing table contains no null timestamps.
+  3. Apply the direct `ALTER TABLE public.drive_items ALTER COLUMN created_at SET NOT NULL` change to the linked Supabase project using the repository's existing remote schema workflow. Keep the remote database and `supabase/schemas/**` source of truth aligned.
+  4. Preserve `DEFAULT now()` and the existing upload/write contract. Inserts that omit `created_at` must continue to receive the database-generated timestamp. Do not add a client-supplied timestamp or change the upload function.
+  5. Add a focused SQL regression test proving that an omitted timestamp receives the default and an explicit `NULL` is rejected. Reuse the existing Supabase SQL test conventions.
+  6. Update the shared-drive documentation only if needed to state that `created_at` is required.
+- **Acceptance:**
+  - The canonical schema declares `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`.
+  - No existing rows are backfilled or otherwise modified.
+  - The remote column reports `is_nullable = 'NO'` and retains the `now()` default.
+  - An insert omitting `created_at` receives a non-null database timestamp, while an explicit `NULL` is rejected.
+  - The existing Drive upload completion test and the new SQL regression test pass.
+  - The schema change is applied to the linked remote Supabase project; changing the schema file alone is not sufficient.
+
+
+### 42.19 Trigger Automatic Pagination After Initial Layout and Filter Changes (🟠 HIGH)
+- **Dependencies:**
+  - 42.12 — Replace Manual Show More with Automatic Scroll Pagination.
+  - 42.13 — Complete Temporal Groups Through Progressive Pagination.
+  - 42.15 — Add Retry Handling for Failed Timeline Pagination.
+  - 42.16 — Preserve Timeline Context Across Drive Synchronization Updates.
+- **Sources:**
+  - `Flutter/lib/features/drive/drive_timeline_pagination_listener.dart:63-78` — Pagination checks currently start from scroll notifications.
+  - `Flutter/lib/features/drive/drive_timeline_pagination_listener.dart:150-169` — Post-page continuation currently stops when the scroll extent does not grow.
+  - `Flutter/lib/features/drive/screens/drive_screen.dart:55-81` — Initial Timeline setup schedules viewport recording but no pagination check.
+  - `Flutter/lib/features/drive/screens/drive_screen.dart:612-622` — Filter changes update the projection/context but do not reevaluate pagination.
+  - `Flutter/lib/features/drive/drive_state.dart:54-57,91-101` — Existing pagination flags and `loadMore()` contract.
+  - `docs/features/shared-drive/doc.md` — Timeline pagination and filter behavior.
+- **Files:**
+  - `Flutter/lib/features/drive/drive_timeline_pagination_listener.dart`.
+  - `Flutter/lib/features/drive/screens/drive_screen.dart`.
+  - `Flutter/test/drive_timeline_pagination_listener_test.dart`.
+  - `Flutter/test/drive_timeline_pagination_integration_test.dart`.
+  - `docs/features/shared-drive/doc.md`.
+- **Defect:**
+  - Automatic pagination is evaluated on scroll, so an initially underfilled Timeline is not loaded further until the user scrolls.
+  - Changing a filter can leave the visible projection empty or underfilled even when matching items exist in later global pages; the filter change does not trigger a new pagination check.
+  - After a successful page, continuation is currently skipped when `maxScrollExtent` does not grow. A page containing only items excluded by the active filter therefore stops pagination even though the underlying `DriveState.driveItems` collection has progressed.
+- **Fix:**
+  1. Extend the existing `DriveTimelinePaginationListener` with a way to reevaluate the current viewport after layout, using its existing `ScrollController`, threshold and request guards. Do not create another listener, scrollable or pagination component.
+  2. Trigger the same check after the initial Timeline layout and after the initial cached/network collection has been populated or replaced. Run it only when the screen is mounted and the existing scroll position is attached.
+  3. Trigger the check again after `_selectFilter()` applies the new filter and the updated projection/layout is available.
+  4. After every successful page that increases the underlying `DriveState.driveItems.length`, reevaluate pagination after layout while the current `extentAfter` remains below the existing threshold. Do not require `maxScrollExtent` to increase: a page may contain valid Drive items that are all hidden by the active filter.
+  5. Continue sequentially across pages with no filter matches until the filtered Timeline has the existing threshold of remaining content or `DriveState.hasMore` becomes false. Show the empty state only after the available pages are exhausted and no matching items exist.
+  6. Reuse only `DriveState.loadMore()` and the listener's existing in-flight, `hasMore`, `isLoadingMore`, mounted/disposed and blocked-state guards. Preserve the existing `DrivePaginationOutcome` and explicit `retry()` behavior: failures must stop automatic continuation and must not create retry loops.
+  7. Preserve the 30-item page size, global offset, filter semantics, temporal group-completion callbacks, context/anchor restoration, cache and synchronization behavior. Do not add a repository query, second offset, parallel collection, provider, controller or pagination service.
+  8. Extend the existing listener and integration tests to cover:
+     - Initial underfilled content loading further pages without a user scroll.
+     - Reevaluation after cache hydration and initial/network collection updates.
+     - Automatic reevaluation after each filter change.
+     - One or more pages containing no matching items followed by a page containing matching items.
+     - A filter with no matches stopping only after `hasMore` becomes false.
+     - No duplicate concurrent requests, no automatic retry after failure, explicit retry still working and disposed screens not scheduling further requests.
+  9. Update the shared-drive documentation with the initial-load and filter-triggered pagination behavior.
+- **Acceptance:**
+  - An initially underfilled Timeline automatically loads until the existing remaining-content threshold is reached or `hasMore` becomes false, without requiring user scrolling.
+  - Every filter change reevaluates pagination after the new projection is laid out.
+  - Pages containing only non-matching items do not stop loading while more pages are available and the filtered Timeline remains underfilled.
+  - A genuinely empty filter result is shown only after all available pages have been checked.
+  - Only the existing `DriveTimelinePaginationListener` and `DriveState.loadMore()` path are used; no duplicate pagination state, request, offset or scrollable is introduced.
+  - Existing retry, group completion, anchor restoration, synchronization, cache and 30-item paging behavior remain unchanged.
+  - The focused listener and integration tests pass, `flutter analyze` is clean and existing Drive/Timeline tests continue to pass.
+  - `docs/features/shared-drive/doc.md` accurately describes the implemented behavior.
+
 # Phase 43 — Fix Flutter/Backend Release Pipeline and Version Publishing
 
 ### 43.1 Configure and validate GitHub Actions release inputs (🟠 HIGH)

@@ -195,6 +195,8 @@
   "drive_timelineMonths": "Months",
   "drive_timelineDays": "Days",
   "drive_timelinePhotos": "Photos",
+  "drive_timelineZoomOut": "Zoom out",
+  "drive_timelineZoomIn": "Zoom in",
   "drive_emptyTitle": "No memories yet",
   "drive_noFilteredResults": "No items match this filter",
   "drive_uploading": "Uploading...",

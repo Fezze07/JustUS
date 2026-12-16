@@ -225,6 +225,8 @@
   "drive_timelineMonths": "Mesi",
   "drive_timelineDays": "Giorni",
   "drive_timelinePhotos": "Foto",
+  "drive_timelineZoomOut": "Riduci",
+  "drive_timelineZoomIn": "Ingrandisci",
   "drive_emptyTitle": "Ancora nessun ricordo",
   "drive_noFilteredResults": "Nessun elemento corrisponde a questo filtro",
   "drive_uploading": "Caricamento...",

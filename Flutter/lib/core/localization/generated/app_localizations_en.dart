@@ -565,6 +565,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get drive_timelinePhotos => 'Photos';
 
   @override
+  String get drive_timelineZoomOut => 'Zoom out';
+
+  @override
+  String get drive_timelineZoomIn => 'Zoom in';
+
+  @override
   String get drive_emptyTitle => 'No memories yet';
 
   @override

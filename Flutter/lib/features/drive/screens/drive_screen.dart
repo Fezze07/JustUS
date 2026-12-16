@@ -922,13 +922,10 @@ class DriveScreenState extends State<DriveScreen>
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
                 child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 360),
-                    child: DriveTimelineLevelSlider(
-                      controller: timelineController,
-                      enabled: !_timelineTransitionBlocked,
-                      onLevelSelected: _handleLevelSelected,
-                    ),
+                  child: DriveTimelineLevelSlider(
+                    controller: timelineController,
+                    enabled: !_timelineTransitionBlocked,
+                    onLevelSelected: _handleLevelSelected,
                   ),
                 ),
               ),

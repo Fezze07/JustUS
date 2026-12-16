@@ -1139,6 +1139,18 @@ abstract class AppLocalizations {
   /// **'Foto'**
   String get drive_timelinePhotos;
 
+  /// No description provided for @drive_timelineZoomOut.
+  ///
+  /// In it, this message translates to:
+  /// **'Riduci'**
+  String get drive_timelineZoomOut;
+
+  /// No description provided for @drive_timelineZoomIn.
+  ///
+  /// In it, this message translates to:
+  /// **'Ingrandisci'**
+  String get drive_timelineZoomIn;
+
   /// No description provided for @drive_emptyTitle.
   ///
   /// In it, this message translates to:
