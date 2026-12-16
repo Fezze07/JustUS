@@ -412,4 +412,278 @@ void main() {
     manager.dispose();
     expect(manager.anchor, isNull);
   });
+
+  testWidgets('records the viewport continuously and tracks revisions',
+      (tester) async {
+    final manager = DriveTimelineContextManager();
+    final viewportKey = GlobalKey();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_fixedList(
+      viewportKey: viewportKey,
+      controller: controller,
+      ids: _ids(20),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(manager.recordViewport(viewportKey: viewportKey)!.itemId, 0);
+    expect(manager.collectionRevision, 0);
+    expect(manager.contextRevision, 1);
+    expect(manager.userScrollRevision, 0);
+
+    controller.jumpTo(250);
+    await tester.pump();
+    final anchor =
+        manager.recordViewport(viewportKey: viewportKey, userInitiated: true);
+    expect(anchor!.itemId, 2);
+    expect(anchor.viewportOffset, closeTo(-50, 0.01));
+    expect(manager.userScrollRevision, 1);
+    expect(manager.contextRevision, 2);
+
+    controller.jumpTo(350);
+    await tester.pump();
+    final moved = manager.recordViewport(viewportKey: viewportKey);
+    expect(moved!.itemId, 3);
+    expect(moved.viewportOffset, closeTo(-50, 0.01));
+    expect(manager.userScrollRevision, 1);
+    expect(manager.contextRevision, 3);
+  });
+
+  testWidgets('restores the anchor after insertion and reordering',
+      (tester) async {
+    final manager = DriveTimelineContextManager();
+    final viewportKey = GlobalKey();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_sections(
+      viewportKey: viewportKey,
+      controller: controller,
+      ids: _ids(12),
+    ));
+    await tester.pumpAndSettle();
+
+    controller.jumpTo(250);
+    await tester.pump();
+    final anchor = manager.capture(viewportKey: viewportKey);
+    expect(anchor!.itemId, 2);
+    expect(anchor.viewportOffset, closeTo(-50, 0.01));
+
+    // Two newer items were inserted and another item was reordered above the
+    // anchor: its position changes, its identity does not.
+    final reordered = [90, 91, 0, 1, 5, 4, 3, 2, 6, 7, 8, 9, 10, 11];
+    await tester.pumpWidget(_sections(
+      viewportKey: viewportKey,
+      controller: controller,
+      ids: reordered,
+    ));
+    await tester.pump();
+
+    manager.restore(
+      scrollController: controller,
+      viewportKey: viewportKey,
+      orderedItemIds: () => reordered,
+    );
+    await tester.pumpAndSettle();
+
+    expect(_relativeTop(tester, viewportKey, 2), closeTo(-50, 1));
+    expect(controller.offset, closeTo(750, 1));
+  });
+
+  testWidgets('missing anchors keep the clamped position and adopt the view',
+      (tester) async {
+    final manager = DriveTimelineContextManager();
+    final viewportKey = GlobalKey();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_sections(
+      viewportKey: viewportKey,
+      controller: controller,
+      ids: _ids(12),
+    ));
+    await tester.pumpAndSettle();
+
+    controller.jumpTo(250);
+    await tester.pump();
+    expect(manager.capture(viewportKey: viewportKey)!.itemId, 2);
+
+    final remaining = [
+      for (final id in _ids(12))
+        if (id != 2) id
+    ];
+    await tester.pumpWidget(_sections(
+      viewportKey: viewportKey,
+      controller: controller,
+      ids: remaining,
+    ));
+    await tester.pump();
+
+    manager.restore(
+      scrollController: controller,
+      viewportKey: viewportKey,
+      orderedItemIds: () => remaining,
+    );
+    await tester.pumpAndSettle();
+
+    expect(controller.offset, 250);
+    expect(manager.anchor, isNotNull);
+    expect(manager.anchor!.itemId, isNot(2));
+    expect(remaining, contains(manager.anchor!.itemId));
+  });
+
+  testWidgets('collection changes invalidate a pending restoration',
+      (tester) async {
+    final manager = DriveTimelineContextManager();
+    final viewportKey = GlobalKey();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_fixedList(
+      viewportKey: viewportKey,
+      controller: controller,
+      ids: _ids(40),
+    ));
+    await tester.pumpAndSettle();
+
+    controller.jumpTo(300);
+    await tester.pump();
+    expect(manager.capture(viewportKey: viewportKey)!.itemId, 3);
+
+    await tester.pumpWidget(_fixedList(
+      viewportKey: viewportKey,
+      controller: controller,
+      ids: _ids(40),
+      leadingHeader: 500,
+    ));
+    await tester.pump();
+
+    manager.restore(
+      scrollController: controller,
+      viewportKey: viewportKey,
+      orderedItemIds: () => _ids(40),
+    );
+    final revision = manager.collectionRevision;
+    manager.notifyCollectionChanged();
+    await tester.pumpAndSettle();
+
+    expect(manager.collectionRevision, revision + 1);
+    expect(manager.isRestoring, isFalse);
+    expect(controller.offset, 300);
+  });
+
+  testWidgets('user scrolling invalidates a pending restoration',
+      (tester) async {
+    final manager = DriveTimelineContextManager();
+    final viewportKey = GlobalKey();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_fixedList(
+      viewportKey: viewportKey,
+      controller: controller,
+      ids: _ids(40),
+    ));
+    await tester.pumpAndSettle();
+
+    controller.jumpTo(300);
+    await tester.pump();
+    expect(manager.capture(viewportKey: viewportKey)!.itemId, 3);
+
+    await tester.pumpWidget(_fixedList(
+      viewportKey: viewportKey,
+      controller: controller,
+      ids: _ids(40),
+      leadingHeader: 500,
+    ));
+    await tester.pump();
+
+    manager.restore(
+      scrollController: controller,
+      viewportKey: viewportKey,
+      orderedItemIds: () => _ids(40),
+    );
+    controller.jumpTo(450);
+    manager.recordViewport(viewportKey: viewportKey, userInitiated: true);
+    await tester.pumpAndSettle();
+
+    expect(manager.userScrollRevision, 1);
+    expect(manager.isRestoring, isFalse);
+    expect(controller.offset, 450);
+
+    final recorded = manager.recordViewport(viewportKey: viewportKey);
+    expect(recorded!.itemId, 0);
+    expect(recorded.viewportOffset, closeTo(50, 0.01));
+  });
+
+  testWidgets('keeps the selected Photos day independent from the anchor',
+      (tester) async {
+    final manager = DriveTimelineContextManager();
+    final viewportKey = GlobalKey();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_fixedList(
+      viewportKey: viewportKey,
+      controller: controller,
+      ids: _ids(4),
+    ));
+    await tester.pumpAndSettle();
+    expect(manager.capture(viewportKey: viewportKey)!.itemId, 0);
+
+    DriveItem item(int id) => DriveItem(
+          id: id,
+          type: 'image',
+          content: 'uploads/$id/original.jpg',
+          createdAt: '2026-01-02T10:00:00.000Z',
+          updatedAt: '2026-01-02T10:00:00.000Z',
+          isFavorite: 0,
+        );
+    final anchorDay = DriveTimelineGroup(
+      key: '2026-01-15',
+      periodStart: DateTime.utc(2026, 1, 15),
+      items: [item(0)],
+    );
+    final selectedDay = DriveTimelineGroup(
+      key: '2026-01-02',
+      periodStart: DateTime.utc(2026, 1, 2),
+      items: [item(7), item(8)],
+    );
+
+    manager.selectDay('2026-01-02');
+    expect(manager.selectedDayKey, '2026-01-02');
+    expect(manager.daySelectionRevision, 1);
+    expect(manager.dayGroupFor([anchorDay, selectedDay]), same(selectedDay));
+
+    // Even when the selected day has no remaining media, no unrelated day is
+    // chosen and no fallback to the anchor item's day occurs.
+    expect(manager.dayGroupFor([anchorDay]), isNull);
+  });
+
+  testWidgets('disposed manager ignores later context updates', (tester) async {
+    final manager = DriveTimelineContextManager();
+    final viewportKey = GlobalKey();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_fixedList(
+      viewportKey: viewportKey,
+      controller: controller,
+      ids: _ids(4),
+    ));
+    await tester.pumpAndSettle();
+
+    manager.capture(viewportKey: viewportKey);
+    final contextRevision = manager.contextRevision;
+    manager.dispose();
+
+    expect(manager.isDisposed, isTrue);
+    expect(manager.anchor, isNull);
+    expect(manager.selectedDayKey, isNull);
+    expect(manager.recordViewport(viewportKey: viewportKey), isNull);
+    manager.notifyCollectionChanged();
+    manager.notifyContextChanged();
+    expect(manager.contextRevision, contextRevision + 1);
+  });
 }

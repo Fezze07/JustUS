@@ -19,11 +19,13 @@ class DriveTimelineAnchor {
   });
 }
 
-/// Captures and restores the visible temporal anchor across Timeline levels.
+/// Captures and restores the visible temporal anchor across Timeline levels and
+/// collection updates.
 ///
-/// The manager owns only geometry: the last captured [DriveTimelineAnchor] and a
-/// generation counter used to discard outdated restorations. It never stores
-/// items, dates or scroll offsets as state and never queries the data layer.
+/// The manager owns only geometry: the latest captured [DriveTimelineAnchor],
+/// a Photos selected day key and revision counters used to discard outdated
+/// restorations. It never stores items, dates or scroll offsets as state and
+/// never queries the data layer.
 class DriveTimelineContextManager extends ChangeNotifier {
   /// Prefix of the key every rendered media cell carries.
   static const String cellKeyPrefix = 'timeline-cell-';
@@ -34,12 +36,33 @@ class DriveTimelineContextManager extends ChangeNotifier {
   static const int maxRestoreAttempts = 10;
 
   DriveTimelineAnchor? _anchor;
+  String? _selectedDayKey;
   int _generation = 0;
+  int _collectionRevision = 0;
+  int _contextRevision = 0;
+  int _userScrollRevision = 0;
+  int _daySelectionRevision = 0;
   bool _restoring = false;
+  bool _jumping = false;
+  bool _disposed = false;
 
   DriveTimelineAnchor? get anchor => _anchor;
 
+  String? get selectedDayKey => _selectedDayKey;
+
   bool get isRestoring => _restoring;
+
+  bool get isJumping => _jumping;
+
+  bool get isDisposed => _disposed;
+
+  int get collectionRevision => _collectionRevision;
+
+  int get contextRevision => _contextRevision;
+
+  int get userScrollRevision => _userScrollRevision;
+
+  int get daySelectionRevision => _daySelectionRevision;
 
   void _updateRestoring(bool value) {
     if (_restoring == value) return;
@@ -72,15 +95,66 @@ class DriveTimelineContextManager extends ChangeNotifier {
   /// Section headers carry no cell key, so they can never become the temporal
   /// reference. Returns `null` when no media item is visible.
   DriveTimelineAnchor? capture({required GlobalKey viewportKey}) {
+    if (_disposed) return null;
+    _generation++;
+    _contextRevision++;
+    _updateRestoring(false);
+
+    _anchor = _captureAnchor(viewportKey);
+    return _anchor;
+  }
+
+  /// Continuously records the current viewport context.
+  ///
+  /// User-initiated scrolls also advance [userScrollRevision] and cancel any
+  /// pending restoration so stale geometry cannot overwrite the newer
+  /// position.
+  DriveTimelineAnchor? recordViewport({
+    required GlobalKey viewportKey,
+    bool userInitiated = false,
+  }) {
+    if (_disposed) return null;
+    if (userInitiated) _userScrollRevision++;
+    _contextRevision++;
     _generation++;
     _updateRestoring(false);
 
+    _anchor = _captureAnchor(viewportKey);
+    return _anchor;
+  }
+
+  /// Marks a collection update observed from the data layer.
+  void notifyCollectionChanged() {
+    if (_disposed) return;
+    _collectionRevision++;
+    _contextRevision++;
+    _generation++;
+    _updateRestoring(false);
+  }
+
+  /// Marks a projection or context change that invalidates pending restores.
+  void notifyContextChanged() {
+    if (_disposed) return;
+    _contextRevision++;
+    _generation++;
+    _updateRestoring(false);
+  }
+
+  /// Retains the selected Photos day independently from the anchor item.
+  void selectDay(String? key) {
+    if (_disposed || _selectedDayKey == key) return;
+    _selectedDayKey = key;
+    _daySelectionRevision++;
+    _contextRevision++;
+    _generation++;
+    _updateRestoring(false);
+    notifyListeners();
+  }
+
+  DriveTimelineAnchor? _captureAnchor(GlobalKey viewportKey) {
     final viewport = _renderBox(viewportKey);
     final context = viewportKey.currentContext;
-    if (viewport == null || context == null) {
-      _anchor = null;
-      return null;
-    }
+    if (viewport == null || context == null) return null;
 
     final viewportTop = viewport.localToGlobal(Offset.zero).dy;
     (int, double)? leading;
@@ -95,18 +169,25 @@ class DriveTimelineContextManager extends ChangeNotifier {
     });
 
     final best = leading;
-    _anchor = best == null
+    return best == null
         ? null
         : DriveTimelineAnchor(itemId: best.$1, viewportOffset: best.$2);
-    return _anchor;
   }
 
-  /// Resolves the daily group that contains the captured anchor item.
+  /// Resolves the daily group that contains the selected Photos day or anchor.
   ///
-  /// Returns `null` when no anchor was captured or when the item is no longer
-  /// part of the filtered projection; callers must not fall back to another
-  /// day.
+  /// Returns `null` when no anchor was captured or when the selected day or
+  /// anchor item is no longer part of the filtered projection; callers must
+  /// not fall back to another day.
   DriveTimelineGroup? dayGroupFor(Iterable<DriveTimelineGroup> dailyGroups) {
+    final selectedDay = _selectedDayKey;
+    if (selectedDay != null) {
+      for (final group in dailyGroups) {
+        if (group.key == selectedDay) return group;
+      }
+      return null;
+    }
+
     final id = _anchor?.itemId;
     if (id == null) return null;
 
@@ -127,6 +208,7 @@ class DriveTimelineContextManager extends ChangeNotifier {
     required GlobalKey viewportKey,
     required List<int> Function() orderedItemIds,
   }) {
+    if (_disposed) return;
     final anchor = _anchor;
     if (anchor == null) {
       _updateRestoring(false);
@@ -140,9 +222,24 @@ class DriveTimelineContextManager extends ChangeNotifier {
     var high = double.infinity;
     List<int>? ids;
 
+    void finishAtCurrentViewport() {
+      _anchor = _captureAnchor(viewportKey);
+      _contextRevision++;
+      _updateRestoring(false);
+    }
+
+    void jumpToTarget(double target) {
+      _jumping = true;
+      try {
+        scrollController.jumpTo(target);
+      } finally {
+        _jumping = false;
+      }
+    }
+
     void schedule() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (generation != _generation) return;
+        if (_disposed || generation != _generation) return;
         if (!scrollController.hasClients) {
           _updateRestoring(false);
           return;
@@ -176,7 +273,7 @@ class DriveTimelineContextManager extends ChangeNotifier {
             return;
           }
 
-          scrollController.jumpTo(target);
+          jumpToTarget(target);
           WidgetsBinding.instance.ensureVisualUpdate();
           schedule();
           return;
@@ -190,15 +287,15 @@ class DriveTimelineContextManager extends ChangeNotifier {
         ids ??= orderedItemIds();
         final index = ids!.indexOf(anchor.itemId);
         // The item was removed or filtered out: keep the clamped position and
-        // let the level render normally.
+        // let the level render normally, adopting what is now visible.
         if (index < 0) {
-          _updateRestoring(false);
+          finishAtCurrentViewport();
           return;
         }
 
         final builtIndex = _nearestBuiltIndex(ids!, cells, index);
         if (builtIndex == null) {
-          _updateRestoring(false);
+          finishAtCurrentViewport();
           return;
         }
 
@@ -223,7 +320,7 @@ class DriveTimelineContextManager extends ChangeNotifier {
           return;
         }
 
-        scrollController.jumpTo(target);
+        jumpToTarget(target);
         WidgetsBinding.instance.ensureVisualUpdate();
         schedule();
       });
@@ -237,8 +334,11 @@ class DriveTimelineContextManager extends ChangeNotifier {
   /// Invalidates pending restorations and forgets the captured anchor.
   @override
   void dispose() {
+    _disposed = true;
     _generation++;
+    _contextRevision++;
     _anchor = null;
+    _selectedDayKey = null;
     _updateRestoring(false);
     super.dispose();
   }

@@ -49,9 +49,11 @@ class DriveState extends BaseState {
   int? _selectedItemId;
   bool _isUploading = false;
   bool _initialLoading = false;
+  int _realtimeRefreshRevision = 0;
 
   List<DriveItem> get driveItems => _sync.items;
   bool get hasMore => _sync.hasMore;
+  int get realtimeRefreshRevision => _realtimeRefreshRevision;
   bool get isLoadingMore => _sync.isLoadingMore;
   bool get isUploading => _isUploading;
   List<DriveItem> get favoriteItems => _favorites.items;
@@ -114,7 +116,12 @@ class DriveState extends BaseState {
 
   Future<void> refreshFromRealtime() async {
     if (_sync.isSyncing) return;
-    await runSafe(_sync.refreshFromRealtime, showLoading: false);
+    final before = _sync.items;
+    final succeeded =
+        await runSafe(_sync.refreshFromRealtime, showLoading: false);
+    if (succeeded && !identical(before, _sync.items)) {
+      _realtimeRefreshRevision++;
+    }
   }
 
   /// Shared tombstone path for realtime batches: removes the IDs from the
