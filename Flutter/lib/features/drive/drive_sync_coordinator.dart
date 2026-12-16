@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:justus/all_imports.dart';
 
+enum DrivePaginationOutcome { loaded, failed, skipped }
+
 /// Owns the drive list's paging, cache persistence and change-probe
 /// synchronization.
 ///
@@ -263,8 +265,8 @@ class DriveSyncCoordinator with CheckpointMixin {
     }
   }
 
-  Future<void> loadMore() async {
-    if (_isLoadingMore || !_hasMore) return;
+  Future<DrivePaginationOutcome> loadMore() async {
+    if (_isLoadingMore || !_hasMore) return DrivePaginationOutcome.skipped;
     _isLoadingMore = true;
     _onChanged();
 
@@ -274,7 +276,7 @@ class DriveSyncCoordinator with CheckpointMixin {
       final value = result.valueOrNull;
       if (value == null) {
         await _onResultError(result);
-        return;
+        return DrivePaginationOutcome.failed;
       }
 
       _mergeDriveItems(value);
@@ -286,6 +288,7 @@ class DriveSyncCoordinator with CheckpointMixin {
       _onInvalidateFavoriteProbe();
       _invalidateProbe();
       _onChanged();
+      return DrivePaginationOutcome.loaded;
     } finally {
       _isLoadingMore = false;
       _onChanged();

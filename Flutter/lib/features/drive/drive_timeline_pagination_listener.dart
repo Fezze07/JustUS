@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:justus/all_imports.dart';
 
-class DriveTimelinePaginationListener {
+class DriveTimelinePaginationListener extends ChangeNotifier {
   DriveTimelinePaginationListener({
     required ScrollController scrollController,
     required DriveState state,
@@ -31,7 +31,34 @@ class DriveTimelinePaginationListener {
   final bool Function() _isMounted;
 
   bool _requesting = false;
+  bool _failed = false;
   bool _disposed = false;
+
+  bool get hasFailed {
+    if (_failed && !_state.hasMore) {
+      _failed = false;
+    }
+    return _failed;
+  }
+
+  bool get canRetry =>
+      hasFailed &&
+      !_disposed &&
+      !_requesting &&
+      !_state.isLoadingMore &&
+      _state.hasMore;
+
+  void markFailed() {
+    if (_disposed) return;
+    _setFailed(true);
+  }
+
+  void _setFailed(bool value) {
+    final next = value && _state.hasMore;
+    if (_failed == next) return;
+    _failed = next;
+    notifyListeners();
+  }
 
   void _handleScroll() {
     _maybeLoadMore();
@@ -39,6 +66,7 @@ class DriveTimelinePaginationListener {
 
   void _maybeLoadMore() {
     if (_disposed || !_isMounted()) return;
+    if (hasFailed) return;
     if (isBlocked?.call() ?? false) return;
     if (_requesting || _state.isLoadingMore || !_state.hasMore) return;
     if (!_scrollController.hasClients) return;
@@ -51,6 +79,7 @@ class DriveTimelinePaginationListener {
 
   Future<void> _requestPage() async {
     if (_disposed || !_isMounted() || _requesting) return;
+    if (hasFailed) return;
     if (isBlocked?.call() ?? false) return;
     if (_state.isLoadingMore || !_state.hasMore) return;
 
@@ -60,17 +89,65 @@ class DriveTimelinePaginationListener {
         ? _scrollController.position.maxScrollExtent
         : null;
 
+    DrivePaginationOutcome outcome = DrivePaginationOutcome.skipped;
     try {
       onPageStarting?.call();
-      await _state.loadMore();
+      outcome = await _state.loadMore();
     } finally {
       _requesting = false;
     }
 
     if (_disposed || !_isMounted()) return;
+    if (outcome == DrivePaginationOutcome.failed) {
+      _setFailed(true);
+      return;
+    }
+    if (outcome != DrivePaginationOutcome.loaded) return;
+
+    if (!_state.hasMore) {
+      _setFailed(false);
+    }
     if (_state.driveItems.length <= loadedCount) return;
     onPageSettled?.call();
+    _scheduleAfterLoad(loadedCount, maxExtent);
+  }
 
+  Future<void> retry() async {
+    if (_disposed || !_isMounted() || _requesting) return;
+    if (!hasFailed) return;
+    if (_state.isLoadingMore || !_state.hasMore) return;
+
+    _requesting = true;
+    _setFailed(false);
+    final loadedCount = _state.driveItems.length;
+    final maxExtent = _scrollController.hasClients
+        ? _scrollController.position.maxScrollExtent
+        : null;
+
+    DrivePaginationOutcome outcome = DrivePaginationOutcome.skipped;
+    try {
+      onPageStarting?.call();
+      outcome = await _state.loadMore();
+    } finally {
+      _requesting = false;
+    }
+
+    if (_disposed || !_isMounted()) return;
+    if (outcome == DrivePaginationOutcome.failed) {
+      _setFailed(true);
+      return;
+    }
+    if (outcome != DrivePaginationOutcome.loaded) return;
+
+    if (!_state.hasMore) {
+      _setFailed(false);
+    }
+    if (_state.driveItems.length <= loadedCount) return;
+    onPageSettled?.call();
+    _scheduleAfterLoad(loadedCount, maxExtent);
+  }
+
+  void _scheduleAfterLoad(int loadedCount, double? maxExtent) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_disposed || !_isMounted()) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -87,9 +164,11 @@ class DriveTimelinePaginationListener {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
     _scrollController.removeListener(_handleScroll);
+    super.dispose();
   }
 }

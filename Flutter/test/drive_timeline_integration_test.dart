@@ -53,7 +53,10 @@ class _RecordingDriveState extends DriveState {
   void loadSingleItem(int itemId) => openedItems.add(itemId);
 
   @override
-  Future<void> loadMore() async => loadMoreCalls++;
+  Future<DrivePaginationOutcome> loadMore() async {
+    loadMoreCalls++;
+    return DrivePaginationOutcome.loaded;
+  }
 }
 
 DriveItem _item(int id, String type, String createdAt, {int isFavorite = 0}) {

@@ -86,9 +86,16 @@ class DriveState extends BaseState {
     await runSafe(() => _sync.sync(epoch: epoch), showLoading: false);
   }
 
-  Future<void> loadMore() async {
-    if (_sync.isLoadingMore || !_sync.hasMore) return;
-    await runSafe(_sync.loadMore, showLoading: false);
+  Future<DrivePaginationOutcome> loadMore() async {
+    if (_sync.isLoadingMore || !_sync.hasMore) {
+      return DrivePaginationOutcome.skipped;
+    }
+
+    var outcome = DrivePaginationOutcome.failed;
+    final succeeded = await runSafe(() async {
+      outcome = await _sync.loadMore();
+    }, showLoading: false);
+    return succeeded ? outcome : DrivePaginationOutcome.failed;
   }
 
   Future<void> loadFavorites({bool force = false}) async {

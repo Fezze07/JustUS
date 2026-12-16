@@ -13,6 +13,7 @@ class _TestDriveState extends DriveState {
   bool hasMoreValue = true;
   bool loadingMoreValue = false;
   bool appendItemOnLoad = true;
+  DrivePaginationOutcome outcomeToReturn = DrivePaginationOutcome.loaded;
   Completer<void>? loadGate;
   int loadMoreCalls = 0;
   final List<DriveItem> items = [];
@@ -27,7 +28,7 @@ class _TestDriveState extends DriveState {
   List<DriveItem> get driveItems => List<DriveItem>.unmodifiable(items);
 
   @override
-  Future<void> loadMore() async {
+  Future<DrivePaginationOutcome> loadMore() async {
     loadMoreCalls++;
     loadingMoreValue = true;
     final gate = loadGate;
@@ -38,6 +39,7 @@ class _TestDriveState extends DriveState {
       items.add(_item(1000 + loadMoreCalls));
     }
     loadingMoreValue = false;
+    return outcomeToReturn;
   }
 }
 
