@@ -35,7 +35,7 @@ class SentrySetup {
         // esporrebbe dati personali (profilo, drive, chat). Il buffer resta
         // locale finché non viene catturato un errore.
         options.replay.sessionSampleRate = 0.0;
-        options.replay.onErrorSampleRate = 1.0;
+        options.replay.onErrorSampleRate = 0.0;
 
         // Default dell'SDK resi espliciti: testo e immagini non-asset mascherati.
         options.privacy.maskAllText = true;
