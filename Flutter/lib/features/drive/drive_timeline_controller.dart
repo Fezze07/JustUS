@@ -4,8 +4,11 @@ enum DriveTimelineLevel { months, days, photos }
 
 class DriveTimelineController extends ChangeNotifier {
   DriveTimelineLevel _level = DriveTimelineLevel.days;
+  int _navigationRevision = 0;
 
   DriveTimelineLevel get level => _level;
+
+  int get navigationRevision => _navigationRevision;
 
   bool zoomIn() {
     final next = switch (_level) {
@@ -15,6 +18,7 @@ class DriveTimelineController extends ChangeNotifier {
     };
     if (next == null) return false;
     _level = next;
+    _navigationRevision++;
     notifyListeners();
     return true;
   }
@@ -27,6 +31,7 @@ class DriveTimelineController extends ChangeNotifier {
     };
     if (next == null) return false;
     _level = next;
+    _navigationRevision++;
     notifyListeners();
     return true;
   }

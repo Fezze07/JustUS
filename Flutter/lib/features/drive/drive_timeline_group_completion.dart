@@ -3,12 +3,14 @@ import 'package:justus/all_imports.dart';
 class DriveTimelineGroupCompletion {
   const DriveTimelineGroupCompletion._({
     required this.level,
+    required this.navigationRevision,
     required this.targetKey,
     required this.oldestLoadedKey,
     required this.hasMore,
   });
 
   final DriveTimelineLevel level;
+  final int navigationRevision;
   final String? targetKey;
   final String? oldestLoadedKey;
   final bool hasMore;
@@ -26,12 +28,16 @@ class DriveTimelineGroupCompletion {
 
   bool get needsMore => !isComplete;
 
+  bool matchesNavigation(DriveTimelineLevel level, int navigationRevision) =>
+      this.level == level && this.navigationRevision == navigationRevision;
+
   static DriveTimelineGroupCompletion evaluate({
     required DriveTimelineLevel level,
     required DriveTimelineProjection filteredProjection,
     required List<DriveItem> allItems,
     required String? selectedDayKey,
     required bool hasMore,
+    int navigationRevision = 0,
   }) {
     final targetKey = switch (level) {
       DriveTimelineLevel.months => filteredProjection.monthlyGroups.isEmpty
@@ -45,6 +51,7 @@ class DriveTimelineGroupCompletion {
 
     return DriveTimelineGroupCompletion._(
       level: level,
+      navigationRevision: navigationRevision,
       targetKey: targetKey,
       oldestLoadedKey: _oldestLoadedKey(level, allItems),
       hasMore: hasMore,
@@ -57,8 +64,31 @@ class DriveTimelineGroupCompletion {
   }) {
     return DriveTimelineGroupCompletion._(
       level: level,
+      navigationRevision: navigationRevision,
       targetKey: targetKey,
       oldestLoadedKey: _oldestLoadedKey(level, allItems),
+      hasMore: hasMore,
+    );
+  }
+
+  DriveTimelineGroupCompletion reevaluateLatest({
+    required DriveTimelineLevel level,
+    required int navigationRevision,
+    required DriveTimelineProjection filteredProjection,
+    required List<DriveItem> allItems,
+    required String? selectedDayKey,
+    required bool hasMore,
+  }) {
+    if (matchesNavigation(level, navigationRevision)) {
+      return reevaluate(allItems: allItems, hasMore: hasMore);
+    }
+
+    return evaluate(
+      level: level,
+      navigationRevision: navigationRevision,
+      filteredProjection: filteredProjection,
+      allItems: allItems,
+      selectedDayKey: selectedDayKey,
       hasMore: hasMore,
     );
   }
