@@ -32,6 +32,11 @@ class DriveScreenState extends State<DriveScreen>
 
   late final DriveTimelinePaginationListener _paginationListener;
 
+  DriveTimelineGroupCompletion? _pendingPaginationTarget;
+  DriveTimelineGroupCompletion? _queuedGroupCompletion;
+  bool _completingTimelineGroup = false;
+  bool _completeAfterTransition = false;
+
   _DriveFilter _filter = _DriveFilter.all;
   bool _timelineTransitioning = false;
 
@@ -47,6 +52,9 @@ class DriveScreenState extends State<DriveScreen>
       scrollController: timelineScrollController,
       state: context.read<DriveState>(),
       isMounted: () => mounted,
+      isBlocked: () => _completingTimelineGroup,
+      onPageStarting: _capturePaginationTarget,
+      onPageSettled: _continuePaginationTarget,
     );
   }
 
@@ -75,6 +83,110 @@ class DriveScreenState extends State<DriveScreen>
       viewportKey: _timelineViewportKey,
       orderedItemIds: _orderedItemIds,
     );
+    unawaited(_completeGroupAfterLevelChange());
+  }
+
+  Future<void> _completeGroupAfterLevelChange() async {
+    await _awaitLayoutAndRestoration();
+    if (!mounted) return;
+    if (_timelineTransitioning) {
+      _completeAfterTransition = true;
+      return;
+    }
+
+    _requestGroupCompletion(
+      _currentGroupCompletion(context.read<DriveState>()),
+    );
+  }
+
+  void _capturePaginationTarget() {
+    if (!mounted) return;
+    _pendingPaginationTarget =
+        _currentGroupCompletion(context.read<DriveState>());
+  }
+
+  void _continuePaginationTarget() {
+    final target = _pendingPaginationTarget;
+    _pendingPaginationTarget = null;
+    if (!mounted || target == null) return;
+
+    final state = context.read<DriveState>();
+    _requestGroupCompletion(
+      target.reevaluate(allItems: state.driveItems, hasMore: state.hasMore),
+    );
+  }
+
+  DriveTimelineGroupCompletion _currentGroupCompletion(DriveState state) {
+    final filteredItems =
+        state.driveItems.where(_matchesFilter).toList(growable: false);
+    final projection = DriveTimelineProjection.fromItems(filteredItems);
+    final selectedDayKey = timelineController.level == DriveTimelineLevel.photos
+        ? _contextManager.dayGroupFor(projection.dailyGroups)?.key
+        : null;
+
+    return DriveTimelineGroupCompletion.evaluate(
+      level: timelineController.level,
+      filteredProjection: projection,
+      allItems: state.driveItems,
+      selectedDayKey: selectedDayKey,
+      hasMore: state.hasMore,
+    );
+  }
+
+  void _requestGroupCompletion(DriveTimelineGroupCompletion completion) {
+    if (!mounted || !completion.needsMore) return;
+    if (_completingTimelineGroup) {
+      _queuedGroupCompletion = completion;
+      return;
+    }
+
+    final state = context.read<DriveState>();
+    if (state.isLoadingMore) return;
+    unawaited(_completeGroup(state, completion));
+  }
+
+  Future<void> _completeGroup(
+    DriveState state,
+    DriveTimelineGroupCompletion target,
+  ) async {
+    _completingTimelineGroup = true;
+    final level = target.level;
+    final filter = _filter;
+    var completion = target;
+    _contextManager.capture(viewportKey: _timelineViewportKey);
+
+    try {
+      while (mounted && completion.needsMore) {
+        if (timelineController.level != level || _filter != filter) break;
+        if (state.isLoadingMore) break;
+
+        final loadedCount = state.driveItems.length;
+        await state.loadMore();
+        if (!mounted) break;
+        if (state.driveItems.length <= loadedCount) break;
+
+        completion = completion.reevaluate(
+          allItems: state.driveItems,
+          hasMore: state.hasMore,
+        );
+        _contextManager.restore(
+          scrollController: timelineScrollController,
+          viewportKey: _timelineViewportKey,
+          orderedItemIds: _orderedItemIds,
+        );
+        await _awaitLayoutAndRestoration();
+      }
+    } finally {
+      _completingTimelineGroup = false;
+      final queued = _queuedGroupCompletion;
+      _queuedGroupCompletion = null;
+      if (mounted && queued != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _requestGroupCompletion(queued);
+        });
+        WidgetsBinding.instance.ensureVisualUpdate();
+      }
+    }
   }
 
   void _handlePinchZoomIn() {
@@ -113,8 +225,15 @@ class DriveScreenState extends State<DriveScreen>
     } finally {
       if (mounted) {
         setState(() => _timelineTransitioning = false);
+        if (_completeAfterTransition) {
+          _completeAfterTransition = false;
+          _requestGroupCompletion(
+            _currentGroupCompletion(context.read<DriveState>()),
+          );
+        }
       } else {
         _timelineTransitioning = false;
+        _completeAfterTransition = false;
       }
     }
   }

@@ -28,6 +28,13 @@ class DriveTimelineProjection {
       dailyGroups: _group(ordered, _dayKey, _dayStart),
     );
   }
+
+  static DateTime localCreatedAt(DriveItem item) =>
+      DateTime.parse(item.createdAt).toLocal();
+
+  static String monthKeyFor(DateTime date) => _monthKey(date);
+
+  static String dayKeyFor(DateTime date) => _dayKey(date);
 }
 
 class _DatedItem {
@@ -41,7 +48,7 @@ class _DatedItem {
 List<_DatedItem> _orderedByLocalCreatedAt(List<DriveItem> items) {
   final dated = <_DatedItem>[
     for (var i = 0; i < items.length; i++)
-      _DatedItem(items[i], DateTime.parse(items[i].createdAt).toLocal(), i),
+      _DatedItem(items[i], DriveTimelineProjection.localCreatedAt(items[i]), i),
   ];
   dated.sort((a, b) {
     final byCreated = b.localCreatedAt.compareTo(a.localCreatedAt);

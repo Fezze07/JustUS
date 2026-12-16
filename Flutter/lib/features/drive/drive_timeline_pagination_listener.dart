@@ -10,6 +10,9 @@ class DriveTimelinePaginationListener {
     required DriveState state,
     required bool Function() isMounted,
     this.threshold = defaultThreshold,
+    this.isBlocked,
+    this.onPageStarting,
+    this.onPageSettled,
   })  : assert(threshold > 0),
         _scrollController = scrollController,
         _state = state,
@@ -20,6 +23,9 @@ class DriveTimelinePaginationListener {
   static const double defaultThreshold = 600;
 
   final double threshold;
+  final bool Function()? isBlocked;
+  final void Function()? onPageStarting;
+  final void Function()? onPageSettled;
   final ScrollController _scrollController;
   final DriveState _state;
   final bool Function() _isMounted;
@@ -33,6 +39,7 @@ class DriveTimelinePaginationListener {
 
   void _maybeLoadMore() {
     if (_disposed || !_isMounted()) return;
+    if (isBlocked?.call() ?? false) return;
     if (_requesting || _state.isLoadingMore || !_state.hasMore) return;
     if (!_scrollController.hasClients) return;
 
@@ -44,6 +51,7 @@ class DriveTimelinePaginationListener {
 
   Future<void> _requestPage() async {
     if (_disposed || !_isMounted() || _requesting) return;
+    if (isBlocked?.call() ?? false) return;
     if (_state.isLoadingMore || !_state.hasMore) return;
 
     _requesting = true;
@@ -53,6 +61,7 @@ class DriveTimelinePaginationListener {
         : null;
 
     try {
+      onPageStarting?.call();
       await _state.loadMore();
     } finally {
       _requesting = false;
@@ -60,6 +69,7 @@ class DriveTimelinePaginationListener {
 
     if (_disposed || !_isMounted()) return;
     if (_state.driveItems.length <= loadedCount) return;
+    onPageSettled?.call();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_disposed || !_isMounted()) return;

@@ -167,6 +167,24 @@ Future<void> _pumpUntil(WidgetTester tester, bool Function() done) async {
   expect(done(), isTrue, reason: 'Condition not met');
 }
 
+/// Pumps through a progressive page load that started outside `runAsync`.
+///
+/// The loading indicator animates while `isLoadingMore` is true, so
+/// `pumpAndSettle` cannot settle until the real storage work behind the page has
+/// completed.
+Future<void> _settleProgressiveLoad(
+  WidgetTester tester,
+  DriveState state,
+) async {
+  final stopwatch = Stopwatch()..start();
+  while (stopwatch.elapsed < const Duration(seconds: 10)) {
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
+    await tester.pump();
+    if (!state.isLoadingMore && !tester.binding.hasScheduledFrame) return;
+  }
+}
+
 DriveScreenState _screen(WidgetTester tester) =>
     tester.state<DriveScreenState>(find.byType(DriveScreen));
 
@@ -441,6 +459,7 @@ void main() {
       } else if (level == DriveTimelineLevel.photos) {
         _controller(tester).zoomIn();
       }
+      await _settleProgressiveLoad(tester, app.state);
       await tester.pumpAndSettle();
       expect(_controller(tester).level, level);
 

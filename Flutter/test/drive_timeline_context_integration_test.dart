@@ -121,6 +121,24 @@ ScrollController _scroll(WidgetTester tester) =>
 DriveTimelineController _controller(WidgetTester tester) =>
     _screen(tester).timelineController;
 
+/// Pumps through a progressive page load that started outside `runAsync`.
+///
+/// The loading indicator animates while `isLoadingMore` is true, so
+/// `pumpAndSettle` cannot settle until the real storage work behind the page has
+/// completed.
+Future<void> _settleProgressiveLoad(
+  WidgetTester tester,
+  DriveState state,
+) async {
+  final stopwatch = Stopwatch()..start();
+  while (stopwatch.elapsed < const Duration(seconds: 10)) {
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
+    await tester.pump();
+    if (!state.isLoadingMore && !tester.binding.hasScheduledFrame) return;
+  }
+}
+
 double _viewportTop(WidgetTester tester) =>
     tester.getTopLeft(find.byType(CustomScrollView)).dy;
 
@@ -355,6 +373,7 @@ void main() {
       await state.initialLoad();
       await settleMicrotasks();
     });
+    await _settleProgressiveLoad(tester, state);
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
