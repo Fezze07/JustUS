@@ -7,10 +7,15 @@
 
 // Must be set before config/env.js is first required.
 process.env.SENTRY_BACKEND_DSN = "https://public@example.com/1";
-process.env.SENTRY_RELEASE = `justus-backend@${"a".repeat(40)}`;
 
 const path = require("path");
-const { spawn } = require("child_process");
+const { execFileSync, spawn } = require("child_process");
+
+const REPO_ROOT = path.join(__dirname, "..", "..");
+const HEAD_SHA = execFileSync("git", ["rev-parse", "HEAD"], {
+  cwd: REPO_ROOT,
+  encoding: "utf8",
+}).trim();
 
 const express = require("express");
 const request = require("supertest");
@@ -90,8 +95,7 @@ test("initializes from the configured DSN with PII and request data disabled", (
   const options = Sentry.getClient().getOptions();
 
   expect(options.dsn).toBe(process.env.SENTRY_BACKEND_DSN);
-  expect(options.release).toBe(process.env.SENTRY_RELEASE);
-  expect(options.release).toMatch(/^justus-backend@[0-9a-f]{40}$/);
+  expect(options.release).toBe(`justus-backend@${HEAD_SHA}`);
   expect(options.environment).toBe("test");
   expect(options.sendDefaultPii).toBe(false);
   expect(options.dataCollection).toMatchObject({
@@ -166,7 +170,7 @@ test("an unhandled rejection still exits the process", async () => {
 
 test("a missing DSN disables reporting without failing startup", async () => {
   const result = await runChild(`
-    delete process.env.SENTRY_BACKEND_DSN;
+    process.env.SENTRY_BACKEND_DSN = "";
     const { initSentry } = require("./core/sentry");
     initSentry();
     console.log("started");
@@ -177,10 +181,24 @@ test("a missing DSN disables reporting without failing startup", async () => {
   expect(result.stderr).toContain("SENTRY_BACKEND_DSN not set");
 }, 15_000);
 
-test("a missing release omits release tagging without failing startup", async () => {
+test("release comes from the checked-out commit, not GITHUB_SHA", async () => {
   const result = await runChild(`
-    delete process.env.SENTRY_RELEASE;
     process.env.GITHUB_SHA = "0123456789abcdef0123456789abcdef01234567";
+    const Sentry = require("@sentry/node");
+    const { initSentry } = require("./core/sentry");
+    initSentry({ beforeSend: () => null });
+    const release = Sentry.getClient().getOptions().release;
+    console.log("release:" + (release || "unset"));
+  `);
+
+  expect(result.code).toBe(0);
+  expect(result.stdout).toContain(`release:justus-backend@${HEAD_SHA}`);
+}, 15_000);
+
+test("no git commit omits release tagging and ignores GITHUB_SHA", async () => {
+  const result = await runChild(`
+    process.env.GITHUB_SHA = "0123456789abcdef0123456789abcdef01234567";
+    process.env.PATH = "";
     const Sentry = require("@sentry/node");
     const { initSentry } = require("./core/sentry");
     initSentry({ beforeSend: () => null });

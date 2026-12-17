@@ -25,7 +25,6 @@ jobs:
         with:
           node-version: 22
       - run: node --test scripts/release/release-android.test.js
-      - run: node --test scripts/release/sentry-backend-release.test.js
 
   backend:
     name: Backend (lint + tests)

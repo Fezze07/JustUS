@@ -19,8 +19,8 @@ The application initialization sequence follows a strict synchronous-to-asynchro
    └── Exposes lazy getters for backend modules avoiding circular dependency deadlocks
 4. Crash Reporting Initialization (core/sentry.js: initSentry())
    └── Sentry.init: DSN from SENTRY_BACKEND_DSN (empty disables), release from
-       optional SENTRY_RELEASE (justus-backend@<FULL_COMMIT_SHA>, omitted when
-       empty), environment from NODE_ENV, no PII, no request body/headers/cookies/
+       justus-backend@<checked-out commit>, omitted when git is unavailable),
+       environment from NODE_ENV, no PII, no request body/headers/cookies/
        query, strict unhandled rejections
 5. Express App Instantiation (app.js: createApp())
    ├── Disable 'x-powered-by'
@@ -43,7 +43,7 @@ The application initialization sequence follows a strict synchronous-to-asynchro
    └── features/notifications/notificationWorker.js: startNotificationWorker() — immediate outbox drain + 5s poll + microtask wakeup
 ```
 
-Sentry is initialized once, between the barrel import and `createApp()`. Its Express integration is deliberately replaced by `setupSentryErrorHandler(app)`, registered after every route and immediately before `errorHandler`: it captures a thrown 5xx error exactly once and calls `next(err)`, so the existing error response and Supabase logging are unchanged. 4xx `AppError`s and body-parser errors are skipped by the integration's default status rule (`status >= 500`). The Sentry middleware is a no-op when `SENTRY_BACKEND_DSN` is empty, and a missing or invalid value only logs a warning at startup. Runtime release tagging comes from the optional `SENTRY_RELEASE` (documented in [`.env.example`](file:///f:/JustUS/.env.example)) and must be the exact `justus-backend@<FULL_COMMIT_SHA>` for the commit running in production; an absent or empty value passes an explicit empty `release` (suppressing the SDK's automatic detection from CI commit variables such as `GITHUB_SHA`) without affecting startup, and an SDK initialization failure is caught and logged. The Backend runtime never reads or requires `SENTRY_AUTH_TOKEN`.
+Sentry is initialized once, between the barrel import and `createApp()`. Its Express integration is deliberately replaced by `setupSentryErrorHandler(app)`, registered after every route and immediately before `errorHandler`: it captures a thrown 5xx error exactly once and calls `next(err)`, so the existing error response and Supabase logging are unchanged. 4xx `AppError`s and body-parser errors are skipped by the integration's default status rule (`status >= 500`). The Sentry middleware is a no-op when `SENTRY_BACKEND_DSN` is empty, and a missing or invalid value only logs a warning at startup. Runtime release tagging is derived at startup from the checked-out git commit as `justus-backend@<FULL_COMMIT_SHA>`; when git is unavailable it passes an explicit empty `release` (suppressing the SDK's automatic detection from CI commit variables such as `GITHUB_SHA`) without affecting startup, and an SDK initialization failure is caught and logged. The Backend runtime never reads or requires `SENTRY_AUTH_TOKEN`.
 
 [`sentry-backend-release.yml`](file:///f:/JustUS/.github/workflows/sentry-backend-release.yml) runs on pushes to `main`, creates and finalizes the matching `justus-backend@<FULL_COMMIT_SHA>` release on the Backend Sentry project using `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and `SENTRY_BACKEND_PROJECT` (mapped to the CLI's `SENTRY_PROJECT`), associates commits with `--auto` (falling back to `--local`), and records a `production` deploy under the assumption that `main` matches the running production Backend. It never deploys or modifies the server. See [Backend Sentry release workflow](file:///f:/JustUS/docs/backend/error-handling/doc.md#backend-sentry-release-workflow) for the required settings, fallback and deployment assumption.
 

@@ -23,14 +23,6 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Generate backend Sentry release identifier
-        id: release
-        env:
-          GITHUB_SHA: ${{ github.sha }}
-        run: node scripts/release/sentry-backend-release.js release-id
       - name: Install pinned Sentry CLI
         run: npm install --global @sentry/cli@4.8.0
       - name: Create and finalize backend Sentry release
@@ -38,7 +30,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ vars.SENTRY_BACKEND_PROJECT }}
-          RELEASE: ${{ steps.release.outputs.release }}
+          RELEASE: justus-backend@${{ github.sha }}
           COMMIT_SHA: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
         run: |

@@ -4,10 +4,27 @@
 // Usage: initSentry() at the top of index.js, then setupSentryErrorHandler(app)
 // in createApp() after the routes and before the app's own errorHandler.
 
+const path = require("path");
+const { execFileSync } = require("child_process");
 const Sentry = require("@sentry/node");
 const { env } = require("../all_imports");
 
 const CLOSE_TIMEOUT_MS = 2_000;
+
+// The backend always runs from a git checkout, so the release follows the
+// checked-out commit without rewriting .env on every deploy.
+function detectGitSentryRelease() {
+  try {
+    const sha = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: path.join(__dirname, "..", ".."),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return /^[0-9a-f]{40}$/.test(sha) ? `justus-backend@${sha}` : "";
+  } catch {
+    return "";
+  }
+}
 
 // Replaced defaults:
 // - Express: its channel hook captures at throw time, which would duplicate the
@@ -44,7 +61,7 @@ function initSentry(overrides = {}) {
     Sentry.init({
       dsn,
       environment: env.nodeEnv,
-      release: env.sentryRelease || "",
+      release: detectGitSentryRelease(),
       sendDefaultPii: false,
       dataCollection: {
         userInfo: false,
