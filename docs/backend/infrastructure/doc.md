@@ -18,9 +18,10 @@ The application initialization sequence follows a strict synchronous-to-asynchro
 3. Barrel Import Resolution (all_imports.js)
    └── Exposes lazy getters for backend modules avoiding circular dependency deadlocks
 4. Crash Reporting Initialization (core/sentry.js: initSentry())
-   └── Sentry.init: DSN from SENTRY_BACKEND_DSN (empty disables), environment from
-       NODE_ENV, no PII, no request body/headers/cookies/query, strict unhandled
-       rejections
+   └── Sentry.init: DSN from SENTRY_BACKEND_DSN (empty disables), release from
+       optional SENTRY_RELEASE (justus-backend@<FULL_COMMIT_SHA>, omitted when
+       empty), environment from NODE_ENV, no PII, no request body/headers/cookies/
+       query, strict unhandled rejections
 5. Express App Instantiation (app.js: createApp())
    ├── Disable 'x-powered-by'
    ├── Set 'trust proxy' (env.trustProxy = 1)
@@ -42,7 +43,7 @@ The application initialization sequence follows a strict synchronous-to-asynchro
    └── features/notifications/notificationWorker.js: startNotificationWorker() — immediate outbox drain + 5s poll + microtask wakeup
 ```
 
-Sentry is initialized once, between the barrel import and `createApp()`. Its Express integration is deliberately replaced by `setupSentryErrorHandler(app)`, registered after every route and immediately before `errorHandler`: it captures a thrown 5xx error exactly once and calls `next(err)`, so the existing error response and Supabase logging are unchanged. 4xx `AppError`s and body-parser errors are skipped by the integration's default status rule (`status >= 500`). The Sentry middleware is a no-op when `SENTRY_BACKEND_DSN` is empty, and a missing or invalid value only logs a warning at startup.
+Sentry is initialized once, between the barrel import and `createApp()`. Its Express integration is deliberately replaced by `setupSentryErrorHandler(app)`, registered after every route and immediately before `errorHandler`: it captures a thrown 5xx error exactly once and calls `next(err)`, so the existing error response and Supabase logging are unchanged. 4xx `AppError`s and body-parser errors are skipped by the integration's default status rule (`status >= 500`). The Sentry middleware is a no-op when `SENTRY_BACKEND_DSN` is empty, and a missing or invalid value only logs a warning at startup. Runtime release tagging comes from the optional `SENTRY_RELEASE` (documented in [`.env.example`](file:///f:/JustUS/.env.example)) and must be the exact `justus-backend@<FULL_COMMIT_SHA>` for the commit running in production; an absent or empty value omits `release` without affecting startup, and an SDK initialization failure is caught and logged. The Backend runtime never reads or requires `SENTRY_AUTH_TOKEN`.
 
 Request data is reduced to the method and URL (query string stripped): request headers, cookies, body, query parameters, IP/user info and stack-frame variables are not sent (`sendDefaultPii: false`, `dataCollection` all off, `RequestData` integration configured with every `include` flag false). `OnUnhandledRejection` is configured with `mode: "strict"`, so an unhandled rejection is reported and then exits the process with code 1, as Node does by default; the default warning-only mode would keep the process running. `closeSentry()` runs after the server and background workers have stopped, flushing pending events (2 s cap) before `process.exit(0)`; the existing 5 s force-exit timer still bounds a stuck shutdown.
 

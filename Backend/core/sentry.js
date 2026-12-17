@@ -44,6 +44,7 @@ function initSentry(overrides = {}) {
     Sentry.init({
       dsn,
       environment: env.nodeEnv,
+      ...(env.sentryRelease ? { release: env.sentryRelease } : {}),
       sendDefaultPii: false,
       dataCollection: {
         userInfo: false,

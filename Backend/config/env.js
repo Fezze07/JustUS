@@ -42,6 +42,8 @@ const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   // Optional: empty disables Sentry error reporting.
   sentryBackendDsn: process.env.SENTRY_BACKEND_DSN?.trim() ?? "",
+  // Optional: exact release `justus-backend@<FULL_COMMIT_SHA>`, empty omits it.
+  sentryRelease: process.env.SENTRY_RELEASE?.trim() ?? "",
   dataDir: requireNonEmpty(process.env.JUSTUS_DATA_DIR, "JUSTUS_DATA_DIR"),
   port: parseNumber(process.env.PORT, 5001),
   trustProxy: parseNumber(process.env.TRUST_PROXY, 1),

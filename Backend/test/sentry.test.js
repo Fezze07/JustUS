@@ -7,6 +7,7 @@
 
 // Must be set before config/env.js is first required.
 process.env.SENTRY_BACKEND_DSN = "https://public@example.com/1";
+process.env.SENTRY_RELEASE = `justus-backend@${"a".repeat(40)}`;
 
 const path = require("path");
 const { spawn } = require("child_process");
@@ -89,6 +90,8 @@ test("initializes from the configured DSN with PII and request data disabled", (
   const options = Sentry.getClient().getOptions();
 
   expect(options.dsn).toBe(process.env.SENTRY_BACKEND_DSN);
+  expect(options.release).toBe(process.env.SENTRY_RELEASE);
+  expect(options.release).toMatch(/^justus-backend@[0-9a-f]{40}$/);
   expect(options.environment).toBe("test");
   expect(options.sendDefaultPii).toBe(false);
   expect(options.dataCollection).toMatchObject({
@@ -172,4 +175,33 @@ test("a missing DSN disables reporting without failing startup", async () => {
   expect(result.code).toBe(0);
   expect(result.stdout).toContain("started");
   expect(result.stderr).toContain("SENTRY_BACKEND_DSN not set");
+}, 15_000);
+
+test("a missing release omits release tagging without failing startup", async () => {
+  const result = await runChild(`
+    delete process.env.SENTRY_RELEASE;
+    const Sentry = require("@sentry/node");
+    const { initSentry } = require("./core/sentry");
+    initSentry({ beforeSend: () => null });
+    console.log("release:" + (Sentry.getClient().getOptions().release ?? "unset"));
+  `);
+
+  expect(result.code).toBe(0);
+  expect(result.stdout).toContain("release:unset");
+}, 15_000);
+
+test("a Sentry initialization failure does not prevent startup", async () => {
+  const result = await runChild(`
+    const Sentry = require("@sentry/node");
+    Sentry.init = () => {
+      throw new Error("sdk boom");
+    };
+    const { initSentry } = require("./core/sentry");
+    initSentry();
+    console.log("started");
+  `);
+
+  expect(result.code).toBe(0);
+  expect(result.stdout).toContain("started");
+  expect(result.stderr).toContain("[sentry] init failed: sdk boom");
 }, 15_000);
