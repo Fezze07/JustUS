@@ -1725,6 +1725,7 @@
   - Existing slider and Timeline tests pass.
 
 ### 42.18 Require a Non-Null Drive Item Creation Timestamp (🟡 MEDIUM)
+- [x] **Status: ✅ FIXED (2026-12-17, on `dev`)** — Declared `public.drive_items.created_at` as `timestamp with time zone NOT NULL DEFAULT now()` in `supabase/schemas/public/tables/drive_items.sql:9` (no backfill, no separate migration file; `DEFAULT now()` and the upload/write contract are unchanged). Added `supabase/test/drive_items_created_at_not_null.test.sql` pinning the column nullability/default plus an omitted-insert default and explicit-`NULL` rejection (`23502`), and updated `docs/supabase/schema/doc.md` and `docs/features/shared-drive/doc.md` to state the required creation timestamp for Timeline grouping. · **Verification**: remote pre-check showed `created_at` nullable with 0 NULL rows; applied `ALTER TABLE public.drive_items ALTER COLUMN created_at SET NOT NULL` to the linked project with `npx supabase@3.4.0 db query --remote --yes …`; live `information_schema` reports `is_nullable=NO` and `column_default=now()`; `supabase/test/drive_items_created_at_not_null.test.sql` passed on the remote; `supabase/test/media_complete_drive_upload.test.sql` passed on the remote; `node scripts/db/generate_pgdelta_manifest.js --check` up to date. · **Residual**: no local `psql` run was possible (remote only); no existing rows were modified or backfilled.
 - **Dependencies:**
   - 42.1 — Add the Drive Timeline Date Projection.
 - **Sources:**

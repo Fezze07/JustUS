@@ -6,7 +6,7 @@ CREATE TABLE "public"."drive_items" (
   "mime_type"      character varying(100),
   "size"           bigint,
   "metadata"       jsonb,
-  "created_at"     timestamp with time zone DEFAULT now(),
+  "created_at"     timestamp with time zone NOT NULL DEFAULT now(),
   "updated_at"     timestamp with time zone DEFAULT now(),
   "deleted_at"     timestamp with time zone,
   "partnership_id" integer,
