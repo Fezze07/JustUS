@@ -196,12 +196,12 @@ The utilities covered include:
 
 * **Responsibility**: Custom HTTP client interceptor extending `http.BaseClient`. Inspects outgoing requests, formats route endpoints (with special parsing for Supabase REST, RPC, Auth, and Storage URLs), logs execution duration through `AnsiLogger`, and emits one privacy-safe Sentry HTTP performance span per request (time-to-response-headers; see [HTTP Performance Spans](file:///f:/JustUS/docs/app/architecture/doc.md#http-performance-spans-sentry)).
 * **API**:
-  - `LoggingHttpClient(http.Client inner, {required String tag})`
+  - `LoggingHttpClient(http.Client inner, {required String tag, HttpTelemetry? telemetry})`
   - `Future<http.StreamedResponse> send(http.BaseRequest request)` (Overridden)
-* **Dependencies**: `package:http/http.dart`, `sentry_flutter` (streaming spans and attributes), `AnsiLogger`.
+* **Dependencies**: `package:http/http.dart`, `sentry_flutter` (streaming spans and attributes), `AnsiLogger`. `HttpTelemetry`/`HttpTelemetrySpan` are the testable telemetry seam; the default implementation wraps Sentry.
 * **Callers**: Instantiated in `SupabaseService` ([`supabase_service.dart:27`](file:///f:/JustUS/Flutter/lib/core/network/supabase_service.dart#L27)) and `ApiService` ([`api_service.dart:91`](file:///f:/JustUS/Flutter/lib/core/network/api_service.dart#L91)).
 * **Expected Usage**: Wraps underlying `http.Client` to provide visibility into network activity; recorded span data is limited to `service.category`, `http.request.method`, normalized `http.route`, `http.response.status_code`, `http.time_to_headers_ms` and `http.outcome`. Raw URLs, query strings, headers, bodies, tokens, keys, signed URLs, path identifiers, formatted request descriptions and exception messages are never attached.
-* **Error Behavior**: Catches network exceptions during `_inner.send()`, logs failure duration and exception details via `AnsiLogger.error()`, marks the span `error` with outcome `internal_error`, and rethrows the caught error unchanged. HTTP responses with status >= 400 are marked `error` with outcome `http_error`.
+* **Error Behavior**: Catches network exceptions during `_inner.send()`, logs failure duration and exception details via `AnsiLogger.error()`, marks the span `error` with outcome `internal_error`, and rethrows the caught error unchanged. HTTP responses with status >= 400 are marked `error` with outcome `http_error`. Sentry span creation, attribute/status recording and ending failures are swallowed independently, so the request runs exactly once and its response or original exception is preserved even when telemetry is broken.
 * **Lifecycle Assumptions**: Delegates actual transport execution to inner `http.Client`; the span ends when response headers arrive and does not cover response-body consumption.
 
 ---

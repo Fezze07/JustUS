@@ -24,7 +24,7 @@ android {
 
     defaultConfig {
         applicationId = "com.fezze.justus"
-        minSdk = flutter.minSdkVersion
+        minSdk = 24
         targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName

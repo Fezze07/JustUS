@@ -2,11 +2,61 @@ import 'package:http/http.dart' as http;
 import 'package:justus/all_imports.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
+abstract interface class HttpTelemetrySpan {
+  void setAttributes(Map<String, SentryAttribute> attributes);
+  void setStatus(SentrySpanStatusV2 status);
+  void end();
+}
+
+abstract interface class HttpTelemetry {
+  HttpTelemetrySpan? startSpan(
+    String name, {
+    required Map<String, SentryAttribute> attributes,
+  });
+}
+
+class _SentryHttpTelemetry implements HttpTelemetry {
+  const _SentryHttpTelemetry();
+
+  @override
+  HttpTelemetrySpan? startSpan(
+    String name, {
+    required Map<String, SentryAttribute> attributes,
+  }) =>
+      _SentryHttpTelemetrySpan(
+        Sentry.startInactiveSpan(name, attributes: attributes),
+      );
+}
+
+class _SentryHttpTelemetrySpan implements HttpTelemetrySpan {
+  _SentryHttpTelemetrySpan(this._span);
+
+  final SentrySpanV2 _span;
+
+  @override
+  void setAttributes(Map<String, SentryAttribute> attributes) {
+    _span.setAttributes(attributes);
+  }
+
+  @override
+  void setStatus(SentrySpanStatusV2 status) {
+    _span.status = status;
+  }
+
+  @override
+  void end() {
+    _span.end();
+  }
+}
+
 class LoggingHttpClient extends http.BaseClient {
   final http.Client _inner;
   final String _tag;
+  final HttpTelemetry _telemetry;
 
-  LoggingHttpClient(this._inner, {required String tag}) : _tag = tag;
+  LoggingHttpClient(this._inner, {required String tag, HttpTelemetry? telemetry})
+      : _tag = tag,
+        _telemetry = telemetry ?? const _SentryHttpTelemetry();
 
   static final _supabaseSegment = RegExp(r'^[a-z][a-z0-9_]{0,39}$');
   static final _methodPattern = RegExp(r'^[A-Z]{1,10}$');
@@ -162,44 +212,87 @@ class LoggingHttpClient extends http.BaseClient {
 
     _logRequest('---> $description started...');
 
-    final span = Sentry.startInactiveSpan(
-      '$method $route',
-      attributes: {
-        'service.category': SentryAttribute.string(_serviceCategory()),
-        'http.request.method': SentryAttribute.string(method),
-        'http.route': SentryAttribute.string(route),
-      },
-    );
+    final span = _startSpan('$method $route', {
+      'service.category': SentryAttribute.string(_serviceCategory()),
+      'http.request.method': SentryAttribute.string(method),
+      'http.route': SentryAttribute.string(route),
+    });
 
     try {
       final response = await _inner.send(request);
       stopwatch.stop();
-      span.setAttributes({
-        'http.response.status_code': SentryAttribute.int(response.statusCode),
-        'http.outcome': SentryAttribute.string(
-            response.statusCode >= 400 ? 'http_error' : 'success'),
-        'http.time_to_headers_ms':
-            SentryAttribute.int(stopwatch.elapsedMilliseconds),
-      });
-      if (response.statusCode >= 400) {
-        span.status = SentrySpanStatusV2.error;
-      }
-
+      final elapsed = stopwatch.elapsedMilliseconds;
+      _recordResponse(span, response.statusCode, elapsed);
       _logResponse(
-          '<----- ${response.statusCode} - (${stopwatch.elapsedMilliseconds}ms) $description');
+          '<----- ${response.statusCode} - (${elapsed}ms) $description');
       return response;
     } catch (e) {
       stopwatch.stop();
-      span.setAttributes({
-        'http.outcome': SentryAttribute.string('internal_error'),
-      });
-      span.status = SentrySpanStatusV2.error;
-      _logError(
-          '<----- $description failed (${stopwatch.elapsedMilliseconds}ms): $e');
+      final elapsed = stopwatch.elapsedMilliseconds;
+      _recordError(span);
+      _logError('<----- $description failed (${elapsed}ms): $e');
       rethrow;
     } finally {
-      span.end();
+      _endSpan(span);
     }
+  }
+
+  HttpTelemetrySpan? _startSpan(
+    String name,
+    Map<String, SentryAttribute> attributes,
+  ) {
+    try {
+      return _telemetry.startSpan(name, attributes: attributes);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _recordResponse(
+    HttpTelemetrySpan? span,
+    int statusCode,
+    int elapsedMs,
+  ) {
+    _setAttributes(span, {
+      'http.response.status_code': SentryAttribute.int(statusCode),
+      'http.outcome':
+          SentryAttribute.string(statusCode >= 400 ? 'http_error' : 'success'),
+      'http.time_to_headers_ms': SentryAttribute.int(elapsedMs),
+    });
+    if (statusCode >= 400) {
+      _setStatus(span, SentrySpanStatusV2.error);
+    }
+  }
+
+  void _recordError(HttpTelemetrySpan? span) {
+    _setAttributes(span, {
+      'http.outcome': SentryAttribute.string('internal_error'),
+    });
+    _setStatus(span, SentrySpanStatusV2.error);
+  }
+
+  void _setAttributes(
+    HttpTelemetrySpan? span,
+    Map<String, SentryAttribute> attributes,
+  ) {
+    if (span == null) return;
+    try {
+      span.setAttributes(attributes);
+    } catch (_) {}
+  }
+
+  void _setStatus(HttpTelemetrySpan? span, SentrySpanStatusV2 status) {
+    if (span == null) return;
+    try {
+      span.setStatus(status);
+    } catch (_) {}
+  }
+
+  void _endSpan(HttpTelemetrySpan? span) {
+    if (span == null) return;
+    try {
+      span.end();
+    } catch (_) {}
   }
 
   void _logRequest(String message) {

@@ -39,10 +39,70 @@ class _FakeInnerClient extends http.BaseClient {
   _FakeInnerClient(this.onSend);
 
   final Future<http.StreamedResponse> Function(http.BaseRequest request) onSend;
+  int sendCount = 0;
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) =>
-      onSend(request);
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    sendCount++;
+    return onSend(request);
+  }
+}
+
+class _FakeTelemetrySpan implements HttpTelemetrySpan {
+  _FakeTelemetrySpan({
+    this.throwOnAttributes = false,
+    this.throwOnStatus = false,
+    this.throwOnEnd = false,
+  });
+
+  final bool throwOnAttributes;
+  final bool throwOnStatus;
+  final bool throwOnEnd;
+  final Map<String, Object?> attributes = {};
+  SentrySpanStatusV2? status;
+  int attributeCalls = 0;
+  int statusCalls = 0;
+  int endCalls = 0;
+
+  @override
+  void setAttributes(Map<String, SentryAttribute> values) {
+    attributeCalls++;
+    if (throwOnAttributes) throw StateError('attributes failed');
+    for (final entry in values.entries) {
+      attributes[entry.key] = entry.value.value;
+    }
+  }
+
+  @override
+  void setStatus(SentrySpanStatusV2 value) {
+    statusCalls++;
+    if (throwOnStatus) throw StateError('status failed');
+    status = value;
+  }
+
+  @override
+  void end() {
+    endCalls++;
+    if (throwOnEnd) throw StateError('end failed');
+  }
+}
+
+class _FakeTelemetry implements HttpTelemetry {
+  _FakeTelemetry({this.throwOnStart = false, this.span});
+
+  final bool throwOnStart;
+  final _FakeTelemetrySpan? span;
+  int startCalls = 0;
+
+  @override
+  HttpTelemetrySpan? startSpan(
+    String name, {
+    required Map<String, SentryAttribute> attributes,
+  }) {
+    startCalls++;
+    if (throwOnStart) throw StateError('start failed');
+    return span;
+  }
 }
 
 void main() {
@@ -326,5 +386,144 @@ void main() {
       expect(span.text, isNot(contains('access-token-secret')));
       expect(span.text, isNot(contains('header-apikey-secret')));
     }
+  });
+
+  group('telemetry failure isolation', () {
+    http.Request getRequest() => http.Request(
+          'GET',
+          Uri.parse('https://justus.example/api/v1/app-version'),
+        );
+
+    test('span creation failure still sends successful request once',
+        () async {
+      final inner = _FakeInnerClient((request) async =>
+          http.StreamedResponse(const Stream<List<int>>.empty(), 200));
+      final telemetry = _FakeTelemetry(throwOnStart: true);
+      final client = LoggingHttpClient(inner,
+          tag: 'ApiService', telemetry: telemetry);
+
+      final response = await client.send(getRequest());
+
+      expect(response.statusCode, 200);
+      expect(inner.sendCount, 1);
+      expect(telemetry.startCalls, 1);
+    });
+
+    test('span creation failure preserves the underlying exception', () async {
+      const error = SocketException('connection refused');
+      final inner = _FakeInnerClient((request) async => throw error);
+      final telemetry = _FakeTelemetry(throwOnStart: true);
+      final client = LoggingHttpClient(inner,
+          tag: 'ApiService', telemetry: telemetry);
+
+      await expectLater(client.send(getRequest()), throwsA(same(error)));
+      expect(inner.sendCount, 1);
+      expect(telemetry.startCalls, 1);
+    });
+
+    test('attribute recording failure keeps response and sends once', () async {
+      final inner = _FakeInnerClient((request) async =>
+          http.StreamedResponse(const Stream<List<int>>.empty(), 200));
+      final span = _FakeTelemetrySpan(throwOnAttributes: true);
+      final telemetry = _FakeTelemetry(span: span);
+      final client = LoggingHttpClient(inner,
+          tag: 'ApiService', telemetry: telemetry);
+
+      final response = await client.send(getRequest());
+
+      expect(response.statusCode, 200);
+      expect(inner.sendCount, 1);
+      expect(span.attributeCalls, 1);
+      expect(span.endCalls, 1);
+    });
+
+    test('status assignment failure keeps error response and sends once',
+        () async {
+      final inner = _FakeInnerClient((request) async =>
+          http.StreamedResponse(const Stream<List<int>>.empty(), 503));
+      final span = _FakeTelemetrySpan(throwOnStatus: true);
+      final telemetry = _FakeTelemetry(span: span);
+      final client = LoggingHttpClient(inner,
+          tag: 'ApiService', telemetry: telemetry);
+
+      final response = await client.send(getRequest());
+
+      expect(response.statusCode, 503);
+      expect(inner.sendCount, 1);
+      expect(span.statusCalls, 1);
+      expect(span.attributes['http.response.status_code'], 503);
+      expect(span.endCalls, 1);
+    });
+
+    test('span end failure keeps successful response', () async {
+      final inner = _FakeInnerClient((request) async =>
+          http.StreamedResponse(const Stream<List<int>>.empty(), 200));
+      final span = _FakeTelemetrySpan(throwOnEnd: true);
+      final telemetry = _FakeTelemetry(span: span);
+      final client = LoggingHttpClient(inner,
+          tag: 'ApiService', telemetry: telemetry);
+
+      final response = await client.send(getRequest());
+
+      expect(response.statusCode, 200);
+      expect(inner.sendCount, 1);
+      expect(span.endCalls, 1);
+    });
+
+    test('span end failure preserves the underlying exception', () async {
+      const error = SocketException('timed out');
+      final inner = _FakeInnerClient((request) async => throw error);
+      final span = _FakeTelemetrySpan(throwOnEnd: true);
+      final telemetry = _FakeTelemetry(span: span);
+      final client = LoggingHttpClient(inner,
+          tag: 'ApiService', telemetry: telemetry);
+
+      await expectLater(client.send(getRequest()), throwsA(same(error)));
+      expect(inner.sendCount, 1);
+      expect(span.endCalls, 1);
+    });
+
+    test('all telemetry failures keep a successful response and send once',
+        () async {
+      final inner = _FakeInnerClient((request) async =>
+          http.StreamedResponse(const Stream<List<int>>.empty(), 200));
+      final span = _FakeTelemetrySpan(
+        throwOnAttributes: true,
+        throwOnStatus: true,
+        throwOnEnd: true,
+      );
+      final telemetry = _FakeTelemetry(span: span);
+      final client = LoggingHttpClient(inner,
+          tag: 'ApiService', telemetry: telemetry);
+
+      final response = await client.send(getRequest());
+
+      expect(response.statusCode, 200);
+      expect(inner.sendCount, 1);
+      expect(telemetry.startCalls, 1);
+      expect(span.attributeCalls, 1);
+      expect(span.endCalls, 1);
+    });
+
+    test('all telemetry failures preserve the original transport exception',
+        () async {
+      const error = SocketException('offline');
+      final inner = _FakeInnerClient((request) async => throw error);
+      final span = _FakeTelemetrySpan(
+        throwOnAttributes: true,
+        throwOnStatus: true,
+        throwOnEnd: true,
+      );
+      final telemetry = _FakeTelemetry(span: span);
+      final client = LoggingHttpClient(inner,
+          tag: 'ApiService', telemetry: telemetry);
+
+      await expectLater(client.send(getRequest()), throwsA(same(error)));
+      expect(inner.sendCount, 1);
+      expect(telemetry.startCalls, 1);
+      expect(span.attributeCalls, 1);
+      expect(span.statusCalls, 1);
+      expect(span.endCalls, 1);
+    });
   });
 }

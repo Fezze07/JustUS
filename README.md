@@ -67,7 +67,7 @@ Your privacy is our priority.
 ## 🚀 Getting Started
 
 ### 1. Prerequisites
-- [Flutter SDK](https://docs.flutter.dev/get-started/install) (3.x, Dart SDK `>=3.0.0 <4.0.0`)
+- [Flutter SDK](https://docs.flutter.dev/get-started/install) 3.44+ with Dart SDK `>=3.12.0 <4.0.0` (required by `sentry_flutter` 10.8.0); Android API 24+, iOS 15.0+, macOS 12.0+
 - [Node.js](https://nodejs.org/) (v20.19+ / v22 LTS)
 - A [Supabase](https://supabase.com/) project (PostgreSQL + Auth + Realtime) with the schema from `supabase/schemas/**` applied
 - [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) 3.0.0 (hosted database commands use `--remote`; non-interactive writes need `--yes`)
@@ -182,10 +182,12 @@ Run `.github/workflows/release-android.yml` manually from `dev` and supply `min_
 
 The signed release APK is attached as `justus.apk`. Its certificate is checked against the upload keystore, the Flutter Sentry release `justus-flutter@<versionName>+<buildNumber>` is created with matching debug artifacts, and the GitHub Release is created or safely updated. The workflow then writes `$JUSTUS_DATA_DIR/versions/app_version.json` over SSH with host-key verification: the JSON is validated, written to a temporary file in the same directory, atomically replaced and read back. A failed SSH, validation or write leaves the previous metadata untouched. Retries reuse an existing tag/release only when it points to the same commit; a tag pointing elsewhere fails the run.
 
-Required repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `SENTRY_AUTH_TOKEN`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, `SSH_HOST`, `SSH_PORT`, `SSH_USER`, `JUSTUS_DATA_DIR`. Required variables: `SENTRY_ORG`, `SENTRY_FLUTTER_PROJECT`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `TURNSTILE_PUB_SITE_KEY`. Values are never printed; temporary signing and SSH files are removed in an unconditional cleanup step.
+Required repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `SENTRY_AUTH_TOKEN`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, `SSH_HOST`, `SSH_PORT`, `SSH_USER`, `JUSTUS_DATA_DIR`. Required variables: `SENTRY_ORG`, `SENTRY_FLUTTER_PROJECT`, `SENTRY_BACKEND_PROJECT`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `TURNSTILE_PUB_SITE_KEY`. Values are never printed; temporary signing and SSH files are removed in an unconditional cleanup step.
 
 ### Backend Sentry releases
-Pushes to `main` trigger `.github/workflows/sentry-backend-release.yml`, which independently creates and finalizes the Backend Sentry release `justus-backend@<FULL_COMMIT_SHA>` for the pushed commit (`github.sha`), associates commits (`--auto`, falling back to `--local` from full git history), and registers a `production` deploy. It installs pinned `@sentry/cli@4.8.0` and requires the repository secret `SENTRY_AUTH_TOKEN` and variables `SENTRY_ORG` and `SENTRY_BACKEND_PROJECT` (passed to the CLI as `SENTRY_PROJECT`). The workflow only updates Sentry metadata; it never deploys or modifies the Backend. The Backend derives the release `justus-backend@<FULL_COMMIT_SHA>` at startup from its checked-out git commit, so production does not need `.env` edits on deploy. The `production` deploy assumes that a push to `main` is the Backend commit actually running in production. See [docs/backend/error-handling/doc.md](docs/backend/error-handling/doc.md#backend-sentry-release-workflow).
+Pushes to `main` trigger `.github/workflows/sentry-backend-release.yml`, which only manages Sentry metadata. It checks out the exact `github.sha` commit with full history, creates/reuses, associates (`--auto`, falling back to `--local`), and finalizes the Backend Sentry release `justus-backend@<FULL_COMMIT_SHA>` for that SHA. It installs pinned `@sentry/cli@4.8.0`, requires the repository secret `SENTRY_AUTH_TOKEN` and variables `SENTRY_ORG` and `SENTRY_BACKEND_PROJECT` (passed to the CLI as `SENTRY_PROJECT`), and uses `scripts/release/sentry-backend-release.js`.
+
+The workflow does not deploy the Backend: no SSH, no checkout on the server, no `npm ci`, no PM2 restart, no health check and no automatic `production` deploy registration. Production deployment remains handled by the existing GitHub webhook/deploy script. The Backend derives `justus-backend@<FULL_COMMIT_SHA>` at startup from its checked-out git commit, so when the webhook deploys that commit the runtime release matches. Release tooling is covered offline by `node --test scripts/release/sentry-backend-release.test.js` (run by `validate.yml`). See [docs/backend/error-handling/doc.md](docs/backend/error-handling/doc.md#backend-sentry-release-workflow).
 
 ---
 
