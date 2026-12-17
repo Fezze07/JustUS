@@ -52,20 +52,20 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
    - [drive_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart): UI rendering for the three-level Drive Timeline (Days by default, Months and Photos through the controller), category filters over the loaded items (All, Photos, Videos, Audio, PDF, Likes), automatic scroll pagination for additional 30-item pages with a non-interactive bottom loading indicator and a discreet localized retry control when a page fails, progressive temporal-group completion, FAB upload trigger, pull-to-refresh, and upload progress banner. There is no selection mode and no header action.
    - [drive_item_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_item_screen.dart): Full-screen viewer supporting interactive zoom for images (`InteractiveViewer`), video playback from the cached local file (`VideoPlayerController.file`), audio playback from the cached local file (`AudioPlayer.setSourceDeviceFile`), PDF rendering from the cached local file (`pdfx` `PdfView` with page swipe and pinch zoom), the shared emoji picker for reactions, and favorite toggling.
    - [favorites_screen.dart](file:///f:/JustUS/Flutter/lib/features/drive/screens/favorites_screen.dart): Independently paged view of media items marked as favorite by the current user.
-   - [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart): UI-facing state facade for the gallery/favorites screens (messages, selection, upload flag, `realtimeRefreshRevision`); it delegates to [drive_sync_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_sync_coordinator.dart) (30-item drive paging, incremental sync, cache + checkpoints, media eviction), [drive_favorites_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_favorites_coordinator.dart) (independent favorites paging/cache/probe) and [drive_mutation_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_mutation_coordinator.dart) (optimistic deletions/favorites, reactions, R2 upload triggers).
-   - [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart): Interacts with `v_drive_active_items` through explicit, deterministically ordered pages, plus `MediaService`.
-   - [drive_timeline_projection.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_projection.dart): Stateless presentation projection that turns the loaded `DriveItem` collection into reusable monthly (`yyyy-MM`) and daily (`yyyy-MM-dd`) temporal groups for the timeline UI; it never touches repositories, providers, storage or network services.
-   - [drive_timeline_date_formatter.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_date_formatter.dart): Stateless locale-aware formatter for the timeline's month and day headings; it only formats the local dates produced by the projection.
-   - [drive_timeline_controller.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_controller.dart): `ChangeNotifier` that owns the timeline navigation level (`months`, `days`, `photos`) and the one-level zoom transitions; it holds no temporal context or screen state.
-   - [drive_timeline_context_manager.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_context_manager.dart): Continuously captures and restores the visible temporal anchor (stable item ID plus viewport-relative offset) and Photos `selectedDayKey` across Timeline level changes, filters and synchronization updates, using monotonic revision counters (`collectionRevision`, `contextRevision`, `userScrollRevision`, `daySelectionRevision`) to discard stale restores; it stores no items, dates or scroll offsets.
-   - [drive_timeline_pagination_listener.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_pagination_listener.dart): Attaches to the Timeline's existing `ScrollController` and requests the next Drive page through `DriveState.loadMore()` when the remaining scroll extent falls below a configurable threshold; it inspects the pagination outcome, owns an explicit failed state that blocks automatic requests, and exposes a single explicit retry without owning items, offsets or repository access.
-   - [drive_timeline_group_completion.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_group_completion.dart): Read-only decision object that resolves the target period for the active Timeline level and compares it with the oldest globally loaded item to decide whether the visible temporal group is complete; it holds no items, offsets, repositories or caches and never requests pages itself.
-   - [drive_timeline_pinch_detector.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_pinch_detector.dart): Transparent raw-pointer pinch detector around the Timeline content. It recognizes two-or-more-pointer scale changes past a configurable threshold, requests a zoom-in or zoom-out at most once per gesture, resets on release/cancellation and leaves single-pointer scrolling untouched.
-   - [drive_timeline_level_slider.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_level_slider.dart): Compact always-visible zoom rail ordered Months, Days, Photos: a small pill with a minus icon, three dots and a plus icon, no visible text. It reads the selected position directly from `DriveTimelineController.level`, requests transitions through an `onLevelSelected` callback, exposes localized accessible labels and keeps no authoritative level state of its own.
-   - [drive_timeline_thumbnail.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_thumbnail.dart): Stateless timeline cell that renders an item's generated thumbnail through `ProtectedNetworkImage` (image/video) or a static type placeholder; it has no tap, favorite or navigation behavior.
-   - [drive_timeline_months_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_months_view.dart): Sliver-based monthly timeline that renders each projection group with a localized heading, divider and three-column thumbnail grid, forwarding cell taps to the caller.
-   - [drive_timeline_days_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_days_view.dart): Sliver-based daily timeline that renders each projection day group with a localized weekday heading, divider and the same three-column thumbnail grid, forwarding cell taps to the caller.
-   - [drive_timeline_photos_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_photos_view.dart): Sliver-based Photos level that renders the caller-supplied selected day with one localized heading and a two-column grid of larger thumbnails, forwarding cell taps to the caller.
+   - [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/state/drive_state.dart): UI-facing state facade for the gallery/favorites screens (messages, selection, upload flag, `realtimeRefreshRevision`); it delegates to [drive_sync_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/state/drive_sync_coordinator.dart) (30-item drive paging, incremental sync, cache + checkpoints, media eviction), [drive_favorites_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/state/drive_favorites_coordinator.dart) (independent favorites paging/cache/probe) and [drive_mutation_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/state/drive_mutation_coordinator.dart) (optimistic deletions/favorites, reactions, R2 upload triggers).
+   - [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/data/drive_repository.dart): Interacts with `v_drive_active_items` through explicit, deterministically ordered pages, plus `MediaService`.
+   - [drive_timeline_projection.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/drive_timeline_projection.dart): Stateless presentation projection that turns the loaded `DriveItem` collection into reusable monthly (`yyyy-MM`) and daily (`yyyy-MM-dd`) temporal groups for the timeline UI; it never touches repositories, providers, storage or network services.
+   - [drive_timeline_date_formatter.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/drive_timeline_date_formatter.dart): Stateless locale-aware formatter for the timeline's month and day headings; it only formats the local dates produced by the projection.
+   - [drive_timeline_controller.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/drive_timeline_controller.dart): `ChangeNotifier` that owns the timeline navigation level (`months`, `days`, `photos`) and the one-level zoom transitions; it holds no temporal context or screen state.
+   - [drive_timeline_context_manager.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/drive_timeline_context_manager.dart): Continuously captures and restores the visible temporal anchor (stable item ID plus viewport-relative offset) and Photos `selectedDayKey` across Timeline level changes, filters and synchronization updates, using monotonic revision counters (`collectionRevision`, `contextRevision`, `userScrollRevision`, `daySelectionRevision`) to discard stale restores; it stores no items, dates or scroll offsets.
+   - [drive_timeline_pagination_listener.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/drive_timeline_pagination_listener.dart): Attaches to the Timeline's existing `ScrollController` and requests the next Drive page through `DriveState.loadMore()` when the remaining scroll extent falls below a configurable threshold; it inspects the pagination outcome, owns an explicit failed state that blocks automatic requests, and exposes a single explicit retry without owning items, offsets or repository access.
+   - [drive_timeline_group_completion.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/drive_timeline_group_completion.dart): Read-only decision object that resolves the target period for the active Timeline level and compares it with the oldest globally loaded item to decide whether the visible temporal group is complete; it holds no items, offsets, repositories or caches and never requests pages itself.
+   - [drive_timeline_pinch_detector.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/widgets/drive_timeline_pinch_detector.dart): Transparent raw-pointer pinch detector around the Timeline content. It recognizes two-or-more-pointer scale changes past a configurable threshold, requests a zoom-in or zoom-out at most once per gesture, resets on release/cancellation and leaves single-pointer scrolling untouched.
+   - [drive_timeline_level_slider.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/widgets/drive_timeline_level_slider.dart): Compact always-visible zoom rail ordered Months, Days, Photos: a small pill with a minus icon, three dots and a plus icon, no visible text. It reads the selected position directly from `DriveTimelineController.level`, requests transitions through an `onLevelSelected` callback, exposes localized accessible labels and keeps no authoritative level state of its own.
+   - [drive_timeline_thumbnail.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/widgets/drive_timeline_thumbnail.dart): Stateless timeline cell that renders an item's generated thumbnail through `ProtectedNetworkImage` (image/video) or a static type placeholder; it has no tap, favorite or navigation behavior.
+   - [drive_timeline_months_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/widgets/drive_timeline_months_view.dart): Sliver-based monthly timeline that renders each projection group with a localized heading, divider and three-column thumbnail grid, forwarding cell taps to the caller.
+   - [drive_timeline_days_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/widgets/drive_timeline_days_view.dart): Sliver-based daily timeline that renders each projection day group with a localized weekday heading, divider and the same three-column thumbnail grid, forwarding cell taps to the caller.
+   - [drive_timeline_photos_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/widgets/drive_timeline_photos_view.dart): Sliver-based Photos level that renders the caller-supplied selected day with one localized heading and a two-column grid of larger thumbnails, forwarding cell taps to the caller.
    - [media_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart): Orchestrates MIME validation, pre-compression size checks, media compression, presigned URL acquisition, direct HTTP PUT to Cloudflare R2, thumbnail generation/upload for image and video items, and backend upload completion.
    - [compression_service.dart](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart): Performs image compression (~80% quality JPEG), video compression (MediumQuality), video first-frame extraction, and low-res thumbnail generation (~320 px JPEG).
    - [media_cache_manager.dart](file:///f:/JustUS/Flutter/lib/core/media/media_cache_manager.dart): Custom `CacheManager` intercepting R2 storage keys, acquiring fresh signed URLs from backend, and caching media files locally on disk for up to 30 days.
@@ -81,6 +81,19 @@ The Shared Drive serves as a private, shared cloud gallery ("Violet Archive") fo
    - `public.drive_item_reactions`: Stores emoji reactions (`id`, `item_id`, `user_id`, `emoji_id`). The `touch_public_drive_items_from_reaction` trigger bumps the parent `drive_items.updated_at` on every insert, update or delete, so reaction changes move the incremental sync cursor. `touch_drive_item_from_reaction()` is `SECURITY DEFINER` because clients no longer hold `UPDATE` on `drive_items`.
    - `v_drive_active_items`: Security invoker database view returning active (`deleted_at IS NULL`) drive items for the calling user's partnership, joined with user favorites (`is_favorite` boolean) and aggregated emoji reactions (`reactions` JSONB array). This is the gallery/favorites interface.
    - `v_drive_deleted_items`: Security invoker database view returning only soft-deleted tombstones (`deleted_at IS NOT NULL`) for the calling user's partnership, exposing `id`, `partnership_id`, `name`, `metadata`, `updated_at` and `deleted_at` for tombstone reconciliation and media-cache invalidation. It performs no favorite or reaction aggregation.
+
+### Flutter Feature Layout
+
+The Drive feature is grouped by responsibility under `Flutter/lib/features/drive/`:
+
+- `data/`: persistence boundary: `drive_models.dart` (`DriveItem`, tombstones, probe) and `drive_repository.dart` (Supabase pages, mutations, upload/download URLs).
+- `state/`: UI-facing `drive_state.dart` plus its collaborators: `drive_sync_coordinator.dart` (drive paging, cache, sync, tombstones), `drive_favorites_coordinator.dart` (favorites paging/cache) and `drive_mutation_coordinator.dart` (upload, delete, reaction and favorite writes).
+- `timeline/`: Timeline presentation logic: projection, date formatter, level controller, context/anchor manager, group completion and pagination listener.
+- `timeline/widgets/`: Timeline-only slivers and controls: months/days/photos views, thumbnail, pinch detector and level slider.
+- `screens/`: full-screen routes (`drive_screen.dart`, `drive_item_screen.dart`, `favorites_screen.dart`).
+- `widgets/`: shared Drive widgets (`drive_grid_item.dart` for favorites and `drive_upload_progress_banner.dart` for the Drive screen).
+
+All files are consumed through the generated `package:justus/all_imports.dart` barrel; `flutter analyze`, import-hygiene tests and the `drive*` test suite verify the layout.
 
 ---
 
@@ -181,20 +194,20 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
    - Best-effort thumbnail failures are logged without failing the upload; the `notification` line reports the backend-owned `notification_enqueued` flag. Signed URLs, credentials and file contents are never logged.
 
 6. **Realtime Sync & Partner Notification**
-   - File: [drive_realtime_handler.dart](file:///f:/JustUS/Flutter/lib/core/realtime/handlers/drive_realtime_handler.dart), [drive_tombstone_batch.dart](file:///f:/JustUS/Flutter/lib/core/realtime/drive_tombstone_batch.dart) & [drive_repository.dart:73-78](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L73-L78)
+   - File: [drive_realtime_handler.dart](file:///f:/JustUS/Flutter/lib/core/realtime/handlers/drive_realtime_handler.dart), [drive_tombstone_batch.dart](file:///f:/JustUS/Flutter/lib/core/realtime/drive_tombstone_batch.dart) & [drive_repository.dart:73-78](file:///f:/JustUS/Flutter/lib/features/drive/data/drive_repository.dart#L73-L78)
    - The `driveItemAdded` push is backend-owned: `/media/complete` enqueues it in `public.notification_outbox` (step 5); Flutter sends no client-side notification after an upload.
    - Supabase Realtime emits an `INSERT` event on `public.drive_items` (an `UPDATE` event on a retried completion). `DriveRealtimeHandler` classifies the burst: inserts and active updates set a full-refresh flag, while a soft-delete `UPDATE` (`deleted_at` non-null) or a permanent `DELETE` becomes a tombstone.
    - After the existing 150 ms trailing edge, tombstones are deduplicated by id and applied through `DriveState.applyTombstones` (the 41.7 reconciliation path). Only when the same burst also carried an active item or reaction change does `DriveState.refreshFromRealtime()` reset the gallery to its bounded first page — a tombstone-only burst performs no full refresh.
 
 7. **Gallery UI Update**
-   - File: [drive_mutation_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_mutation_coordinator.dart)
+   - File: [drive_mutation_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/state/drive_mutation_coordinator.dart)
    - `DriveState.addFileItemR2` delegates to `DriveMutationCoordinator.upload`, which prepends the newly created `DriveItem` to the loaded gallery page, persists the page to `StorageService.saveDriveItems()`, invalidates the change probe and lets the facade notify UI listeners. Loaded favorites are reconciled by the next sync/refresh.
 
 ---
 
 ## Item Deletion Flow
 
-- Files: [drive_repository.dart:88-113](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L88-L113), [drive_mutation_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_mutation_coordinator.dart), [media.controller.js](file:///f:/JustUS/Backend/features/media/media.controller.js).
+- Files: [drive_repository.dart:88-113](file:///f:/JustUS/Flutter/lib/features/drive/data/drive_repository.dart#L88-L113), [drive_mutation_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/state/drive_mutation_coordinator.dart), [media.controller.js](file:///f:/JustUS/Backend/features/media/media.controller.js).
 ```
 DriveScreen context menu → DriveState.deleteItem(id) (optimistic removal + cache rewrite)
   → DriveRepository.deleteDriveItem(id) → ApiService.deleteMediaItem(id)
@@ -304,7 +317,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ### Sync Pipeline
 
-- Files: [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_state.dart) & [drive_sync_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_sync_coordinator.dart) & [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart)
+- Files: [drive_state.dart](file:///f:/JustUS/Flutter/lib/features/drive/state/drive_state.dart) & [drive_sync_coordinator.dart](file:///f:/JustUS/Flutter/lib/features/drive/state/drive_sync_coordinator.dart) & [drive_repository.dart](file:///f:/JustUS/Flutter/lib/features/drive/data/drive_repository.dart)
 - **Checkpoint Key**: `CacheService.kDriveItems` (`chk_drive_items`).
 - **Execution Flow**:
   1. `DriveState.initialLoad()` invokes `loadWithChangeDetection()`, wiring its three callbacks to `DriveSyncCoordinator` (`loadFromCache`, `hasChanges`, `sync`).
@@ -333,7 +346,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ## Drive Timeline Projection
 
-- File: [drive_timeline_projection.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_projection.dart)
+- File: [drive_timeline_projection.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/drive_timeline_projection.dart)
 - `DriveTimelineProjection.fromItems(List<DriveItem>)` is the single construction entry point. It is a stateless presentation-layer component: it reads no repository, provider, storage or network service, and it neither copies nor mutates the incoming items.
 - **Output**: two independent projections built from the same input:
   - `monthlyGroups`: one `DriveTimelineGroup` per local calendar month, key `yyyy-MM`, `periodStart` at the first day of that month.
@@ -346,7 +359,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ### Localized Date Labels
 
-- File: [drive_timeline_date_formatter.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_date_formatter.dart)
+- File: [drive_timeline_date_formatter.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/drive_timeline_date_formatter.dart)
 - `DriveTimelineDateFormatter` is a stateless utility independent of the projection and the data layer: it does not parse timestamps, convert time zones or mutate the supplied date.
 - `formatMonth(DateTime date, String locale)` returns the `DateFormat.yMMMM(locale)` heading (for example `March 2026` / `marzo 2026`). `formatDay(DateTime date, String locale)` returns the `DateFormat.yMMMMEEEEd(locale)` heading with the weekday (for example `Thursday, March 5, 2026` / `giovedì 5 marzo 2026`).
 - Callers pass the active locale from `Localizations.localeOf(context).toLanguageTag()`. Only the supported `it` and `en` locales are used, and both come from the existing `intl` date symbols: no ARB entries, month/weekday catalogs or additional dependencies.
@@ -356,7 +369,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ## Drive Timeline Navigation
 
-- File: [drive_timeline_controller.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_controller.dart)
+- File: [drive_timeline_controller.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/drive_timeline_controller.dart)
 - `DriveTimelineLevel` has exactly three values ordered `months`, `days`, `photos`. `DriveTimelineController` is a `ChangeNotifier` that starts on `days` and exposes a read-only `level` getter.
 - `zoomIn()` moves exactly one level toward photos (`months → days → photos`) and `zoomOut()` exactly one level toward months (`photos → days → months`). At a boundary the level is unchanged and the method returns `false`; a successful transition returns `true`, increments the monotonic `navigationRevision` and calls `notifyListeners()` exactly once. Blocked transitions leave `navigationRevision` unchanged so callers can detect whether a level actually changed.
 - The controller owns only the current navigation level and its revision. It stores no selected dates, group keys, items or scroll offsets and does not reference `DriveState`, repositories, providers, storage, the temporal projection or the date formatter. `DriveScreen` owns one instance for the screen lifecycle (see § Drive Timeline Screen Integration); pinch gestures (§ Drive Timeline Pinch Navigation) delegate to `zoomIn()`/`zoomOut()` on this instance, the three-level slider (§ Drive Timeline Level Slider) reads the same instance and executes non-adjacent selections as sequential one-level controller calls, and that single controller instance is the shared source of truth for both controls and for in-flight pagination reevaluation (see § Drive Timeline In-Flight Navigation Reevaluation).
@@ -365,7 +378,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ## Drive Timeline Thumbnails
 
-- File: [drive_timeline_thumbnail.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_thumbnail.dart)
+- File: [drive_timeline_thumbnail.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/widgets/drive_timeline_thumbnail.dart)
 - `DriveTimelineThumbnail` is a stateless cell that takes an existing `DriveItem` and renders only its thumbnail or a placeholder. It owns no tap handling, favorite indicator, video overlay, date header, selection or timeline navigation.
 - Image and video cells with a `contentThumb` render that storage key through `ProtectedNetworkImage` with `BoxFit.cover`. Authentication, protected URL resolution, cache acquisition/release and the shared `MediaCacheManager` stay owned by `ProtectedNetworkImage`; the cell only adds the existing neutral loading surface (blue spinner) and `broken_image` error tile.
 - Image/video items without a thumbnail show `image_not_supported` / `play_circle_outline`; `item.content` is never requested or displayed as a fallback.
@@ -378,7 +391,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ### Monthly Grid
 
-- File: [drive_timeline_months_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_months_view.dart)
+- File: [drive_timeline_months_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/widgets/drive_timeline_months_view.dart)
 - `DriveTimelineMonthsView` is a sliver widget: it takes the `monthlyGroups` from `DriveTimelineProjection` plus an `onOpenItem` callback and builds one keyed `SliverMainAxisGroup` per non-empty month (`ValueKey('month-yyyy-MM')`). Each section holds the localized `yMMMM` heading with its gradient divider and a three-column `SliverGrid` of `DriveTimelineThumbnail` cells.
 - Sections and cells render in the supplied projection order (newest first); the view performs no date parsing, grouping, sorting or filtering, and empty groups are skipped. Empty-state handling stays with the caller.
 - Headings are non-interactive. Only cells respond to taps, invoking `onOpenItem(item)` and keeping the existing `drive_openTooltip` semantics; each cell is wrapped with the shared `DriveTimelineContextManager.cellKeyFor(item.id)` identity, its tap target is keyed `ValueKey('item-yyyy-MM-id')`, and protected thumbnail rendering stays in `DriveTimelineThumbnail`.
@@ -387,7 +400,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ### Daily Grid
 
-- File: [drive_timeline_days_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_days_view.dart)
+- File: [drive_timeline_days_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/widgets/drive_timeline_days_view.dart)
 - `DriveTimelineDaysView` is a sliver widget: it takes the `dailyGroups` from `DriveTimelineProjection` plus an `onOpenItem` callback and builds one keyed `SliverMainAxisGroup` per non-empty day (`ValueKey('day-yyyy-MM-dd')`). Each section holds the localized `yMMMMEEEEd` heading (weekday, day, month and year) with the same accent gradient divider and three-column `SliverGrid` of `DriveTimelineThumbnail` cells used by the monthly grid.
 - Sections and cells render in the supplied projection order (newest first); the view performs no date parsing, grouping, sorting or filtering, and empty groups are skipped. Empty-state handling stays with the caller.
 - Headings are non-interactive. Only cells respond to taps, invoking `onOpenItem(item)` and keeping the existing `drive_openTooltip` semantics; each cell is wrapped with the shared `DriveTimelineContextManager.cellKeyFor(item.id)` identity, its tap target is keyed `ValueKey('item-yyyy-MM-dd-id')`, and protected thumbnail rendering stays in `DriveTimelineThumbnail`.
@@ -396,7 +409,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ### Photos Grid
 
-- File: [drive_timeline_photos_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_photos_view.dart)
+- File: [drive_timeline_photos_view.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/widgets/drive_timeline_photos_view.dart)
 - `DriveTimelinePhotosView` is a sliver widget for the Photos level: it takes one already-selected `DriveTimelineGroup` (a `dailyGroups` entry) plus an `onOpenItem` callback and renders only that day's items. Which day is selected from the scroll position stays with the caller; the view reads no projection, state or data layer.
 - The selected day renders as a keyed `SliverMainAxisGroup` (`ValueKey('day-yyyy-MM-dd')`) holding the localized `yMMMMEEEEd` heading with the accent gradient divider and a two-column `SliverGrid` of `DriveTimelineThumbnail` cells, so thumbnails are visibly larger than in the monthly and daily grids. Each cell is wrapped with the shared `DriveTimelineContextManager.cellKeyFor(item.id)` identity and its tap target is keyed `ValueKey('item-yyyy-MM-dd-id')`.
 - Spacing stays on the existing convention: 6 px main/cross spacing and 16 px horizontal padding, with the same `16/24/16/12` heading inset and square `BoxFit.cover` cells. Item order and `DriveItem` references are used exactly as supplied — no date parsing, regrouping, sorting, filtering or alternative media model.
@@ -408,7 +421,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ## Drive Timeline Context Preservation
 
-- File: [drive_timeline_context_manager.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_context_manager.dart)
+- File: [drive_timeline_context_manager.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/drive_timeline_context_manager.dart)
 - `DriveTimelineContextManager` is stateless with respect to media data: it stores only the latest `DriveTimelineAnchor`, an optional Photos `selectedDayKey` (`yyyy-MM-dd`), monotonic revision counters (`collectionRevision`, `contextRevision`, `userScrollRevision`, `daySelectionRevision`), a restoration generation counter and `isDisposed`, and never queries `DriveState`, repositories, storage or caches. `DriveTimelineAnchor` is a lightweight immutable pair of the reference `DriveItem.id` and its vertical displacement relative to the leading edge of the visible Timeline viewport. It owns no Timeline level state, items or persisted scroll state.
 - Every media cell in the monthly, daily and Photos views is wrapped with `DriveTimelineContextManager.cellKeyFor(item.id)` (`ValueKey<String>('timeline-cell-<id>')`), giving the same item a stable, discoverable identity across levels and sync updates. Month/day headings and dividers carry no cell key, so they can never become the temporal reference.
 - **Continuous capture**: `DriveScreenState` records the viewport continuously after initial layout, on scroll updates/ends through a `NotificationListener<ScrollNotification>` (`depth == 0`) on the single `CustomScrollView`, and via explicit `capture` before level changes when settled. User drags and ballistic flings invoke `recordViewport(..., userInitiated: true)`, advancing `userScrollRevision`, cancelling any pending restoration or realtime anchor recovery, and keeping the user's newer scroll position. `capture`/`recordViewport` walk the built viewport subtree and select the first media cell intersecting the viewport's leading edge (ignoring headers), recording its stable ID and viewport-relative offset.
@@ -424,7 +437,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ## Drive Timeline Pinch Navigation
 
-- File: [drive_timeline_pinch_detector.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_pinch_detector.dart)
+- File: [drive_timeline_pinch_detector.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/widgets/drive_timeline_pinch_detector.dart)
 - `DriveTimelinePinchDetector` is a reusable widget that wraps its `child` with a transparent `Listener` (`HitTestBehavior.translucent`) and requires `onZoomIn` and `onZoomOut` callbacks. It exposes a configurable `scaleThreshold` (default `DriveTimelinePinchDetector.defaultScaleThreshold = 0.2`, asserted strictly between 0 and 1) that is measured as a ratio of the pointer distance rather than an absolute pixel delta.
 - **Two-pointer requirement**: the detector tracks raw pointer positions by pointer ID. A single-pointer gesture never requests navigation and is never claimed from the gesture arena, so the child `CustomScrollView` keeps its normal scroll physics and one-finger vertical scrolling. When a second pointer goes down, the distance between the two tracked pointers is recorded as the initial baseline; the first pointer down after all pointers have left resets the per-gesture state. Gestures with additional pointers also satisfy the two-pointer condition.
 - **Direction and threshold**: on pointer moves, the current distance between the two pointers is compared with the baseline. Growing distance (`ratio >= 1 + scaleThreshold`, fingers apart) requests `onZoomIn`; shrinking distance (`ratio <= 1 - scaleThreshold`, fingers together) requests `onZoomOut`. Changes inside the threshold band are ignored and leave the baseline unchanged, so a transition happens only after an intentional crossing.
@@ -436,7 +449,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ## Drive Timeline Level Slider
 
-- File: [drive_timeline_level_slider.dart](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_timeline_level_slider.dart)
+- File: [drive_timeline_level_slider.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/widgets/drive_timeline_level_slider.dart)
 - **Compact zoom rail**: the control is a small pill (`DriveTimelineLevelSlider.height` = 50, 4 px horizontal padding) filled with the opaque `surface` color and outlined by a single `border`, with no shadow or translucent layer; it lays out a minus icon on the left, three dots in the center and a plus icon on the right. No visible text, continuous `Slider` or intermediate value exists.
 - **Three discrete positions**: `DriveTimelineLevelSlider.levels` is fixed to `months`, `days`, `photos` in that order, matching `DriveTimelineLevel` order. Each dot occupies a 40×48 semantic button slot; the active dot is a 10 px `primary` circle with a soft primary glow, inactive dots are 8 px circles of `primary` at 28% alpha (muted purple-gray). Dot size and color animate over 150 ms.
 - **Controller binding**: the widget takes the shared `DriveTimelineController` and reads `controller.level` inside an `AnimatedBuilder` bound to that controller. The active dot and the enabled state of both zoom buttons are always derived from the controller notification, so pinch navigation, dot taps and plus/minus all update the same rail immediately. The slider owns no selected-level state, and `DriveScreenState` keeps no second level field either.
@@ -462,7 +475,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ### Drive Timeline Automatic Scroll Pagination
 
-- File: [drive_timeline_pagination_listener.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_pagination_listener.dart)
+- File: [drive_timeline_pagination_listener.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/drive_timeline_pagination_listener.dart)
 - `DriveTimelinePaginationListener` attaches one listener to `DriveScreenState.timelineScrollController` (the single Timeline `CustomScrollView` controller; no second scrollable or scroll position) and removes it in `dispose`; `DriveScreenState` creates it in `initState` and disposes it with the screen.
 - On each scroll notification it calls `DriveState.loadMore()` only when the screen is mounted and not disposed, no listener request is in flight, the listener is not failed, `DriveState.hasMore` is true, `DriveState.isLoadingMore` is false, the controller is attached, and `position.extentAfter < threshold` (`defaultThreshold = 600` logical pixels, configurable per listener). It touches no repository or sync coordinator directly, so the existing 30-item page size, offset management, deduplication, cache writes, incremental sync and tombstone reconciliation remain unchanged.
 - A synchronous in-flight guard makes multiple scroll notifications during one request produce a single `loadMore()` call. `reevaluateAfterLayout()` schedules a post-layout near-bottom check through the same mounted/disposed, in-flight, failure, blocked, `hasMore`, `isLoadingMore`, attached-controller and `extentAfter < threshold` guards. After every successful request that increases `DriveState.driveItems.length`, the listener reevaluates after layout even when `maxScrollExtent` does not grow, so consecutive pages that contain only items hidden by the active filter keep loading until the threshold is met or `hasMore` becomes false; a request with no item-count growth or a failed request does not schedule an automatic retry. `DriveScreenState` suppresses this automatic post-page continuation when the Photos selected-day temporal group is already complete, so older hidden pages are not fetched after a successful retry.
@@ -477,7 +490,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ### Drive Timeline Temporal Group Completion
 
-- File: [drive_timeline_group_completion.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_group_completion.dart)
+- File: [drive_timeline_group_completion.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/drive_timeline_group_completion.dart)
 - `DriveTimelineGroupCompletion` is a read-only decision object holding only the level, navigation revision, target period key, oldest loaded period key and `hasMore`. It owns no items, offsets, repositories, caches or requests.
 - The target period follows the active level: Months uses the oldest non-empty monthly group of the filtered projection (`yyyy-MM`), Days uses the oldest non-empty daily group (`yyyy-MM-dd`) and Photos uses the selected day resolved by `DriveTimelineContextManager.dayGroupFor`. An empty filtered projection or an unresolved Photos day yields no target, so no request starts.
 - Period keys and local-date conversion come from `DriveTimelineProjection` (`monthKeyFor`, `dayKeyFor`, `localCreatedAt`); the class performs no independent parsing, timezone conversion, grouping or sorting.
@@ -490,7 +503,7 @@ The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source 
 
 ### Drive Timeline In-Flight Navigation Reevaluation
 
-- File: [drive_timeline_group_completion.dart](file:///f:/JustUS/Flutter/lib/features/drive/drive_timeline_group_completion.dart)
+- File: [drive_timeline_group_completion.dart](file:///f:/JustUS/Flutter/lib/features/drive/timeline/drive_timeline_group_completion.dart)
 - `DriveTimelineController.navigationRevision` is monotonically increasing and advances only when an active level transition succeeds; blocked boundary calls leave it unchanged. `DriveTimelineGroupCompletion` records the navigation revision alongside its level, and `matchesNavigation(level, navigationRevision)` identifies whether a decision still belongs to the current navigation state.
 - `reevaluateLatest` keeps the captured target and recomputes only the oldest loaded period when the level and revision still match. After a navigation revision change it discards the previous completion decision and evaluates the latest level, filtered projection, unfiltered boundary and Photos selected-day context from scratch, so any number of intermediate zoom changes during one request collapses to the latest active state.
 - `DriveScreenState` maintains a single progressive-loading operation behind `_completingTimelineGroup`. An in-flight `DriveState.loadMore()` is never cancelled or duplicated by a zoom; its returned items merge exactly once through the existing coordinator and repository offset advances once. After the page completes, the screen reevaluates group completion with the latest `DriveTimelineController.level`, the latest filtered projection and the latest `DriveTimelineContextManager` anchor (`dayGroupFor` for Photos). The page loop checks `isLoadingMore`/`hasMore` and the updated boundary before requesting the next page: it stops when the latest level's group is complete, `hasMore` is false, no items were added, or a request failed (marking the listener failed for explicit retry), and otherwise continues sequentially through `DriveState.loadMore()`.
@@ -506,7 +519,7 @@ Favorites and emoji reactions are architecturally decoupled from media object st
 
 - Table: `public.favorites` (`user_id`, `item_id`).
 - RLS Policy: `favorites_own` (FOR ALL) — users can manage only their own favorites, and the referenced `item_id` must belong to an **accepted** partnership (`WITH CHECK user_id = user_current_id() AND item in accepted partnership`).
-- Toggle Execution: `DriveRepository.toggleFavorite(itemId, isFavorite)` ([drive_repository.dart:88-103](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L88-L103)).
+- Toggle Execution: `DriveRepository.toggleFavorite(itemId, isFavorite)` ([drive_repository.dart:88-103](file:///f:/JustUS/Flutter/lib/features/drive/data/drive_repository.dart#L88-L103)).
   - If `isFavorite == true`: Inserts row into `public.favorites`.
   - If `isFavorite == false`: Deletes row matching `user_id` and `item_id`.
 - View Integration: `v_drive_active_items` performs a `LEFT JOIN favorites` returning `is_favorite` (1 or 0) tailored to the calling user.
@@ -516,7 +529,7 @@ Favorites and emoji reactions are architecturally decoupled from media object st
 
 - Table: `public.drive_item_reactions` (`id`, `item_id`, `user_id`, `emoji_id`).
 - Reaction Picker: `DriveItemScreen._showReactionPicker()` opens the shared `EmojiPickerSheet` (title `drive_reactTooltip`, the previous eight reaction emojis passed as `recentEmojis` so they stay first in the grid, any valid single emoji accepted) and hands the pick to `DriveState.addReaction`, which delegates to `DriveMutationCoordinator.addReaction`.
-- Add Reaction Execution: `DriveRepository.addReaction(itemId, emojiChar)` ([drive_repository.dart:224-245](file:///f:/JustUS/Flutter/lib/features/drive/drive_repository.dart#L224-L245)).
+- Add Reaction Execution: `DriveRepository.addReaction(itemId, emojiChar)` ([drive_repository.dart:224-245](file:///f:/JustUS/Flutter/lib/features/drive/data/drive_repository.dart#L224-L245)).
   - Calls PostgreSQL RPC `emoji_get_or_create(p_emoji_char)` to resolve `emoji_id`; the RPC accepts exactly one emoji grapheme and rejects plain text or multiple emojis.
   - Upserts into `public.drive_item_reactions` on `(user_id, item_id)`, so a new emoji replaces the caller's previous reaction instead of raising `23505`.
   - Fires partner push notification `notifyPartnerOnce('reactionAdded')`.
