@@ -81,6 +81,19 @@ class WaitingQuestionGameRepository extends FakeGameRepository {
       );
 }
 
+class GatedCooldownGameRepository extends FakeGameRepository {
+  final Completer<ResultWrapper<DateTime?>> cooldown =
+      Completer<ResultWrapper<DateTime?>>();
+  final Completer<void> started = Completer<void>();
+
+  @override
+  Future<ResultWrapper<DateTime?>> fetchReminderCooldown() {
+    reminderCooldownCalls++;
+    if (!started.isCompleted) started.complete();
+    return cooldown.future;
+  }
+}
+
 class GatedReminderGameRepository extends FakeGameRepository {
   int questionId = 101;
   final Completer<ResultWrapper<Map<String, dynamic>>> _reminder =
@@ -272,7 +285,8 @@ void main() {
         reason: 'the last known empty state is kept on a failed check');
   });
 
-  test('availability: an unsuccessful new-question request checks the catalogue',
+  test(
+      'availability: an unsuccessful new-question request checks the catalogue',
       () async {
     final repo = AvailabilityGameRepository(
       availability: const Success(GameQuestionAvailability.allCompleted),
@@ -299,7 +313,8 @@ void main() {
     await state.fetchNewQuestion();
     expect(state.allQuestionsCompleted, isTrue);
 
-    repo.newQuestion = Success<GameNewQuestionResponse?>(GameNewQuestionResponse(
+    repo.newQuestion =
+        Success<GameNewQuestionResponse?>(GameNewQuestionResponse(
       id: 303,
       question: 'A newly added question',
       optionA: 'Fede',
@@ -316,7 +331,8 @@ void main() {
     expect(state.noQuestionAvailable, isFalse);
   });
 
-  test('availability: refreshing after new questions are added restores the flow',
+  test(
+      'availability: refreshing after new questions are added restores the flow',
       () async {
     await StorageService.saveUserId(42);
     final repo = AvailabilityGameRepository(
@@ -362,6 +378,7 @@ void main() {
 
   test('the reminder waits for the answer and follows the server cooldown',
       () async {
+    await StorageService.saveUserId(42);
     final availableAt = DateTime.now().add(const Duration(minutes: 30));
     final repo = FakeGameRepository()
       ..reminderResult = Success<Map<String, dynamic>>({
@@ -393,10 +410,16 @@ void main() {
 
     await state.remindPartner();
     expect(repo.reminderCalls, 1, reason: 'the gate blocks a second send');
+
+    await state.init();
+    await pumpEventQueue();
+    expect(repo.reminderCooldownCalls, 0,
+        reason: 'the 202 response already synchronized the cooldown cache');
   });
 
   test('a cooldown rejection applies the server availableAt from the 429',
       () async {
+    await StorageService.saveUserId(42);
     final availableAt = DateTime.now().add(const Duration(minutes: 12));
     final repo = FakeGameRepository()
       ..reminderResult = GenericError<Map<String, dynamic>>(
@@ -420,6 +443,32 @@ void main() {
 
     expect(state.reminderAvailableAt!.isAtSameMomentAs(availableAt), isTrue);
     expect(state.canRemindPartner, isFalse);
+    expect(
+        (await StorageService.getReminderAvailableAt(42))!
+            .isAtSameMomentAs(availableAt),
+        isTrue);
+
+    await state.init();
+    await pumpEventQueue();
+    expect(repo.reminderCooldownCalls, 0,
+        reason: 'the 429 response already synchronized the cooldown cache');
+  });
+
+  test('a failed reminder send leaves the cooldown cache unsynchronized',
+      () async {
+    await StorageService.saveUserId(42);
+    final repo = FakeGameRepository()
+      ..reminderResult = const NetworkError<Map<String, dynamic>>();
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.fetchNewQuestion();
+    await state.submitAnswer('A');
+    await state.remindPartner();
+
+    await state.init();
+    await pumpEventQueue();
+    expect(repo.reminderCooldownCalls, 1);
   });
 
   test('an expired cooldown is cleared and never restored', () async {
@@ -490,6 +539,11 @@ void main() {
         reason: 'expiry clears the absolute expiration too');
     expect(state.canRemindPartner, isTrue);
     expect(await StorageService.getReminderAvailableAt(42), isNull);
+
+    await state.init();
+    await pumpEventQueue();
+    expect(repo.reminderCooldownCalls, 0,
+        reason: 'expiry keeps the cached cooldown synchronized');
   });
 
   test('init() synchronizes the reminder cooldown from the server', () async {
@@ -506,6 +560,119 @@ void main() {
     expect(repo.reminderCooldownCalls, 1);
     expect(state.reminderAvailableAt!.isAtSameMomentAs(availableAt), isTrue);
     expect(await StorageService.getReminderAvailableAt(42), isNotNull);
+  });
+
+  test('repeated screen initialization fetches the cooldown only once',
+      () async {
+    await StorageService.saveUserId(42);
+    final repo = FakeGameRepository();
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.init();
+    await pumpEventQueue();
+    await state.init();
+    await state.init();
+    await pumpEventQueue();
+
+    expect(repo.reminderCooldownCalls, 1);
+  });
+
+  test('a fetched null cooldown is cached and not refetched', () async {
+    await StorageService.saveUserId(42);
+    final repo = FakeGameRepository()
+      ..reminderCooldownResult = const Success<DateTime?>(null);
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.init();
+    await pumpEventQueue();
+    expect(repo.reminderCooldownCalls, 1);
+    expect(state.reminderAvailableAt, isNull);
+
+    await state.init();
+    await pumpEventQueue();
+    expect(repo.reminderCooldownCalls, 1,
+        reason: 'a successful null response is still a cached result');
+  });
+
+  test('concurrent init calls share one cooldown request', () async {
+    await StorageService.saveUserId(42);
+    final availableAt = DateTime.now().add(const Duration(minutes: 5));
+    final repo = GatedCooldownGameRepository();
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    final first = state.init();
+    final second = state.init();
+    await repo.started.future.timeout(const Duration(seconds: 5));
+    await pumpEventQueue();
+    expect(repo.reminderCooldownCalls, 1);
+
+    repo.cooldown.complete(Success<DateTime?>(availableAt));
+    await Future.wait([first, second]);
+    await pumpEventQueue();
+
+    expect(repo.reminderCooldownCalls, 1);
+    expect(state.reminderAvailableAt!.isAtSameMomentAs(availableAt), isTrue);
+  });
+
+  test('a failed cooldown fetch is not cached and retries on next init',
+      () async {
+    await StorageService.saveUserId(42);
+    final repo = FakeGameRepository()
+      ..reminderCooldownResult = const NetworkError<DateTime?>();
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.init();
+    await pumpEventQueue();
+    expect(repo.reminderCooldownCalls, 1);
+
+    final availableAt = DateTime.now().add(const Duration(minutes: 4));
+    repo.reminderCooldownResult = Success<DateTime?>(availableAt);
+    await state.init();
+    await pumpEventQueue();
+
+    expect(repo.reminderCooldownCalls, 2);
+    expect(state.reminderAvailableAt!.isAtSameMomentAs(availableAt), isTrue);
+  });
+
+  test('changing the authenticated user resets the cooldown cache', () async {
+    await StorageService.saveUserId(42);
+    final first = DateTime.now().add(const Duration(minutes: 10));
+    final second = DateTime.now().add(const Duration(minutes: 3));
+    final repo = FakeGameRepository()
+      ..reminderCooldownResult = Success<DateTime?>(first);
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    await state.init();
+    await pumpEventQueue();
+    expect(repo.reminderCooldownCalls, 1);
+    expect(state.reminderAvailableAt!.isAtSameMomentAs(first), isTrue);
+
+    await StorageService.saveUserId(99);
+    repo.reminderCooldownResult = Success<DateTime?>(second);
+    await state.init();
+    await pumpEventQueue();
+
+    expect(repo.reminderCooldownCalls, 2);
+    expect(state.reminderAvailableAt!.isAtSameMomentAs(second), isTrue);
+    expect(await StorageService.getReminderAvailableAt(42), isNotNull);
+    expect(
+      (await StorageService.getReminderAvailableAt(99))!
+          .isAtSameMomentAs(second),
+      isTrue,
+    );
+
+    await StorageService.saveUserId(42);
+    repo.reminderCooldownResult = Success<DateTime?>(first);
+    await state.init();
+    await pumpEventQueue();
+
+    expect(repo.reminderCooldownCalls, 3,
+        reason: 'switching back is a user change and re-synchronizes');
   });
 
   test('an ordinary realtime refresh does not fetch the reminder cooldown',
@@ -545,6 +712,13 @@ void main() {
 
     expect(repo.reminderCooldownCalls, 1);
     expect(state.reminderAvailableAt!.isAtSameMomentAs(availableAt), isTrue);
+
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpEventQueue();
+
+    expect(repo.reminderCooldownCalls, 2,
+        reason: 'foreground resume always re-synchronizes with the server');
   });
 
   test('the cached cooldown is isolated between user accounts', () async {
@@ -967,8 +1141,7 @@ class LocaleRefreshGameRepository extends GameRepository {
     String? filterColumn,
     List<Object> filterValues = const [],
   }) async {
-    if (table == 'game_answers' &&
-        !gameAnswersCheckpointFetched.isCompleted) {
+    if (table == 'game_answers' && !gameAnswersCheckpointFetched.isCompleted) {
       gameAnswersCheckpointFetched.complete();
     }
     return DateTime.now().toUtc().toIso8601String();
@@ -1046,8 +1219,8 @@ class AvailabilityGameRepository extends GameRepository {
   }
 
   @override
-  Future<ResultWrapper<GameNewQuestionResponse?>> fetchNewGameQuestion() async =>
-      newQuestion;
+  Future<ResultWrapper<GameNewQuestionResponse?>>
+      fetchNewGameQuestion() async => newQuestion;
 
   @override
   Future<ResultWrapper<GameQuestionAvailability>>

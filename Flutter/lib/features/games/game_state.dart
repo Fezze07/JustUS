@@ -3,8 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:justus/all_imports.dart';
 
-class GameState extends BaseState
-    with CheckpointMixin, WidgetsBindingObserver {
+class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
   GameState({GameRepository? repository, LanguageProvider? languageProvider})
       : _repo = repository ?? GameRepository(),
         _languageProvider = languageProvider,
@@ -38,7 +37,7 @@ class GameState extends BaseState
       case AppLifecycleState.resumed:
         if (!_suspended) break;
         _suspended = false;
-        unawaited(_syncReminderCooldown());
+        unawaited(_syncReminderCooldown(force: true));
       case AppLifecycleState.inactive:
         break;
     }
@@ -92,6 +91,9 @@ class GameState extends BaseState
   bool _allQuestionsCompleted = false;
   int? _currentUserId;
   DateTime? _reminderAvailableAt;
+  int? _reminderCooldownUserId;
+  bool _reminderCooldownCached = false;
+  Future<void>? _reminderCooldownSync;
   Timer? _reminderCountdownTimer;
   bool _isSendingReminder = false;
   bool _suspended = false;
@@ -140,7 +142,9 @@ class GameState extends BaseState
 
   Future<void> init() async {
     final epoch = CacheService.checkpointEpoch;
-    _currentUserId = await StorageService.getUserId();
+    final uid = await StorageService.getUserId();
+    _syncReminderCacheUser(uid);
+    _currentUserId = uid;
     await _loadReminderCooldown();
     unawaited(_syncReminderCooldown());
     await loadWithChangeDetection(
@@ -227,28 +231,67 @@ class GameState extends BaseState
     }
   }
 
-  /// Replaces the local cooldown with the server's authoritative value.
-  Future<void> _syncReminderCooldown() async {
-    final uid = _currentUserId ?? await StorageService.getUserId();
-    if (uid == null) return;
-    _currentUserId = uid;
+  /// Drops the in-memory cooldown cache when the authenticated user changes.
+  void _syncReminderCacheUser(int? uid) {
+    if (uid == _reminderCooldownUserId) return;
+    _reminderCooldownUserId = uid;
+    _reminderCooldownCached = false;
+    _reminderCooldownSync = null;
+    _reminderAvailableAt = null;
+    _reminderCountdownTimer?.cancel();
+    _reminderCountdownTimer = null;
+  }
 
+  Future<int?> _resolveReminderCacheUser() async {
+    final uid = await StorageService.getUserId();
+    _syncReminderCacheUser(uid);
+    if (uid != null) _currentUserId = uid;
+    return uid;
+  }
+
+  /// Replaces the local cooldown with the server's authoritative value.
+  /// Normal initialization fetches once per user; foreground resume forces a
+  /// refresh so changes made on another device are picked up.
+  Future<void> _syncReminderCooldown({bool force = false}) async {
+    final uid = await _resolveReminderCacheUser();
+    if (uid == null) return;
+    if (!force && _reminderCooldownCached) return;
+
+    final inFlight = _reminderCooldownSync;
+    if (inFlight != null) return inFlight;
+
+    final future = _fetchReminderCooldown(uid);
+    _reminderCooldownSync = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_reminderCooldownSync, future)) {
+        _reminderCooldownSync = null;
+      }
+    }
+  }
+
+  Future<void> _fetchReminderCooldown(int uid) async {
     final result = await _repo.fetchReminderCooldown();
+    if (_reminderCooldownUserId != uid) return;
     if (result case Success<DateTime?>(:final value)) {
-      await _setReminderAvailableAt(value);
+      await _setReminderAvailableAt(value, markSynced: true, expectedUid: uid);
     }
   }
 
   /// Applies [availableAt] to the UI and the per-user cache. A missing or
   /// past value clears both, so an expired cooldown never survives a restart.
-  Future<void> _setReminderAvailableAt(DateTime? availableAt) async {
-    final uid = _currentUserId ?? await StorageService.getUserId();
-    _currentUserId = uid;
-
+  Future<void> _setReminderAvailableAt(DateTime? availableAt,
+      {bool markSynced = false, int? expectedUid}) async {
+    final uid = await _resolveReminderCacheUser();
+    if (expectedUid != null && uid != expectedUid) return;
     final active = availableAt != null && availableAt.isAfter(DateTime.now())
         ? availableAt
         : null;
     _reminderAvailableAt = active;
+    if (markSynced && uid != null) {
+      _reminderCooldownCached = true;
+    }
     if (uid != null) {
       await StorageService.saveReminderAvailableAt(uid, active);
     }
@@ -558,16 +601,17 @@ class GameState extends BaseState
 
     switch (result) {
       case Success<Map<String, dynamic>>(:final value):
-        final availableAt = DateTime.tryParse(
-            value['reminderAvailableAt']?.toString() ?? '');
+        final availableAt =
+            DateTime.tryParse(value['reminderAvailableAt']?.toString() ?? '');
         if (availableAt != null) {
-          await _setReminderAvailableAt(availableAt);
+          await _setReminderAvailableAt(availableAt, markSynced: true);
         }
         setMessage(LanguageHelper.appLoc.game_reminderSent);
-      case GenericError<Map<String, dynamic>>(:final details):
-        final availableAt = _cooldownFromErrorDetails(details);
+      case GenericError<Map<String, dynamic>>(:final code, :final details):
+        final availableAt =
+            code == 429 ? _cooldownFromErrorDetails(details) : null;
         if (availableAt != null) {
-          await _setReminderAvailableAt(availableAt);
+          await _setReminderAvailableAt(availableAt, markSynced: true);
         }
         ErrorHandler.handle(result);
       case NetworkError<Map<String, dynamic>>():
@@ -805,6 +849,9 @@ class GameState extends BaseState
     _noQuestionAvailable = true;
     _allQuestionsCompleted = false;
     _reminderAvailableAt = null;
+    _reminderCooldownUserId = null;
+    _reminderCooldownCached = false;
+    _reminderCooldownSync = null;
     _reminderCountdownTimer?.cancel();
     _reminderCountdownTimer = null;
     _isSendingReminder = false;
