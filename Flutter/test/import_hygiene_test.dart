@@ -37,6 +37,7 @@ const Set<String> _standalone = <String>{
   'lib/core/network/result_wrapper.dart',
   'lib/core/realtime/realtime_table_binding.dart',
   'lib/core/realtime/trailing_edge_debounce.dart',
+  'lib/core/theme/app_typography.dart',
   'lib/core/theme/theme_provider.dart',
   'lib/core/utils/ansi_logger.dart',
   'lib/core/version/version_models.dart',

@@ -201,7 +201,8 @@ class _EmojiPickerSheetState extends State<EmojiPickerSheet> {
                         : null,
                   ),
                   alignment: Alignment.center,
-                  child: Text(emoji, style: const TextStyle(fontSize: 24)),
+                  child:
+                      Text(emoji, style: AppTypography.emojiMedium.copyWith()),
                 ),
               );
             },

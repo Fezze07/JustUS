@@ -350,7 +350,9 @@ class _DriveItemScreenState extends State<DriveItemScreen>
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     context.loc.drive_deleted,
-                    style: TextStyle(color: context.palette.contentPrimary),
+                    style: AppTypography.body.copyWith(
+                      color: context.palette.contentPrimary,
+                    ),
                   ),
                 ],
               ),
@@ -441,8 +443,8 @@ class _DriveItemScreenState extends State<DriveItemScreen>
             const SizedBox(height: AppSpacing.lg),
             Text(
               item.metadata?['filename'] ?? context.loc.common_audio,
-              style: TextStyle(
-                  color: context.palette.contentPrimary, fontSize: 18),
+              style: AppTypography.subtitle
+                  .copyWith(color: context.palette.contentPrimary),
             ),
             const SizedBox(height: AppSpacing.xl),
             Semantics(
@@ -481,11 +483,11 @@ class _DriveItemScreenState extends State<DriveItemScreen>
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(_formatDuration(_audioMsgPosition),
-                            style:
-                                TextStyle(color: context.palette.neutralText)),
+                            style: AppTypography.body
+                                .copyWith(color: context.palette.neutralText)),
                         Text(_formatDuration(_audioMsgDuration),
-                            style:
-                                TextStyle(color: context.palette.neutralText)),
+                            style: AppTypography.body
+                                .copyWith(color: context.palette.neutralText)),
                       ],
                     ),
                   ],
@@ -524,8 +526,8 @@ class _DriveItemScreenState extends State<DriveItemScreen>
             const SizedBox(height: AppSpacing.md),
             Text(
               item.metadata?['filename'] ?? context.loc.common_file,
-              style: TextStyle(
-                  color: context.palette.contentPrimary, fontSize: 18),
+              style: AppTypography.subtitle
+                  .copyWith(color: context.palette.contentPrimary),
             ),
           ],
         );
@@ -538,13 +540,15 @@ class _DriveItemScreenState extends State<DriveItemScreen>
       children: [
         Icon(Icons.error_outline, size: 80, color: context.palette.danger),
         const SizedBox(height: AppSpacing.md),
-        Text(title, style: TextStyle(color: context.palette.contentPrimary)),
+        Text(title,
+            style: AppTypography.body
+                .copyWith(color: context.palette.contentPrimary)),
         if (_errorMessage != null)
           Padding(
             padding: const EdgeInsets.all(AppSpacing.md),
             child: Text(_errorMessage!,
-                style:
-                    TextStyle(color: context.palette.neutralText, fontSize: 12),
+                style: AppTypography.label
+                    .copyWith(color: context.palette.neutralText),
                 textAlign: TextAlign.center),
           ),
       ],

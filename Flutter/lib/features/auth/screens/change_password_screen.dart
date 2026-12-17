@@ -3,7 +3,6 @@
 // =============================================================================
 
 import 'package:material_ui/material_ui.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:justus/all_imports.dart';
 
@@ -52,8 +51,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                     children: [
                       Text(
                         context.loc.auth_changePasswordSubtitle,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 14,
+                        style: AppTypography.body.copyWith(
                           color: context.palette.contentTertiary,
                         ),
                       ),

@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:justus/all_imports.dart';
 
@@ -47,8 +46,7 @@ class GameHistoryCard extends StatelessWidget {
               children: [
                 Text(
                   question,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 14,
+                  style: AppTypography.body.copyWith(
                     fontWeight: FontWeight.w600,
                     color: context.palette.contentPrimary,
                   ),
@@ -58,8 +56,7 @@ class GameHistoryCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   status.toUpperCase(),
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 10,
+                  style: AppTypography.overline.copyWith(
                     fontWeight: FontWeight.bold,
                     color: badgeColor,
                     letterSpacing: 0.5,

@@ -50,7 +50,7 @@ ThemeData
   │     outline: palette.homeOutline,
   │     error: palette.danger
   │   )
-  ├── textTheme: _plusJakarta(base.textTheme)
+  ├── textTheme: AppTypography.textTheme(base.textTheme)
   ├── cardTheme: CardThemeData(
   │     color: (Dark: #1A0B2E | Light: #FFFFFF),
   │     border: palette.border,
@@ -60,18 +60,25 @@ ThemeData
 ```
 
 ### Typography Standard
-The primary brand typeface is **Plus Jakarta Sans**, applied to every `TextTheme` style by `_plusJakarta` (`app_theme.dart:280-299`).
+The primary brand typeface is **Plus Jakarta Sans**. All typography lives in [app_typography.dart](file:///f:/JustUS/Flutter/lib/core/theme/app_typography.dart) (`AppTypography` / `AppTextStyle`):
+
+- `AppTypography.textTheme(base)` maps Plus Jakarta Sans onto all 15 Material 3 `TextTheme` slots, so `Theme.of(context).textTheme` roles work in both light and dark mode.
+- Named `AppTypography` tokens cover app-specific sizes beyond the Material slots (`micro` 9, `overline` 10, `caption` 11, `label` 12, `labelCompact` 13, `body` 14, `bodyLarge` 16, `subtitle` 18, `heading` 20, `code` 32, `hero` 40) and decorative glyphs (`emojiSmall` 20, `emojiMedium` 24, `emojiLarge` 28, `emojiDisplay` 52, `emojiFeature` 64, `emojiHero` 80).
+- Call `.copyWith(...)` on a token only for non-size adjustments (color, weight, spacing, height, decoration); font sizes stay defined in `AppTypography`.
+- `AppTypography.monoCode` is the single non-Plus-Jakarta exception, reserved for the debug error-code badge.
+- No screen, widget or theme file imports `google_fonts`, calls `GoogleFonts`/`VpWidgets.googleFont()` or constructs an inline `TextStyle`; `test/app_typography_test.dart` enforces this guard.
 
 ---
 
-## 3. Custom Violet-Punk Component Layer (`VpWidgets`)
+## 3. Custom Violet-Punk Component Layer
 
-To maintain the Violet-Punk UI aesthetic, custom component primitives are implemented in [vp_widgets.dart](file:///f:/JustUS/Flutter/lib/shared/design_system/vp_widgets.dart):
+The Violet-Punk primitives live in [vp_widgets.dart](file:///f:/JustUS/Flutter/lib/shared/design_system/vp_widgets.dart):
 
-- **`VpWidgets.googleFont()`**: Convenience factory wrapping `GoogleFonts.plusJakartaSans`.
 - **`VpWidgets.cardDecoration()`**: Returns a `BoxDecoration` using `context.palette.surface`, `AppRadius.lg` (24px), a `context.palette.border` border, and a soft shadow.
 - **`VPSettingGroup`**: Container wrapped in `context.palette.surfaceGroup` with a `context.palette.border` border.
 - **`VPSettingTile`**: Custom settings row with neon icon badge, title, subtitle, and trailing controls.
+
+`VpWidgets.googleFont()` was removed during the typography refactor; use `AppTypography` tokens or the theme's `TextTheme`.
 
 ---
 

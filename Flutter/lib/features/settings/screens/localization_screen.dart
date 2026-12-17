@@ -26,9 +26,8 @@ class LocalizationScreen extends StatelessWidget {
                 Text(
                   loc.settingsSubtitle,
                   textAlign: TextAlign.center,
-                  style: VpWidgets.googleFont(
+                  style: AppTypography.labelCompact.copyWith(
                     color: context.palette.contentTertiary,
-                    fontSize: 13,
                     letterSpacing: 0.4,
                   ),
                 ),
@@ -76,9 +75,12 @@ class _LanguageTile extends StatelessWidget {
       subtitle: '${context.loc.currentLanguageLabel}: ${language.englishName}',
       trailing: Icon(
         isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
-        color: isSelected ? context.palette.accentGreen : context.palette.contentDisabled,
+        color: isSelected
+            ? context.palette.accentGreen
+            : context.palette.contentDisabled,
       ),
-      color: isSelected ? context.palette.accentGreen : context.palette.accentBlue,
+      color:
+          isSelected ? context.palette.accentGreen : context.palette.accentBlue,
       onTap: isSelected
           ? null
           : () async {

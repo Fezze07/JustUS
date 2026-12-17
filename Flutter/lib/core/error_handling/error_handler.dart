@@ -267,7 +267,7 @@ class ErrorHandler {
                   Expanded(
                     child: Text(
                       message,
-                      style: TextStyle(color: foreground, fontSize: 14),
+                      style: AppTypography.body.copyWith(color: foreground),
                     ),
                   ),
                   if (isSticky)
@@ -279,7 +279,7 @@ class ErrorHandler {
                         }
                       },
                       child: Text(context.loc.common_close.toUpperCase(),
-                          style: TextStyle(
+                          style: AppTypography.body.copyWith(
                               color: foreground, fontWeight: FontWeight.bold)),
                     ),
                 ],

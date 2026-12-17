@@ -75,11 +75,9 @@ class ErrorDialog extends StatelessWidget {
                 ),
                 child: Text(
                   '${context.loc.error_codePrefix} $errorCode',
-                  style: TextStyle(
-                    fontSize: 11,
+                  style: AppTypography.monoCode.copyWith(
                     fontWeight: FontWeight.bold,
                     color: context.palette.danger,
-                    fontFamily: 'monospace',
                   ),
                 ),
               ),
@@ -88,8 +86,7 @@ class ErrorDialog extends StatelessWidget {
               const SizedBox(height: AppSpacing.sm),
               Text(
                 details!,
-                style: TextStyle(
-                  fontSize: 12,
+                style: AppTypography.label.copyWith(
                   color: context.palette.neutralText,
                 ),
               ),

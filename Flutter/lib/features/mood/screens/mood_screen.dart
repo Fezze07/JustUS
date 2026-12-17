@@ -100,8 +100,7 @@ class _MoodScreenState extends State<MoodScreen>
                       padding: const EdgeInsets.only(left: 24),
                       child: Text(
                         context.loc.mood_noneSet,
-                        style: VpWidgets.googleFont(
-                          fontSize: 14,
+                        style: AppTypography.body.copyWith(
                           color: context.palette.contentSecondary,
                           fontStyle: FontStyle.italic,
                         ),
@@ -156,8 +155,7 @@ class _MoodScreenState extends State<MoodScreen>
                               children: [
                                 Text(
                                   context.loc.home_updateStatus,
-                                  style: VpWidgets.googleFont(
-                                    fontSize: 20,
+                                  style: AppTypography.heading.copyWith(
                                     fontWeight: FontWeight.bold,
                                     color: context.palette.isDark
                                         ? context.palette.onPrimary
@@ -167,8 +165,7 @@ class _MoodScreenState extends State<MoodScreen>
                                 const SizedBox(height: 4),
                                 Text(
                                   context.loc.mood_howFeeling,
-                                  style: VpWidgets.googleFont(
-                                    fontSize: 14,
+                                  style: AppTypography.body.copyWith(
                                     fontWeight: FontWeight.w500,
                                     color: context.palette.isDark
                                         ? context.palette.onPrimary
@@ -200,8 +197,7 @@ class _MoodScreenState extends State<MoodScreen>
                       children: [
                         Text(
                           context.loc.mood_timeline,
-                          style: VpWidgets.googleFont(
-                            fontSize: 20,
+                          style: AppTypography.heading.copyWith(
                             fontWeight: FontWeight.bold,
                             color: context.palette.contentPrimary,
                           ),
@@ -215,8 +211,7 @@ class _MoodScreenState extends State<MoodScreen>
                           ),
                           child: Text(
                             context.loc.mood_today,
-                            style: VpWidgets.googleFont(
-                              fontSize: 12,
+                            style: AppTypography.label.copyWith(
                               fontWeight: FontWeight.bold,
                               color: context.palette.contentTertiary,
                             ),
@@ -230,8 +225,7 @@ class _MoodScreenState extends State<MoodScreen>
                       padding: const EdgeInsets.symmetric(horizontal: 24),
                       child: Text(
                         context.loc.mood_noneSet,
-                        style: VpWidgets.googleFont(
-                          fontSize: 14,
+                        style: AppTypography.body.copyWith(
                           color: context.palette.contentSecondary,
                           fontStyle: FontStyle.italic,
                         ),
@@ -264,7 +258,7 @@ class _MoodScreenState extends State<MoodScreen>
                                     color: context.palette.primary),
                                 label: Text(
                                   context.loc.mood_showMore,
-                                  style: VpWidgets.googleFont(
+                                  style: AppTypography.body.copyWith(
                                     color: context.palette.primary,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -305,7 +299,7 @@ class _MoodScreenState extends State<MoodScreen>
         ),
       ),
       alignment: Alignment.center,
-      child: Text(emoji, style: const TextStyle(fontSize: 28)),
+      child: Text(emoji, style: AppTypography.emojiLarge.copyWith()),
     );
   }
 
@@ -328,18 +322,16 @@ class _MoodScreenState extends State<MoodScreen>
           children: [
             Text(
               dateFormat.format(parsed),
-              style: VpWidgets.googleFont(
+              style: AppTypography.bodyLarge.copyWith(
                 fontWeight: FontWeight.bold,
                 color: context.palette.contentPrimary,
-                fontSize: 16,
               ),
             ),
             Text(
               timeFormat.format(parsed),
-              style: VpWidgets.googleFont(
+              style: AppTypography.label.copyWith(
                 fontWeight: FontWeight.w500,
                 color: context.palette.contentDisabled,
-                fontSize: 12,
               ),
             ),
           ],
@@ -347,20 +339,18 @@ class _MoodScreenState extends State<MoodScreen>
       } else {
         content = Text(
           context.loc.mood_noneSet,
-          style: VpWidgets.googleFont(
+          style: AppTypography.bodyLarge.copyWith(
             fontWeight: FontWeight.bold,
             color: context.palette.contentSecondary,
-            fontSize: 16,
           ),
         );
       }
     } else {
       content = Text(
         context.loc.mood_noneSet,
-        style: VpWidgets.googleFont(
+        style: AppTypography.bodyLarge.copyWith(
           fontWeight: FontWeight.bold,
           color: context.palette.contentSecondary,
-          fontSize: 16,
         ),
       );
     }
@@ -388,7 +378,7 @@ class _MoodScreenState extends State<MoodScreen>
                   ],
                 ),
                 alignment: Alignment.center,
-                child: Text(emoji, style: const TextStyle(fontSize: 24)),
+                child: Text(emoji, style: AppTypography.emojiMedium.copyWith()),
               ),
               if (!isLast)
                 Expanded(

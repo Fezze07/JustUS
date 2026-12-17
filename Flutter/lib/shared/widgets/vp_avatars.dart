@@ -118,9 +118,8 @@ class VPUserAvatar extends StatelessWidget {
         const SizedBox(height: 12),
         Text(
           name,
-          style: VpWidgets.googleFont(
+          style: AppTypography.label.copyWith(
             color: context.palette.contentPrimary,
-            fontSize: 12,
             fontWeight: FontWeight.bold,
             letterSpacing: 1.0,
           ),

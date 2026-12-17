@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:justus/all_imports.dart';
 
@@ -45,7 +44,7 @@ class DriveUploadProgressBanner extends StatelessWidget {
                 const SizedBox(width: 16),
                 Text(
                   context.loc.drive_uploading,
-                  style: GoogleFonts.plusJakartaSans(
+                  style: AppTypography.body.copyWith(
                     color: context.palette.contentPrimary,
                     fontWeight: FontWeight.bold,
                   ),

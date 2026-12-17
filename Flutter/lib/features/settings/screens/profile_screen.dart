@@ -366,7 +366,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                       title: context.loc.profile_coupleEmojiTitle,
                       subtitle: context.loc.profile_coupleEmojiSubtitle,
                       trailing: Text(profileData.$4,
-                          style: const TextStyle(fontSize: 24)),
+                          style: AppTypography.emojiMedium.copyWith()),
                       color: context.palette.accentPink,
                       onTap: () => _showCoupleEmojiPicker(profileData.$4),
                     ),
@@ -476,11 +476,10 @@ class _ProfileScreenState extends State<ProfileScreen>
                               child: Text(
                                 context.loc.profile_cancelRequest,
                                 textAlign: TextAlign.center,
-                                style: VpWidgets.googleFont(
+                                style: AppTypography.label.copyWith(
                                   fontWeight: FontWeight.w900,
                                   letterSpacing: 2,
                                   color: context.palette.danger,
-                                  fontSize: 12,
                                 ),
                               ),
                             ),
@@ -532,11 +531,10 @@ class _ProfileScreenState extends State<ProfileScreen>
                             child: Text(
                               context.loc.profile_disconnectSession,
                               textAlign: TextAlign.center,
-                              style: VpWidgets.googleFont(
+                              style: AppTypography.label.copyWith(
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: 2,
                                 color: context.palette.danger,
-                                fontSize: 12,
                               ),
                             ),
                           ),
@@ -553,8 +551,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                       children: [
                         Text(
                           context.loc.profile_appVersion(_appVersion),
-                          style: VpWidgets.googleFont(
-                            fontSize: 10,
+                          style: AppTypography.overline.copyWith(
                             fontWeight: FontWeight.bold,
                             color: context.palette.contentPlaceholder,
                             letterSpacing: 1.5,
@@ -634,12 +631,18 @@ class _TextEditDialogState extends State<_TextEditDialog> {
         maxLines: widget.maxLines,
         minLines: widget.maxLines > 1 ? 2 : 1,
         maxLength: widget.maxLength,
-        style: TextStyle(color: context.palette.contentPrimary),
+        style: AppTypography.bodyLarge.copyWith(
+          color: context.palette.contentPrimary,
+        ),
         decoration: InputDecoration(
           hintText: widget.fieldHint,
-          hintStyle: TextStyle(color: context.palette.contentDisabled),
+          hintStyle: AppTypography.bodyLarge.copyWith(
+            color: context.palette.contentDisabled,
+          ),
           errorText: _errorText,
-          counterStyle: TextStyle(color: context.palette.contentDisabled),
+          counterStyle: AppTypography.label.copyWith(
+            color: context.palette.contentDisabled,
+          ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(AppRadius.sm),
             borderSide: BorderSide(

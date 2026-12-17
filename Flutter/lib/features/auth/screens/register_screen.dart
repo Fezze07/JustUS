@@ -138,8 +138,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       title: context.loc.auth_confirmEmailTitle,
                       content: Text(
                         context.loc.auth_confirmEmailMessage(email),
-                        style: VpWidgets.googleFont(
-                            color: context.palette.contentSecondary),
+                        style: AppTypography.body.copyWith(
+                          color: context.palette.contentSecondary,
+                        ),
                       ),
                       actions: [
                         TextButton(
@@ -149,8 +150,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           },
                           child: Text(
                             context.loc.auth_goToLogin,
-                            style: VpWidgets.googleFont(
-                                color: context.palette.primary),
+                            style: AppTypography.body.copyWith(
+                              color: context.palette.primary,
+                            ),
                           ),
                         ),
                       ],

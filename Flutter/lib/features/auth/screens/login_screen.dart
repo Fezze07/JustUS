@@ -106,10 +106,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       },
                 child: Text(
                   context.loc.auth_forgotPassword,
-                  style: VpWidgets.googleFont(
+                  style: AppTypography.label.copyWith(
                     color: context.palette.accentBlue,
                     fontWeight: FontWeight.w600,
-                    fontSize: 12,
                   ),
                 ),
               ),

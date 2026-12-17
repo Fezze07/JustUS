@@ -46,8 +46,8 @@ class _PartnerInviteEmailDialogState extends State<PartnerInviteEmailDialog> {
         children: [
           Text(
             context.loc.partner_inviteEmailDescription,
-            style: VpWidgets.googleFont(
-                color: context.palette.contentSecondary, fontSize: 14),
+            style: AppTypography.body
+                .copyWith(color: context.palette.contentSecondary),
           ),
           const SizedBox(height: 16),
           VPTextField(
@@ -63,7 +63,8 @@ class _PartnerInviteEmailDialogState extends State<PartnerInviteEmailDialog> {
           onPressed: () => Navigator.pop(context),
           child: Text(
             context.loc.common_cancel,
-            style: VpWidgets.googleFont(color: context.palette.contentFaint),
+            style: AppTypography.body
+                .copyWith(color: context.palette.contentFaint),
           ),
         ),
         Consumer<AuthState>(

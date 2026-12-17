@@ -59,7 +59,7 @@ class _SplashScreenState extends State<SplashScreen> {
           children: [
             Text(
               _coupleEmojis,
-              style: const TextStyle(fontSize: 80),
+              style: AppTypography.emojiHero.copyWith(),
             ),
             const SizedBox(height: 24),
             Text(

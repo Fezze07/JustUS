@@ -39,10 +39,12 @@ class MediaPickerService {
       builder: (context) => VPSheet(
         children: [
           ListTile(
-            leading: Icon(Icons.camera_alt, color: context.palette.accentPurple),
+            leading:
+                Icon(Icons.camera_alt, color: context.palette.accentPurple),
             title: Text(
               context.loc.drive_takePhoto,
-              style: VpWidgets.googleFont(color: context.palette.contentPrimary),
+              style: AppTypography.bodyLarge
+                  .copyWith(color: context.palette.contentPrimary),
             ),
             onTap: () async {
               pickedFile = await _picker.pickImage(
@@ -58,7 +60,8 @@ class MediaPickerService {
                 Icon(Icons.photo_library, color: context.palette.accentAqua),
             title: Text(
               context.loc.drive_fromGallery,
-              style: VpWidgets.googleFont(color: context.palette.contentPrimary),
+              style: AppTypography.bodyLarge
+                  .copyWith(color: context.palette.contentPrimary),
             ),
             onTap: () async {
               pickedFile = await _picker.pickImage(
@@ -75,8 +78,8 @@ class MediaPickerService {
                   Icon(Icons.video_library, color: context.palette.accentPink),
               title: Text(
                 context.loc.drive_fromVideo,
-                style:
-                    VpWidgets.googleFont(color: context.palette.contentPrimary),
+                style: AppTypography.bodyLarge
+                    .copyWith(color: context.palette.contentPrimary),
               ),
               onTap: () async {
                 final video = await _picker.pickVideo(
@@ -90,12 +93,12 @@ class MediaPickerService {
               },
             ),
             ListTile(
-              leading:
-                  Icon(Icons.library_music, color: context.palette.accentPurple),
+              leading: Icon(Icons.library_music,
+                  color: context.palette.accentPurple),
               title: Text(
                 context.loc.drive_fromAudio,
-                style:
-                    VpWidgets.googleFont(color: context.palette.contentPrimary),
+                style: AppTypography.bodyLarge
+                    .copyWith(color: context.palette.contentPrimary),
               ),
               onTap: () async {
                 pickedFile = await pickFileWith(FileType.audio);
@@ -103,11 +106,12 @@ class MediaPickerService {
               },
             ),
             ListTile(
-              leading: Icon(Icons.description, color: context.palette.accentAqua),
+              leading:
+                  Icon(Icons.description, color: context.palette.accentAqua),
               title: Text(
                 context.loc.drive_fromDocuments,
-                style:
-                    VpWidgets.googleFont(color: context.palette.contentPrimary),
+                style: AppTypography.bodyLarge
+                    .copyWith(color: context.palette.contentPrimary),
               ),
               onTap: () async {
                 pickedFile = await pickFileWith(

@@ -1,4 +1,3 @@
-import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:justus/all_imports.dart';
@@ -32,8 +31,7 @@ class DriveTimelinePhotosView extends StatelessWidget {
                     group.periodStart,
                     Localizations.localeOf(context).toLanguageTag(),
                   ),
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
+                  style: AppTypography.label.copyWith(
                     fontWeight: FontWeight.w900,
                     color: context.palette.accentPurple,
                     letterSpacing: 2.0,

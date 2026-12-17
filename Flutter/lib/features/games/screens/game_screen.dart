@@ -5,7 +5,6 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import 'package:justus/all_imports.dart';
@@ -112,9 +111,8 @@ class _GameScreenState extends State<GameScreen>
                                     padding: const EdgeInsets.all(32.0),
                                     child: Text(
                                       context.loc.game_noMatches,
-                                      style: VpWidgets.googleFont(
+                                      style: AppTypography.body.copyWith(
                                         color: context.palette.contentSecondary,
-                                        fontSize: 14,
                                       ),
                                     ),
                                   ),
@@ -169,7 +167,7 @@ class _GameScreenState extends State<GameScreen>
                                         color: context.palette.primary),
                                     label: Text(
                                       context.loc.mood_showMore,
-                                      style: VpWidgets.googleFont(
+                                      style: AppTypography.body.copyWith(
                                         color: context.palette.primary,
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -242,8 +240,7 @@ class _GameScreenState extends State<GameScreen>
                   ),
                   child: Text(
                     countdown,
-                    style: VpWidgets.googleFont(
-                      fontSize: 9,
+                    style: AppTypography.micro.copyWith(
                       fontWeight: FontWeight.w900,
                       color: context.palette.onPrimary,
                     ),
@@ -298,8 +295,7 @@ class _GameScreenState extends State<GameScreen>
                   Text(
                     context.loc.game_generatingQuestion,
                     textAlign: TextAlign.center,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 18,
+                    style: AppTypography.subtitle.copyWith(
                       fontWeight: FontWeight.bold,
                       color: context.palette.contentPrimary,
                     ),
@@ -308,8 +304,7 @@ class _GameScreenState extends State<GameScreen>
                   Text(
                     state.currentQuestion!.question,
                     textAlign: TextAlign.center,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 20,
+                    style: AppTypography.heading.copyWith(
                       fontWeight: FontWeight.bold,
                       color: context.palette.contentPrimary,
                       height: 1.3,
@@ -340,8 +335,7 @@ class _GameScreenState extends State<GameScreen>
                                   ? context.loc.game_noQuestionAvailable
                                   : context.loc.game_allCaughtUp,
                           textAlign: TextAlign.center,
-                          style: GoogleFonts.plusJakartaSans(
-                              fontSize: 18,
+                          style: AppTypography.subtitle.copyWith(
                               fontWeight: FontWeight.bold,
                               color: context.palette.contentSecondary),
                         ),
@@ -351,8 +345,8 @@ class _GameScreenState extends State<GameScreen>
                             onPressed: () => state.fetchNewQuestion(),
                             child: Text(
                               context.loc.game_tryFetchingAgain,
-                              style:
-                                  TextStyle(color: context.palette.accentBlue),
+                              style: AppTypography.body
+                                  .copyWith(color: context.palette.accentBlue),
                             ),
                           ),
                         ],
@@ -389,8 +383,7 @@ class _GameScreenState extends State<GameScreen>
         ),
         child: Text(
           text,
-          style: GoogleFonts.plusJakartaSans(
-              fontSize: 16,
+          style: AppTypography.bodyLarge.copyWith(
               fontWeight: FontWeight.bold,
               color: context.palette.contentPrimary),
         ),

@@ -76,9 +76,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> with TabScreenMixin {
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Text(
+                                Text(
                                   '❤️',
-                                  style: TextStyle(fontSize: 64),
+                                  style: AppTypography.emojiFeature.copyWith(),
                                 ),
                                 const SizedBox(height: 16),
                                 Text(
@@ -157,7 +157,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> with TabScreenMixin {
                                       color: context.palette.primary),
                               label: Text(
                                 context.loc.mood_showMore,
-                                style: VpWidgets.googleFont(
+                                style: AppTypography.body.copyWith(
                                   color: context.palette.primary,
                                   fontWeight: FontWeight.bold,
                                 ),

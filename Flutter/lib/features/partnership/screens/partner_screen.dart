@@ -54,9 +54,8 @@ class _PartnerScreenState extends State<PartnerScreen>
                 children: [
                   Text(
                     context.loc.appTitle,
-                    style: VpWidgets.googleFont(
+                    style: AppTypography.heading.copyWith(
                       color: context.palette.primaryVariant,
-                      fontSize: 20,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 1,
                     ),
@@ -65,9 +64,8 @@ class _PartnerScreenState extends State<PartnerScreen>
                   Text(
                     context.loc.partner_title,
                     textAlign: TextAlign.center,
-                    style: VpWidgets.googleFont(
+                    style: AppTypography.headline.copyWith(
                       color: context.palette.contentPrimary,
-                      fontSize: 28,
                       fontWeight: FontWeight.bold,
                       height: 1.2,
                     ),
@@ -112,9 +110,8 @@ class _PartnerScreenState extends State<PartnerScreen>
                                           cancellation.partnerDisplayName ??
                                               context.loc.common_partner),
                                       textAlign: TextAlign.center,
-                                      style: VpWidgets.googleFont(
+                                      style: AppTypography.body.copyWith(
                                         color: context.palette.contentSecondary,
-                                        fontSize: 14,
                                         height: 1.4,
                                       ),
                                     ),
@@ -305,9 +302,8 @@ class _PartnerScreenState extends State<PartnerScreen>
                               Text(
                                 context.loc.partner_noPendingInvites,
                                 textAlign: TextAlign.center,
-                                style: VpWidgets.googleFont(
+                                style: AppTypography.label.copyWith(
                                   color: context.palette.contentSecondary,
-                                  fontSize: 12,
                                 ),
                               ),
                             ],
@@ -338,7 +334,7 @@ class _PartnerScreenState extends State<PartnerScreen>
                     size: 20, color: context.palette.contentSecondary),
                 label: Text(
                   context.loc.partner_logout,
-                  style: VpWidgets.googleFont(
+                  style: AppTypography.body.copyWith(
                     fontWeight: FontWeight.w600,
                     color: context.palette.contentSecondary,
                   ),
@@ -444,8 +440,7 @@ class _PartnerScreenState extends State<PartnerScreen>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: VpWidgets.googleFont(
-                  fontSize: 18,
+                style: AppTypography.subtitle.copyWith(
                   fontWeight: FontWeight.bold,
                   color: context.palette.contentPrimary,
                 ),
@@ -456,8 +451,7 @@ class _PartnerScreenState extends State<PartnerScreen>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: VpWidgets.googleFont(
-                  fontSize: 11,
+                style: AppTypography.caption.copyWith(
                   fontWeight: FontWeight.bold,
                   color: context.palette.primaryVariant,
                   letterSpacing: 1.2,
@@ -535,8 +529,7 @@ class _PartnerScreenState extends State<PartnerScreen>
         label: Text(
           context.loc.partner_inviteEmailPrompt,
           textAlign: TextAlign.center,
-          style: VpWidgets.googleFont(
-            fontSize: 13,
+          style: AppTypography.labelCompact.copyWith(
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -565,9 +558,8 @@ class _PartnerScreenState extends State<PartnerScreen>
           Text(
             context.loc.partner_personalCodeTitle,
             textAlign: TextAlign.center,
-            style: VpWidgets.googleFont(
+            style: AppTypography.label.copyWith(
               color: context.palette.contentTertiary,
-              fontSize: 12,
               fontWeight: FontWeight.bold,
               letterSpacing: 1.2,
             ),
@@ -580,9 +572,8 @@ class _PartnerScreenState extends State<PartnerScreen>
                   fit: BoxFit.scaleDown,
                   child: Text(
                     code,
-                    style: VpWidgets.googleFont(
+                    style: AppTypography.code.copyWith(
                       color: context.palette.contentPrimary,
-                      fontSize: 32,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 4,
                     ),
@@ -610,9 +601,8 @@ class _PartnerScreenState extends State<PartnerScreen>
           Text(
             context.loc.partner_personalCodeSubtitle,
             textAlign: TextAlign.center,
-            style: VpWidgets.googleFont(
+            style: AppTypography.label.copyWith(
               color: context.palette.contentTertiary,
-              fontSize: 12,
               height: 1.4,
             ),
           ),

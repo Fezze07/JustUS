@@ -140,8 +140,7 @@ class _PhotoCropScreenState extends State<PhotoCropScreen> {
                     child: Text(
                       context.loc.profile_photoCropTitle,
                       textAlign: TextAlign.center,
-                      style: VpWidgets.googleFont(
-                        fontSize: 18,
+                      style: AppTypography.subtitle.copyWith(
                         fontWeight: FontWeight.bold,
                         color: palette.contentPrimary,
                       ),
@@ -226,7 +225,8 @@ class _PhotoCropScreenState extends State<PhotoCropScreen> {
                     ? context.loc.profile_photoCropHint
                     : context.loc.drive_photoCropHint,
                 textAlign: TextAlign.center,
-                style: TextStyle(color: palette.contentTertiary, fontSize: 12),
+                style: AppTypography.label
+                    .copyWith(color: palette.contentTertiary),
               ),
             ),
             const SizedBox(height: 20),

@@ -150,8 +150,7 @@ class _HomepageScreenState extends State<HomepageScreen>
             Text(
               context.loc.appTitle,
               textAlign: TextAlign.center,
-              style: VpWidgets.googleFont(
-                fontSize: 20,
+              style: AppTypography.heading.copyWith(
                 fontWeight: FontWeight.bold,
                 color: context.palette.homePrimary,
               ),
@@ -259,8 +258,7 @@ class _HomepageScreenState extends State<HomepageScreen>
         children: [
           Text(
             '$difference',
-            style: TextStyle(
-              fontSize: 13,
+            style: AppTypography.labelCompact.copyWith(
               fontWeight: FontWeight.w700,
               color: context.palette.homePrimary,
               letterSpacing: -0.3,
@@ -269,8 +267,7 @@ class _HomepageScreenState extends State<HomepageScreen>
           const SizedBox(width: 6),
           Text(
             context.loc.home_daysTogether.toUpperCase(),
-            style: TextStyle(
-              fontSize: 10,
+            style: AppTypography.overline.copyWith(
               fontWeight: FontWeight.w600,
               color: context.palette.homeOnSurfaceVariant,
               letterSpacing: 1.2,
@@ -296,8 +293,7 @@ class _HomepageScreenState extends State<HomepageScreen>
                   children: [
                     Text(
                       context.loc.home_currentMoodTitle.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: AppTypography.label.copyWith(
                         fontWeight: FontWeight.w600,
                         color: context.palette.homeOnSurfaceVariant,
                         letterSpacing: 1.5,
@@ -405,8 +401,7 @@ class _HomepageScreenState extends State<HomepageScreen>
                 children: [
                   Text(
                     context.loc.home_bucketListTitle,
-                    style: TextStyle(
-                      fontSize: 20,
+                    style: AppTypography.heading.copyWith(
                       fontWeight: FontWeight.w600,
                       color: context.palette.homeOnSurface,
                       letterSpacing: -0.3,
@@ -418,8 +413,7 @@ class _HomepageScreenState extends State<HomepageScreen>
                     },
                     child: Text(
                       context.loc.home_bucketListSubtitleDynamic(totalPending),
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: AppTypography.label.copyWith(
                         fontWeight: FontWeight.w600,
                         color: context.palette.homePrimary,
                         letterSpacing: 0.2,
@@ -449,8 +443,7 @@ class _HomepageScreenState extends State<HomepageScreen>
                 padding: const EdgeInsets.only(left: 4, top: 8),
                 child: Text(
                   context.loc.bucket_emptyCategory,
-                  style: TextStyle(
-                    fontSize: 14,
+                  style: AppTypography.body.copyWith(
                     color: context.palette.contentSecondary,
                   ),
                 ),
@@ -509,8 +502,7 @@ class _HomepageScreenState extends State<HomepageScreen>
               child: Text(
                 BucketCategory.localizedLabel(item.category, context.loc)
                     .toUpperCase(),
-                style: TextStyle(
-                  fontSize: 10,
+                style: AppTypography.overline.copyWith(
                   fontWeight: FontWeight.w600,
                   color: BucketCategory.colorFor(context, item.category),
                   letterSpacing: 0.8,
@@ -521,8 +513,7 @@ class _HomepageScreenState extends State<HomepageScreen>
             Expanded(
               child: Text(
                 item.text,
-                style: TextStyle(
-                  fontSize: 14,
+                style: AppTypography.body.copyWith(
                   fontWeight: FontWeight.w600,
                   color: context.palette.contentPrimary,
                 ),
@@ -623,7 +614,7 @@ class _GlassLinkNode extends StatelessWidget {
           color: context.palette.homePrimaryContainer.withValues(alpha: 0.2),
         ),
       ),
-      child: Text(emoji, style: const TextStyle(fontSize: 20)),
+      child: Text(emoji, style: AppTypography.emojiSmall.copyWith()),
     );
   }
 }
@@ -636,7 +627,7 @@ class _EmojiDisplay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(emoji, style: const TextStyle(fontSize: 52));
+    return Text(emoji, style: AppTypography.emojiDisplay.copyWith());
   }
 }
 
@@ -682,8 +673,7 @@ class _MissYouButton extends StatelessWidget {
           const SizedBox(width: 10),
           Text(
             context.loc.home_nudgeTitle.toUpperCase(),
-            style: TextStyle(
-              fontSize: 11,
+            style: AppTypography.caption.copyWith(
               fontWeight: FontWeight.w700,
               color: context.palette.homeOnSurface,
               letterSpacing: 1.5,
@@ -698,8 +688,7 @@ class _MissYouButton extends StatelessWidget {
             ),
             child: Text(
               '$count',
-              style: TextStyle(
-                fontSize: 11,
+              style: AppTypography.caption.copyWith(
                 fontWeight: FontWeight.w600,
                 color: context.palette.homeOnSurface,
               ),

@@ -1,4 +1,3 @@
-import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:justus/all_imports.dart';
@@ -38,8 +37,7 @@ class DriveTimelineDaysView extends StatelessWidget {
             children: [
               Text(
                 DriveTimelineDateFormatter.formatDay(group.periodStart, locale),
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12,
+                style: AppTypography.label.copyWith(
                   fontWeight: FontWeight.w900,
                   color: context.palette.accentPurple,
                   letterSpacing: 2.0,

@@ -47,8 +47,7 @@ class _CategoryPill extends StatelessWidget {
         ),
         child: Text(
           label,
-          style: VpWidgets.googleFont(
-            fontSize: 13,
+          style: AppTypography.labelCompact.copyWith(
             fontWeight: selected ? FontWeight.bold : FontWeight.w500,
             color: selected ? color : color.withValues(alpha: 0.65),
           ),
@@ -318,7 +317,7 @@ class _BucketListScreenState extends State<BucketListScreen>
               : Icon(Icons.expand_more, color: context.palette.primary),
           label: Text(
             context.loc.mood_showMore,
-            style: VpWidgets.googleFont(
+            style: AppTypography.body.copyWith(
               color: context.palette.primary,
               fontWeight: FontWeight.bold,
             ),
@@ -422,8 +421,7 @@ class _BucketListScreenState extends State<BucketListScreen>
                       Expanded(
                         child: Text(
                           item.text,
-                          style: VpWidgets.googleFont(
-                            fontSize: 16,
+                          style: AppTypography.bodyLarge.copyWith(
                             fontWeight: FontWeight.bold,
                             color: isDone
                                 ? context.palette.contentDisabled
@@ -450,8 +448,7 @@ class _BucketListScreenState extends State<BucketListScreen>
                         child: Text(
                           BucketCategory.localizedLabel(
                               item.category, context.loc),
-                          style: VpWidgets.googleFont(
-                            fontSize: 10,
+                          style: AppTypography.overline.copyWith(
                             color:
                                 BucketCategory.colorFor(context, item.category),
                             fontWeight: FontWeight.bold,
@@ -468,8 +465,7 @@ class _BucketListScreenState extends State<BucketListScreen>
                           : MaterialLocalizations.of(context)
                               .formatMediumDate(createdAt),
                     ),
-                    style: VpWidgets.googleFont(
-                      fontSize: 12,
+                    style: AppTypography.label.copyWith(
                       color: context.palette.contentDisabled,
                     ),
                   ),
@@ -487,9 +483,8 @@ class _BucketListScreenState extends State<BucketListScreen>
       child: Text(
         text,
         textAlign: TextAlign.center,
-        style: VpWidgets.googleFont(
+        style: AppTypography.bodyLarge.copyWith(
           color: context.palette.contentSecondary,
-          fontSize: 16,
         ),
       ),
     );

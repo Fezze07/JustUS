@@ -63,10 +63,9 @@ class InvitationTile extends StatelessWidget {
               children: [
                 Text(
                   title ?? invite.username,
-                  style: VpWidgets.googleFont(
+                  style: AppTypography.bodyLarge.copyWith(
                     color: context.palette.contentPrimary,
                     fontWeight: FontWeight.bold,
-                    fontSize: 16,
                   ),
                 ),
                 Text(
@@ -74,9 +73,8 @@ class InvitationTile extends StatelessWidget {
                       (isReceived
                           ? context.loc.partner_wantsToConnect
                           : context.loc.partner_waitingResponse),
-                  style: VpWidgets.googleFont(
+                  style: AppTypography.label.copyWith(
                     color: context.palette.contentTertiary,
-                    fontSize: 12,
                   ),
                 ),
               ],

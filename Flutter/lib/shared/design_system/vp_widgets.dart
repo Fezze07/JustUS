@@ -1,32 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:justus/all_imports.dart';
 
 abstract class VpWidgets {
-  static TextStyle googleFont({
-    double? fontSize,
-    FontWeight? fontWeight,
-    Color? color,
-    double? letterSpacing,
-    FontStyle? fontStyle,
-    double? height,
-    TextDecoration? decoration,
-    Color? decorationColor,
-  }) {
-    return GoogleFonts.plusJakartaSans(
-      fontSize: fontSize,
-      fontWeight: fontWeight,
-      color: color,
-      letterSpacing: letterSpacing,
-      fontStyle: fontStyle,
-      height: height,
-      decoration: decoration,
-      decorationColor: decorationColor,
-    );
-  }
-
   static BoxShadow boxShadow(
     BuildContext context, {
     Color? color,
@@ -130,17 +107,15 @@ class VPSettingTile extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: VpWidgets.googleFont(
+                        style: AppTypography.bodyLarge.copyWith(
                           fontWeight: FontWeight.bold,
                           color: palette.contentPrimary,
-                          fontSize: 16,
                         ),
                       ),
                       Text(
                         subtitle,
-                        style: VpWidgets.googleFont(
+                        style: AppTypography.caption.copyWith(
                           color: palette.contentTertiary,
-                          fontSize: 11,
                           letterSpacing: 0.5,
                         ),
                       ),
@@ -215,8 +190,7 @@ class VPButton extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm + AppSpacing.xs),
                 Text(
                   label,
-                  style: VpWidgets.googleFont(
-                    fontSize: 16,
+                  style: AppTypography.bodyLarge.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -224,8 +198,7 @@ class VPButton extends StatelessWidget {
             )
           : Text(
               label,
-              style: VpWidgets.googleFont(
-                fontSize: 16,
+              style: AppTypography.bodyLarge.copyWith(
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -275,9 +248,8 @@ class VPTextField extends StatelessWidget {
             ),
             child: Text(
               label!,
-              style: VpWidgets.googleFont(
+              style: AppTypography.label.copyWith(
                 color: palette.contentSecondary,
-                fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -295,10 +267,14 @@ class VPTextField extends StatelessWidget {
             keyboardType: inputType,
             onChanged: onChanged,
             onSubmitted: onSubmitted,
-            style: VpWidgets.googleFont(color: palette.contentPrimary),
+            style: AppTypography.bodyLarge.copyWith(
+              color: palette.contentPrimary,
+            ),
             decoration: InputDecoration(
               hintText: hint,
-              hintStyle: VpWidgets.googleFont(color: palette.contentHint),
+              hintStyle: AppTypography.bodyLarge.copyWith(
+                color: palette.contentHint,
+              ),
               errorText: errorText,
               prefixIcon: icon != null
                   ? Icon(icon, color: palette.contentDisabled)
@@ -373,8 +349,7 @@ class VPHeader extends StatelessWidget {
             child: Text(
               title,
               textAlign: TextAlign.center,
-              style: VpWidgets.googleFont(
-                fontSize: 20,
+              style: AppTypography.heading.copyWith(
                 fontWeight: FontWeight.bold,
                 color: palette.contentPrimary,
               ),
@@ -476,7 +451,7 @@ class VPScaffold extends StatelessWidget {
               title: title != null
                   ? Text(
                       title!,
-                      style: VpWidgets.googleFont(
+                      style: AppTypography.heading.copyWith(
                         fontWeight: FontWeight.bold,
                         color: palette.contentPrimary,
                       ),
@@ -520,8 +495,7 @@ class VPSectionHeader extends StatelessWidget {
         children: [
           Text(
             title,
-            style: VpWidgets.googleFont(
-              fontSize: 12,
+            style: AppTypography.label.copyWith(
               fontWeight: FontWeight.bold,
               color: palette.contentTertiary,
               letterSpacing: 1.2,
@@ -536,8 +510,7 @@ class VPSectionHeader extends StatelessWidget {
                 behavior: HitTestBehavior.opaque,
                 child: Text(
                   actionLabel!,
-                  style: VpWidgets.googleFont(
-                    fontSize: 12,
+                  style: AppTypography.label.copyWith(
                     fontWeight: FontWeight.bold,
                     color: palette.primaryVariant,
                   ),
@@ -667,8 +640,7 @@ class VPAuthLayout extends StatelessWidget {
                                   const SizedBox(height: AppSpacing.md),
                                   Text(
                                     context.loc.appTitle,
-                                    style: VpWidgets.googleFont(
-                                      fontSize: 40,
+                                    style: AppTypography.hero.copyWith(
                                       fontWeight: FontWeight.bold,
                                       color: Colors.white,
                                       letterSpacing: 1,
@@ -676,8 +648,7 @@ class VPAuthLayout extends StatelessWidget {
                                   ),
                                   Text(
                                     context.loc.appTagline,
-                                    style: VpWidgets.googleFont(
-                                      fontSize: 14,
+                                    style: AppTypography.body.copyWith(
                                       color: Colors.white70,
                                       fontWeight: FontWeight.w500,
                                     ),
@@ -718,8 +689,7 @@ class VPAuthLayout extends StatelessWidget {
                         const SizedBox(height: AppSpacing.xl),
                         Text(
                           title,
-                          style: VpWidgets.googleFont(
-                            fontSize: 28,
+                          style: AppTypography.headline.copyWith(
                             fontWeight: FontWeight.bold,
                             color: palette.contentPrimary,
                           ),
@@ -727,8 +697,7 @@ class VPAuthLayout extends StatelessWidget {
                         ),
                         Text(
                           subtitle,
-                          style: VpWidgets.googleFont(
-                            fontSize: 14,
+                          style: AppTypography.body.copyWith(
                             color: palette.contentTertiary,
                           ),
                           textAlign: TextAlign.center,
@@ -775,17 +744,17 @@ class VPAuthLink extends StatelessWidget {
       children: [
         Text(
           text,
-          style: VpWidgets.googleFont(
-              color: palette.contentTertiary, fontSize: 14),
+          style: AppTypography.body.copyWith(
+            color: palette.contentTertiary,
+          ),
         ),
         TextButton(
           onPressed: onTap,
           child: Text(
             actionText,
-            style: VpWidgets.googleFont(
+            style: AppTypography.body.copyWith(
               color: palette.accentPurple,
               fontWeight: FontWeight.bold,
-              fontSize: 14,
             ),
           ),
         ),

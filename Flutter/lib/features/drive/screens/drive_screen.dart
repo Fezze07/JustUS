@@ -7,7 +7,6 @@ import 'dart:io';
 
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:material_ui/material_ui.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
@@ -787,7 +786,7 @@ class DriveScreenState extends State<DriveScreen>
                                       allItems.isEmpty
                                           ? context.loc.drive_emptyTitle
                                           : context.loc.drive_noFilteredResults,
-                                      style: GoogleFonts.plusJakartaSans(
+                                      style: AppTypography.body.copyWith(
                                         color: context.palette.contentSecondary,
                                         fontWeight: FontWeight.bold,
                                       ),

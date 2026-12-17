@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'app_dimens.dart';
 import 'app_palette.dart';
 import 'app_radius.dart';
+import 'app_typography.dart';
 
 /// Shared button geometry and disabled palette.
 ///
@@ -61,7 +61,7 @@ class AppTheme {
     final brightness = palette.brightness;
     final colorScheme = _colorScheme(palette);
     final base = ThemeData(brightness: brightness);
-    final textTheme = _plusJakarta(base.textTheme).apply(
+    final textTheme = AppTypography.textTheme(base.textTheme).apply(
       bodyColor: palette.contentPrimary,
       displayColor: palette.contentPrimary,
     );
@@ -81,8 +81,7 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         foregroundColor: palette.contentPrimary,
         elevation: 0,
-        titleTextStyle: GoogleFonts.plusJakartaSans(
-          fontSize: 20,
+        titleTextStyle: AppTypography.heading.copyWith(
           fontWeight: FontWeight.w800,
           color: palette.primaryVariant,
         ),
@@ -104,7 +103,7 @@ class AppTheme {
           borderRadius: BorderRadius.circular(AppRadius.sm),
           border: Border.all(color: palette.border),
         ),
-        textStyle: GoogleFonts.plusJakartaSans(color: palette.contentPrimary),
+        textStyle: AppTypography.body.copyWith(color: palette.contentPrimary),
       ),
 
       // ── Containers ──────────────────────────────────────────────────────
@@ -125,13 +124,11 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.lg),
         ),
-        titleTextStyle: GoogleFonts.plusJakartaSans(
-          fontSize: 20,
+        titleTextStyle: AppTypography.heading.copyWith(
           fontWeight: FontWeight.bold,
           color: palette.contentPrimary,
         ),
-        contentTextStyle: GoogleFonts.plusJakartaSans(
-          fontSize: 14,
+        contentTextStyle: AppTypography.body.copyWith(
           color: palette.contentSecondary,
         ),
       ),
@@ -151,7 +148,7 @@ class AppTheme {
       snackBarTheme: SnackBarThemeData(
         backgroundColor: palette.surfaceElevated,
         contentTextStyle:
-            GoogleFonts.plusJakartaSans(color: palette.contentPrimary),
+            AppTypography.body.copyWith(color: palette.contentPrimary),
         actionTextColor: palette.primaryVariant,
         elevation: 0,
         behavior: SnackBarBehavior.floating,
@@ -164,9 +161,10 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: palette.surface,
-        hintStyle: GoogleFonts.plusJakartaSans(color: palette.contentHint),
-        labelStyle:
-            GoogleFonts.plusJakartaSans(color: palette.contentSecondary),
+        hintStyle: AppTypography.bodyLarge.copyWith(color: palette.contentHint),
+        labelStyle: AppTypography.bodyLarge.copyWith(
+          color: palette.contentSecondary,
+        ),
         prefixIconColor: palette.contentDisabled,
         suffixIconColor: palette.contentDisabled,
         border: OutlineInputBorder(
@@ -244,9 +242,9 @@ class AppTheme {
       chipTheme: ChipThemeData(
         backgroundColor: palette.surfaceElevated,
         selectedColor: palette.primary.withValues(alpha: 0.16),
-        labelStyle: GoogleFonts.plusJakartaSans(color: palette.contentPrimary),
+        labelStyle: AppTypography.body.copyWith(color: palette.contentPrimary),
         secondaryLabelStyle:
-            GoogleFonts.plusJakartaSans(color: palette.primaryVariant),
+            AppTypography.body.copyWith(color: palette.primaryVariant),
         checkmarkColor: palette.primary,
         side: BorderSide(color: palette.border),
         shape: RoundedRectangleBorder(
@@ -283,8 +281,7 @@ class AppTheme {
           ),
         ),
         labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => GoogleFonts.plusJakartaSans(
-            fontSize: 12,
+          (states) => AppTypography.label.copyWith(
             color: states.contains(WidgetState.selected)
                 ? palette.primaryVariant
                 : palette.contentSecondary,
@@ -293,29 +290,6 @@ class AppTheme {
       ),
     );
   }
-
-  /// Plus Jakarta Sans on every slot of [base].
-  static TextTheme _plusJakarta(TextTheme base) => TextTheme(
-        displayLarge: GoogleFonts.plusJakartaSans(textStyle: base.displayLarge),
-        displayMedium:
-            GoogleFonts.plusJakartaSans(textStyle: base.displayMedium),
-        displaySmall: GoogleFonts.plusJakartaSans(textStyle: base.displaySmall),
-        headlineLarge:
-            GoogleFonts.plusJakartaSans(textStyle: base.headlineLarge),
-        headlineMedium:
-            GoogleFonts.plusJakartaSans(textStyle: base.headlineMedium),
-        headlineSmall:
-            GoogleFonts.plusJakartaSans(textStyle: base.headlineSmall),
-        titleLarge: GoogleFonts.plusJakartaSans(textStyle: base.titleLarge),
-        titleMedium: GoogleFonts.plusJakartaSans(textStyle: base.titleMedium),
-        titleSmall: GoogleFonts.plusJakartaSans(textStyle: base.titleSmall),
-        bodyLarge: GoogleFonts.plusJakartaSans(textStyle: base.bodyLarge),
-        bodyMedium: GoogleFonts.plusJakartaSans(textStyle: base.bodyMedium),
-        bodySmall: GoogleFonts.plusJakartaSans(textStyle: base.bodySmall),
-        labelLarge: GoogleFonts.plusJakartaSans(textStyle: base.labelLarge),
-        labelMedium: GoogleFonts.plusJakartaSans(textStyle: base.labelMedium),
-        labelSmall: GoogleFonts.plusJakartaSans(textStyle: base.labelSmall),
-      );
 
   /// M3 roles are overridden instead of relying on the generated tonal palette:
   /// the brand violet is fixed by design, and the surface container ramp has to

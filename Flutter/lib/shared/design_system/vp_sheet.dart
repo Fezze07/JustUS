@@ -65,8 +65,7 @@ class VPSheet extends StatelessWidget {
               Text(
                 title!,
                 textAlign: TextAlign.center,
-                style: VpWidgets.googleFont(
-                  fontSize: 18,
+                style: AppTypography.subtitle.copyWith(
                   fontWeight: FontWeight.bold,
                   color: palette.contentPrimary,
                 ),

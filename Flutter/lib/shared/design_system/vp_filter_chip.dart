@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:justus/all_imports.dart';
 
@@ -59,11 +58,8 @@ class VPFilterChip extends StatelessWidget {
               ],
               Text(
                 label.toUpperCase(),
-                style: GoogleFonts.plusJakartaSans(
-                  color: isActive
-                      ? palette.onAccent
-                      : palette.contentTertiary,
-                  fontSize: 11,
+                style: AppTypography.caption.copyWith(
+                  color: isActive ? palette.onAccent : palette.contentTertiary,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.5,
                 ),

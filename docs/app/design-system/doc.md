@@ -70,7 +70,7 @@ the semantic tokens. Alpha modulation of a token (`context.palette.accentPurple
 .withValues(alpha: 0.3)`) is the sanctioned way to derive shades.
 
 `AppTheme._build` centralizes: Material 3, `ColorScheme.fromSeed(palette.primary, brightness: palette.brightness)` with brand/surface overrides,
-Plus Jakarta Sans text theme, `scaffoldBackgroundColor: palette.canvas`, `AppBarTheme`,
+Plus Jakarta Sans text theme from `AppTypography.textTheme`, `scaffoldBackgroundColor: palette.canvas`, `AppBarTheme`,
 `CardThemeData` (radius **lg 24**), `InputDecorationTheme` (radius **md 16**),
 `FilledButtonThemeData`, `TextButtonThemeData`, `DialogThemeData` (radius **lg
 24**). Button geometry lives once in `AppButtonStyle` (`shape`, `padding`,
@@ -84,14 +84,14 @@ flagship component cannot drift.
 
 Legend: AUTH = requires logged-in session; NET = performs network/image fetch; each entry lists Purpose / API / Visual / State / Loading / Error / A11y / Theme / Loc / Deps.
 
-### VpWidgets (static helpers) - `vp_widgets.dart:5-58`
+### VpWidgets (static helpers) - `vp_widgets.dart`
 
-- **Purpose**: shared typography + decoration builders used by every VP component.
-- **API**: `googleFont({fontSize,fontWeight,color,letterSpacing,fontStyle,height,decoration,decorationColor})`; `boxShadow({color,blurRadius,offset})`; `cardDecoration({color,borderRadius,borderColor,boxShadow})`.
+- **Purpose**: shared shadow + decoration builders used by VP components.
+- **API**: `boxShadow({color,blurRadius,offset})`; `cardDecoration({color,borderRadius,borderColor,boxShadow})`.
 - **Behavior**: `cardDecoration` defaults color `context.palette.surface`, radius **24**, `context.palette.border` border, shadow offset(0,10) blur 20; `boxShadow` defaults `context.palette.shadow`.
 - **Theme**: helper only; reads `context.palette` for defaults, callers may override.
-- **Deps**: `google_fonts`, `context.palette`.
-- **Usage**: 69 references across the app.
+- **Deps**: `context.palette`.
+- **Typography**: `VpWidgets.googleFont()` has been removed; text consumes `Theme.of(context).textTheme` or `AppTypography` named tokens defined in `lib/core/theme/app_typography.dart`. No widget defines a `fontSize`, `TextStyle` or `fontFamily` inline (enforced by `test/app_typography_test.dart`).
 
 ### VPSettingGroup - `vp_widgets.dart:60-80`
 
@@ -170,7 +170,7 @@ Legend: AUTH = requires logged-in session; NET = performs network/image fetch; e
 - **A11y**: no `labelText`/`semanticLabel` (the visible label is a separate `Text`), no `autofillHints`, no `onTapOutside` handling.
 - **Theme**: theme-aware (`surface` fill + content ramp), adapts to light theme.
 - **Loc**: `label`/`hint` passed pre-localized; the password toggle is localizable via the `onTogglePassword` caller's tooltip.
-- **Deps**: `google_fonts`, `context.palette`, `context.loc`.
+- **Deps**: `AppTypography`, `context.palette`, `context.loc`.
 - **Usage**: login/register/change-password/partner-invite, bucket add dialog, emoji picker.
 
 ### VPHeader - `vp_widgets.dart:331-389`

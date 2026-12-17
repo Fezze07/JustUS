@@ -111,15 +111,16 @@ class _UserFeedbackDialogState extends State<UserFeedbackDialog> {
             if (_error != null)
               Text(
                 _error!,
-                style: TextStyle(fontSize: 12, color: context.palette.danger),
+                style: AppTypography.label.copyWith(
+                  color: context.palette.danger,
+                ),
               ),
             const SizedBox(height: AppSpacing.sm),
             Text(
               widget.eventId != null
                   ? loc.feedback_linkedNote
                   : loc.feedback_unlinkedNote,
-              style: TextStyle(
-                fontSize: 12,
+              style: AppTypography.label.copyWith(
                 color: context.palette.neutralText,
               ),
             ),
