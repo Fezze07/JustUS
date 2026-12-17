@@ -63,7 +63,7 @@ ThemeData
 The primary brand typeface is **Plus Jakarta Sans**. All typography lives in [app_typography.dart](file:///f:/JustUS/Flutter/lib/core/theme/app_typography.dart) (`AppTypography` / `AppTextStyle`):
 
 - `AppTypography.textTheme(base)` maps Plus Jakarta Sans onto all 15 Material 3 `TextTheme` slots, so `Theme.of(context).textTheme` roles work in both light and dark mode.
-- Named `AppTypography` tokens cover app-specific sizes beyond the Material slots (`micro` 9, `overline` 10, `caption` 11, `label` 12, `labelCompact` 13, `body` 14, `bodyLarge` 16, `subtitle` 18, `heading` 20, `code` 32, `hero` 40) and decorative glyphs (`emojiSmall` 20, `emojiMedium` 24, `emojiLarge` 28, `emojiDisplay` 52, `emojiFeature` 64, `emojiHero` 80).
+- Named `AppTypography` tokens cover app-specific sizes beyond the Material slots (`caption` 11, `label` 12, `body` 14, `bodyLarge` 16, `heading` 20, `headline` 28, `code` 32, `hero` 40) and decorative glyphs (`emojiSmall` 20, `emojiMedium` 24, `emojiLarge` 28, `emojiDisplay` 52, `emojiFeature` 64, `emojiHero` 80).
 - Call `.copyWith(...)` on a token only for non-size adjustments (color, weight, spacing, height, decoration); font sizes stay defined in `AppTypography`.
 - `AppTypography.monoCode` is the single non-Plus-Jakarta exception, reserved for the debug error-code badge.
 - No screen, widget or theme file imports `google_fonts`, calls `GoogleFonts`/`VpWidgets.googleFont()` or constructs an inline `TextStyle`; `test/app_typography_test.dart` enforces this guard.

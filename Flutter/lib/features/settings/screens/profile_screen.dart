@@ -551,7 +551,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                       children: [
                         Text(
                           context.loc.profile_appVersion(_appVersion),
-                          style: AppTypography.overline.copyWith(
+                          style: AppTypography.caption.copyWith(
                             fontWeight: FontWeight.bold,
                             color: context.palette.contentPlaceholder,
                             letterSpacing: 1.5,

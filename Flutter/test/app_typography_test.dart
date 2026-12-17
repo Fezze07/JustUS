@@ -47,13 +47,13 @@ void main() {
 
   test('light and dark themes use AppTypography on every TextTheme slot', () {
     const expected = <String, double>{
-      'displayLarge': 57,
-      'displayMedium': 45,
-      'displaySmall': 36,
-      'headlineLarge': 32,
-      'headlineMedium': 28,
-      'headlineSmall': 24,
-      'titleLarge': 22,
+      'displayLarge': 40,
+      'displayMedium': 32,
+      'displaySmall': 28,
+      'headlineLarge': 28,
+      'headlineMedium': 24,
+      'headlineSmall': 20,
+      'titleLarge': 20,
       'titleMedium': 16,
       'titleSmall': 14,
       'bodyLarge': 16,
@@ -95,17 +95,19 @@ void main() {
   });
 
   test('named typography tokens keep their expected sizes', () {
-    expect(AppTypography.micro.copyWith().fontSize, 9);
-    expect(AppTypography.overline.copyWith().fontSize, 10);
     expect(AppTypography.caption.copyWith().fontSize, 11);
     expect(AppTypography.label.copyWith().fontSize, 12);
-    expect(AppTypography.labelCompact.copyWith().fontSize, 13);
     expect(AppTypography.body.copyWith().fontSize, 14);
     expect(AppTypography.bodyLarge.copyWith().fontSize, 16);
-    expect(AppTypography.subtitle.copyWith().fontSize, 18);
     expect(AppTypography.heading.copyWith().fontSize, 20);
+    expect(AppTypography.headline.copyWith().fontSize, 28);
     expect(AppTypography.code.copyWith().fontSize, 32);
     expect(AppTypography.hero.copyWith().fontSize, 40);
+    expect(AppTypography.emojiSmall.copyWith().fontSize, 20);
+    expect(AppTypography.emojiMedium.copyWith().fontSize, 24);
+    expect(AppTypography.emojiLarge.copyWith().fontSize, 28);
+    expect(AppTypography.emojiDisplay.copyWith().fontSize, 52);
+    expect(AppTypography.emojiFeature.copyWith().fontSize, 64);
     expect(AppTypography.emojiHero.copyWith().fontSize, 80);
     expect(AppTypography.monoCode.fontSize, 11);
   });

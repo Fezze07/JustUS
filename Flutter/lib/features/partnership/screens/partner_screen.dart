@@ -440,7 +440,7 @@ class _PartnerScreenState extends State<PartnerScreen>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: AppTypography.subtitle.copyWith(
+                style: AppTypography.heading.copyWith(
                   fontWeight: FontWeight.bold,
                   color: context.palette.contentPrimary,
                 ),
@@ -529,7 +529,7 @@ class _PartnerScreenState extends State<PartnerScreen>
         label: Text(
           context.loc.partner_inviteEmailPrompt,
           textAlign: TextAlign.center,
-          style: AppTypography.labelCompact.copyWith(
+          style: AppTypography.label.copyWith(
             fontWeight: FontWeight.w600,
           ),
         ),

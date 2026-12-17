@@ -42,25 +42,17 @@ class AppTextStyle {
 class AppTypography {
   AppTypography._();
 
-  // Sizes shared by the Material TextTheme and the named app tokens.
-  static const double _microSize = 9;
-  static const double _overlineSize = 10;
+  // Shared text sizes for the named app tokens and Material TextTheme roles.
   static const double _captionSize = 11;
   static const double _labelSize = 12;
-  static const double _labelCompactSize = 13;
   static const double _bodySize = 14;
   static const double _bodyLargeSize = 16;
-  static const double _subtitleSize = 18;
   static const double _headingSize = 20;
-  static const double _titleLargeSize = 22;
   static const double _headlineSmallSize = 24;
   static const double _headlineSize = 28;
   static const double _codeSize = 32;
-  static const double _displaySmallSize = 36;
   static const double _heroSize = 40;
-  static const double _displayMediumSize = 45;
   static const double _emojiDisplaySize = 52;
-  static const double _displayLargeSize = 57;
   static const double _monoCodeSize = 11;
   static const double _emojiSmallSize = 20;
   static const double _emojiMediumSize = 24;
@@ -69,14 +61,10 @@ class AppTypography {
   static const double _emojiHeroSize = 80;
 
   // App-scale extras used across screens and shared components.
-  static const AppTextStyle micro = AppTextStyle(_microSize);
-  static const AppTextStyle overline = AppTextStyle(_overlineSize);
   static const AppTextStyle caption = AppTextStyle(_captionSize);
   static const AppTextStyle label = AppTextStyle(_labelSize);
-  static const AppTextStyle labelCompact = AppTextStyle(_labelCompactSize);
   static const AppTextStyle body = AppTextStyle(_bodySize);
   static const AppTextStyle bodyLarge = AppTextStyle(_bodyLargeSize);
-  static const AppTextStyle subtitle = AppTextStyle(_subtitleSize);
   static const AppTextStyle heading = AppTextStyle(_headingSize);
   static const AppTextStyle headline = AppTextStyle(_headlineSize);
   static const AppTextStyle code = AppTextStyle(_codeSize);
@@ -96,22 +84,20 @@ class AppTypography {
     fontFamily: 'monospace',
   );
 
-  /// Plus Jakarta Sans on every Material [TextTheme] slot.
-  ///
-  /// The slot sizes stay on the Material 3 baseline so built-in widgets
-  /// (inputs, list tiles, date picker) keep their established metrics.
+  /// Plus Jakarta Sans on every Material [TextTheme] slot, mapped onto the
+  /// shared [AppTypography] text sizes.
   static TextTheme textTheme(TextTheme base) {
     TextStyle? slot(TextStyle? style, double size) =>
         GoogleFonts.plusJakartaSans(textStyle: style, fontSize: size);
 
     return TextTheme(
-      displayLarge: slot(base.displayLarge, _displayLargeSize),
-      displayMedium: slot(base.displayMedium, _displayMediumSize),
-      displaySmall: slot(base.displaySmall, _displaySmallSize),
-      headlineLarge: slot(base.headlineLarge, _codeSize),
-      headlineMedium: slot(base.headlineMedium, _headlineSize),
-      headlineSmall: slot(base.headlineSmall, _headlineSmallSize),
-      titleLarge: slot(base.titleLarge, _titleLargeSize),
+      displayLarge: slot(base.displayLarge, _heroSize),
+      displayMedium: slot(base.displayMedium, _codeSize),
+      displaySmall: slot(base.displaySmall, _headlineSize),
+      headlineLarge: slot(base.headlineLarge, _headlineSize),
+      headlineMedium: slot(base.headlineMedium, _headlineSmallSize),
+      headlineSmall: slot(base.headlineSmall, _headingSize),
+      titleLarge: slot(base.titleLarge, _headingSize),
       titleMedium: slot(base.titleMedium, _bodyLargeSize),
       titleSmall: slot(base.titleSmall, _bodySize),
       bodyLarge: slot(base.bodyLarge, _bodyLargeSize),

@@ -258,7 +258,7 @@ class _HomepageScreenState extends State<HomepageScreen>
         children: [
           Text(
             '$difference',
-            style: AppTypography.labelCompact.copyWith(
+            style: AppTypography.label.copyWith(
               fontWeight: FontWeight.w700,
               color: context.palette.homePrimary,
               letterSpacing: -0.3,
@@ -267,7 +267,7 @@ class _HomepageScreenState extends State<HomepageScreen>
           const SizedBox(width: 6),
           Text(
             context.loc.home_daysTogether.toUpperCase(),
-            style: AppTypography.overline.copyWith(
+            style: AppTypography.caption.copyWith(
               fontWeight: FontWeight.w600,
               color: context.palette.homeOnSurfaceVariant,
               letterSpacing: 1.2,
@@ -502,7 +502,7 @@ class _HomepageScreenState extends State<HomepageScreen>
               child: Text(
                 BucketCategory.localizedLabel(item.category, context.loc)
                     .toUpperCase(),
-                style: AppTypography.overline.copyWith(
+                style: AppTypography.caption.copyWith(
                   fontWeight: FontWeight.w600,
                   color: BucketCategory.colorFor(context, item.category),
                   letterSpacing: 0.8,

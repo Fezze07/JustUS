@@ -240,7 +240,7 @@ class _GameScreenState extends State<GameScreen>
                   ),
                   child: Text(
                     countdown,
-                    style: AppTypography.micro.copyWith(
+                    style: AppTypography.caption.copyWith(
                       fontWeight: FontWeight.w900,
                       color: context.palette.onPrimary,
                     ),
@@ -295,7 +295,7 @@ class _GameScreenState extends State<GameScreen>
                   Text(
                     context.loc.game_generatingQuestion,
                     textAlign: TextAlign.center,
-                    style: AppTypography.subtitle.copyWith(
+                    style: AppTypography.heading.copyWith(
                       fontWeight: FontWeight.bold,
                       color: context.palette.contentPrimary,
                     ),
@@ -335,7 +335,7 @@ class _GameScreenState extends State<GameScreen>
                                   ? context.loc.game_noQuestionAvailable
                                   : context.loc.game_allCaughtUp,
                           textAlign: TextAlign.center,
-                          style: AppTypography.subtitle.copyWith(
+                          style: AppTypography.heading.copyWith(
                               fontWeight: FontWeight.bold,
                               color: context.palette.contentSecondary),
                         ),

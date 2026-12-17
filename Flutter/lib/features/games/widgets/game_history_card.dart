@@ -56,7 +56,7 @@ class GameHistoryCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   status.toUpperCase(),
-                  style: AppTypography.overline.copyWith(
+                  style: AppTypography.caption.copyWith(
                     fontWeight: FontWeight.bold,
                     color: badgeColor,
                     letterSpacing: 0.5,

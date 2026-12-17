@@ -443,7 +443,7 @@ class _DriveItemScreenState extends State<DriveItemScreen>
             const SizedBox(height: AppSpacing.lg),
             Text(
               item.metadata?['filename'] ?? context.loc.common_audio,
-              style: AppTypography.subtitle
+              style: AppTypography.bodyLarge
                   .copyWith(color: context.palette.contentPrimary),
             ),
             const SizedBox(height: AppSpacing.xl),
@@ -526,7 +526,7 @@ class _DriveItemScreenState extends State<DriveItemScreen>
             const SizedBox(height: AppSpacing.md),
             Text(
               item.metadata?['filename'] ?? context.loc.common_file,
-              style: AppTypography.subtitle
+              style: AppTypography.bodyLarge
                   .copyWith(color: context.palette.contentPrimary),
             ),
           ],

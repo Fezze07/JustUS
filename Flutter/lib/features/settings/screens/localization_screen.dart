@@ -26,7 +26,7 @@ class LocalizationScreen extends StatelessWidget {
                 Text(
                   loc.settingsSubtitle,
                   textAlign: TextAlign.center,
-                  style: AppTypography.labelCompact.copyWith(
+                  style: AppTypography.label.copyWith(
                     color: context.palette.contentTertiary,
                     letterSpacing: 0.4,
                   ),

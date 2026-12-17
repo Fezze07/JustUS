@@ -1755,7 +1755,6 @@
   - The existing Drive upload completion test and the new SQL regression test pass.
   - The schema change is applied to the linked remote Supabase project; changing the schema file alone is not sufficient.
 
-
 ### 42.19 Trigger Automatic Pagination After Initial Layout and Filter Changes (🟠 HIGH)
 - **Dependencies:**
   - 42.12 — Replace Manual Show More with Automatic Scroll Pagination.

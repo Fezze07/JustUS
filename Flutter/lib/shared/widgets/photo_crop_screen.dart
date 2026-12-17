@@ -140,7 +140,7 @@ class _PhotoCropScreenState extends State<PhotoCropScreen> {
                     child: Text(
                       context.loc.profile_photoCropTitle,
                       textAlign: TextAlign.center,
-                      style: AppTypography.subtitle.copyWith(
+                      style: AppTypography.heading.copyWith(
                         fontWeight: FontWeight.bold,
                         color: palette.contentPrimary,
                       ),

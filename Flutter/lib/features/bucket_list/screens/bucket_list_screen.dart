@@ -47,7 +47,7 @@ class _CategoryPill extends StatelessWidget {
         ),
         child: Text(
           label,
-          style: AppTypography.labelCompact.copyWith(
+          style: AppTypography.label.copyWith(
             fontWeight: selected ? FontWeight.bold : FontWeight.w500,
             color: selected ? color : color.withValues(alpha: 0.65),
           ),
@@ -448,7 +448,7 @@ class _BucketListScreenState extends State<BucketListScreen>
                         child: Text(
                           BucketCategory.localizedLabel(
                               item.category, context.loc),
-                          style: AppTypography.overline.copyWith(
+                          style: AppTypography.caption.copyWith(
                             color:
                                 BucketCategory.colorFor(context, item.category),
                             fontWeight: FontWeight.bold,
