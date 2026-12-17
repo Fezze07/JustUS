@@ -53,7 +53,7 @@ Request data is reduced to the method and URL (query string stripped): request h
 
 ## Background Maintenance & Retention Jobs
 
-Background retention tasks are managed by [`retentionJob.js`](file:///f:/JustUS/Backend/core/jobs/retentionJob.js) and spawned when `startRetentionJobs()` is called at server startup.
+Background retention tasks are managed by [`retentionJob.js`](file:///f:/JustUS/Backend/core/jobs/retentionJob.js) and spawned when `startRetentionJobs()` is called at server startup. The shared Sentry Cron Monitoring wrapper lives in [`cronMonitor.js`](file:///f:/JustUS/Backend/core/jobs/cronMonitor.js) (`runMonitoredJob`, `JOB_OUTCOMES`); its contract, outcome mapping and check-in failure behavior are documented in [Cron monitoring wrapper](file:///f:/JustUS/docs/backend/error-handling/doc.md#cron-monitoring-wrapper). The retention scheduler is not wired to it yet, so retention sweeps currently emit no Sentry check-ins.
 
 ### 1. Nonce Sweep (`sweepExpiredNonces`)
 - **Target Table**: `public.request_nonces`.
