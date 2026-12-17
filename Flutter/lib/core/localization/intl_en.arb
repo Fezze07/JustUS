@@ -99,6 +99,8 @@
   "home_missYouTooFast": "Wait a moment before sending again",
   "settings_notificationsTitle": "Notifications",
   "settings_notificationsSubtitle": "Activity and reminders",
+  "settings_notificationsEnabled": "Notifications enabled",
+  "settings_notificationsDisabled": "Notifications disabled",
   "settings_themeTitle": "Theme",
   "settings_themeSubtitle": "Light or dark, saved automatically",
   "profile_coreConnectionSection": "CONNECTION",

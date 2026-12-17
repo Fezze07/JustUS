@@ -34,6 +34,22 @@ class _GatedApi extends ApiService {
   }
 }
 
+class _RateLimitedApi extends ApiService {
+  @override
+  Future<ResultWrapper<UpdateInstallationResponse>> updateInstallationId(
+      UpdateInstallationRequest body) async {
+    return const GenericError<UpdateInstallationResponse>(
+      code: 429,
+      message: 'Too many requests',
+      details: AppError(
+        code: ErrorCodes.secBlock001,
+        message: 'Too many requests',
+      ),
+      retryAfter: Duration(seconds: 7),
+    );
+  }
+}
+
 class _RecordingAuthRepository extends AuthRepository {
   final List<String> installationIds = [];
 
@@ -108,6 +124,22 @@ void main() {
 
     expect(api.preferences, [false, true]);
     expect(api.maxInFlight, 1);
+  });
+
+  test('AuthRepository preserves Retry-After from installation-id errors',
+      () async {
+    final repository = AuthRepository(api: _RateLimitedApi());
+
+    final result = await repository.updateInstallationId(
+      _kInstallationId,
+      locale: 'it',
+    );
+
+    expect(result, isA<GenericError<void>>());
+    final error = result as GenericError<void>;
+    expect(error.code, 429);
+    expect(error.retryAfter, const Duration(seconds: 7));
+    expect((error.details as AppError).code, ErrorCodes.secBlock001);
   });
 
   test(

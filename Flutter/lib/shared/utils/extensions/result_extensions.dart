@@ -15,8 +15,18 @@ extension ResultWrapperExtensions<T> on ResultWrapper<T> {
         } catch (e) {
           return GenericError<R>(message: e.toString());
         }
-      case GenericError<T>(:final code, :final message, :final details):
-        return GenericError<R>(code: code, message: message, details: details);
+      case GenericError<T>(
+          :final code,
+          :final message,
+          :final details,
+          :final retryAfter
+        ):
+        return GenericError<R>(
+          code: code,
+          message: message,
+          details: details,
+          retryAfter: retryAfter,
+        );
       case NetworkError<T>(:final message):
         return NetworkError<R>(message: message);
     }

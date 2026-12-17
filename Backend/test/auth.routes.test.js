@@ -33,7 +33,7 @@ jest.mock("../middleware/authMiddleware", () =>
   jest.fn((req, _res, next) => {
     req.user = {
       id: "auth-user-1",
-      profileId: 42,
+      profileId: Number(req.headers["x-test-profile-id"]) || 42,
       publicEmail: "user@example.com",
       capabilities: ["can_media_upload"],
       role: "user",
@@ -395,6 +395,145 @@ describe("auth routes", () => {
     expect(userDevicesQuery.upsert.mock.calls.at(-1)[0]).not.toHaveProperty(
       "notifications_enabled"
     );
+  });
+
+  test("caps installation id updates at 6/min per authenticated user", async () => {
+    const userDevicesQuery = createQueryBuilder({
+      upsert: jest.fn().mockResolvedValue({ data: null, error: null }),
+    });
+    adminSupabase.from.mockReturnValue(userDevicesQuery);
+
+    const app = createApp();
+    const update = (profileId) =>
+      request(app)
+        .post("/api/v1/auth/installation-id")
+        .set("X-Test-Profile-Id", String(profileId))
+        .send({ installationId: "fid-rate-limit-000000001" });
+
+    for (let i = 0; i < 6; i += 1) {
+      expect((await update(42)).status).toBe(200);
+    }
+
+    const blocked = await update(42);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe("SEC-BLOCK-001");
+    expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
+
+    // The tight bucket is per user; another account on the same IP is free.
+    expect((await update(43)).status).toBe(200);
+  });
+
+  test("counts every installation id request for the user, including invalid payloads and other IPs", async () => {
+    const userDevicesQuery = createQueryBuilder({
+      upsert: jest.fn().mockResolvedValue({ data: null, error: null }),
+    });
+    adminSupabase.from.mockReturnValue(userDevicesQuery);
+
+    const app = createApp();
+    const post = (ip, body) =>
+      request(app)
+        .post("/api/v1/auth/installation-id")
+        .set("X-Test-Profile-Id", "42")
+        .set("X-Forwarded-For", ip)
+        .send(body);
+
+    for (let i = 0; i < 3; i += 1) {
+      const invalid = await post(`198.51.100.${i + 1}`, { installationId: "" });
+      expect(invalid.status).toBe(400);
+    }
+    for (let i = 0; i < 3; i += 1) {
+      const valid = await post(`198.51.100.${i + 11}`, {
+        installationId: "fid-rate-limit-000000001",
+      });
+      expect(valid.status).toBe(200);
+    }
+
+    const blocked = await post("198.51.100.99", {
+      installationId: "fid-rate-limit-000000001",
+    });
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe("SEC-BLOCK-001");
+  });
+
+  test("keeps the 15/min IP cap on installation id updates across users", async () => {
+    const userDevicesQuery = createQueryBuilder({
+      upsert: jest.fn().mockResolvedValue({ data: null, error: null }),
+    });
+    adminSupabase.from.mockReturnValue(userDevicesQuery);
+
+    const app = createApp();
+    const update = (profileId) =>
+      request(app)
+        .post("/api/v1/auth/installation-id")
+        .set("X-Test-Profile-Id", String(profileId))
+        .send({ installationId: "fid-rate-limit-000000001" });
+
+    for (let i = 0; i < 15; i += 1) {
+      expect((await update(100 + (i % 10))).status).toBe(200);
+    }
+
+    const blocked = await update(999);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe("SEC-BLOCK-001");
+    expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
+  });
+
+  test("resets the installation id per-user window after one minute", async () => {
+    let now = 1_000_000;
+    jest.spyOn(Date, "now").mockImplementation(() => now);
+
+    const userDevicesQuery = createQueryBuilder({
+      upsert: jest.fn().mockResolvedValue({ data: null, error: null }),
+    });
+    adminSupabase.from.mockReturnValue(userDevicesQuery);
+
+    const app = createApp();
+    const update = () =>
+      request(app)
+        .post("/api/v1/auth/installation-id")
+        .set("X-Test-Profile-Id", "42")
+        .send({ installationId: "fid-rate-limit-000000001" });
+
+    for (let i = 0; i < 6; i += 1) {
+      expect((await update()).status).toBe(200);
+    }
+    expect((await update()).status).toBe(429);
+
+    now += 60_001;
+    expect((await update()).status).toBe(200);
+  });
+
+  test("does not change the shared auth limit used by other endpoints", async () => {
+    const userDevicesQuery = createQueryBuilder({
+      upsert: jest.fn().mockResolvedValue({ data: null, error: null }),
+      awaitResult: { data: null, error: null },
+    });
+    adminSupabase.from.mockReturnValue(userDevicesQuery);
+
+    const app = createApp();
+    const update = () =>
+      request(app)
+        .post("/api/v1/auth/installation-id")
+        .set("X-Test-Profile-Id", "42")
+        .send({ installationId: "fid-rate-limit-000000001" });
+    const revoke = () =>
+      request(app)
+        .post("/api/v1/auth/installation-id-revoke")
+        .set("X-Test-Profile-Id", "42")
+        .send({ installationId: "fid-rate-limit-000000001" });
+
+    for (let i = 0; i < 6; i += 1) {
+      expect((await update()).status).toBe(200);
+    }
+    expect((await update()).status).toBe(429);
+
+    // The shared limiter still allows 10/min for this user and is its own bucket.
+    for (let i = 0; i < 10; i += 1) {
+      expect((await revoke()).status).toBe(200);
+    }
+    const blocked = await revoke();
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe("SEC-BLOCK-001");
   });
 
   test("rejects an empty installation id", async () => {

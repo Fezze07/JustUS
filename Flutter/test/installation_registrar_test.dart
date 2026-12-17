@@ -15,6 +15,7 @@ class _RecordingAuthRepository extends AuthRepository {
   Completer<void>? updateGate;
   Completer<void>? revokeGate;
   bool failUpdate = false;
+  ResultWrapper<void>? updateResult;
 
   int _inFlight = 0;
   int maxInFlight = 0;
@@ -33,7 +34,7 @@ class _RecordingAuthRepository extends AuthRepository {
       final gate = updateGate;
       if (gate != null) await gate.future;
       if (failUpdate) throw Exception('offline');
-      return const Success(null);
+      return updateResult ?? const Success(null);
     } finally {
       _inFlight -= 1;
     }
@@ -140,8 +141,7 @@ void main() {
       () async {
     final repo = _RecordingAuthRepository();
     final lookup = Completer<String>();
-    final registrar =
-        _registrar(repo, installationId: () => lookup.future);
+    final registrar = _registrar(repo, installationId: () => lookup.future);
 
     final registration = registrar.register();
     // Let register() reach the in-flight lookup before the FCM event arrives.
@@ -169,8 +169,7 @@ void main() {
     expect(repo.registeredLocales, ['it', 'en']);
   });
 
-  test('syncNotificationPreference keeps one registration in flight',
-      () async {
+  test('syncNotificationPreference keeps one registration in flight', () async {
     final repo = _RecordingAuthRepository();
     final registrar = _registrar(repo);
 
@@ -187,10 +186,37 @@ void main() {
     repo.updateGate = null;
     gate.complete();
 
-    await Future.wait([first, second]);
+    final results = await Future.wait([first, second]);
 
+    expect(results, everyElement(isA<Success<void>>()));
     expect(repo.registeredIds, ['fid-1', 'fid-1']);
     expect(repo.maxInFlight, 1);
+  });
+
+  test('syncNotificationPreference returns the final backend failure',
+      () async {
+    final repo = _RecordingAuthRepository()
+      ..updateResult = const GenericError<void>(
+        code: 429,
+        message: 'Too many requests',
+        retryAfter: Duration(seconds: 12),
+      );
+    final registrar = _registrar(repo);
+
+    final result = await registrar.syncNotificationPreference();
+
+    expect(result, isA<GenericError<void>>());
+    expect((result as GenericError<void>).code, 429);
+    expect(result.retryAfter, const Duration(seconds: 12));
+  });
+
+  test('syncNotificationPreference returns null when registration is skipped',
+      () async {
+    final repo = _RecordingAuthRepository();
+    final registrar = _registrar(repo, isLoggedIn: () => false);
+
+    expect(await registrar.syncNotificationPreference(), isNull);
+    expect(repo.registeredIds, isEmpty);
   });
 
   test('revokeCurrent is bounded and never throws', () async {

@@ -23,9 +23,21 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen>
     with StateMessageListener<ProfileState, ProfileScreen> {
+  static const _notificationToggleCooldown = Duration(seconds: 5);
+
   String _appVersion = '';
   bool _notificationsEnabled = true;
   bool _isCheckingUpdate = false;
+  bool _isSyncingNotification = false;
+  bool _isNotificationToggleCoolingDown = false;
+  bool _isNotificationRetryAfterActive = false;
+  Timer? _notificationToggleCooldownTimer;
+  Timer? _notificationRetryAfterTimer;
+
+  bool get _notificationsSwitchDisabled =>
+      _isSyncingNotification ||
+      _isNotificationToggleCoolingDown ||
+      _isNotificationRetryAfterActive;
 
   @override
   ProfileState get messageSource => context.read<ProfileState>();
@@ -51,9 +63,90 @@ class _ProfileScreenState extends State<ProfileScreen>
     });
   }
 
+  @override
+  void dispose() {
+    _notificationToggleCooldownTimer?.cancel();
+    _notificationRetryAfterTimer?.cancel();
+    super.dispose();
+  }
+
   Future<void> _loadNotificationSettings() async {
     final enabled = await StorageService.getNotificationsEnabled();
     if (mounted) setState(() => _notificationsEnabled = enabled);
+  }
+
+  Future<void> _onNotificationsChanged(bool enabled) async {
+    if (_notificationsSwitchDisabled || enabled == _notificationsEnabled) {
+      return;
+    }
+    final previous = _notificationsEnabled;
+    setState(() {
+      _notificationsEnabled = enabled;
+      _isSyncingNotification = true;
+      _isNotificationToggleCoolingDown = true;
+    });
+    _notificationToggleCooldownTimer?.cancel();
+    _notificationToggleCooldownTimer = Timer(_notificationToggleCooldown, () {
+      if (!mounted) return;
+      setState(() => _isNotificationToggleCoolingDown = false);
+    });
+
+    final authState = context.read<AuthState>();
+    try {
+      await StorageService.setNotificationsEnabled(enabled);
+      final result = await authState.syncNotificationPreference();
+      if (result is Success<void>) {
+        if (!mounted) return;
+        ErrorHandler.showSnackBar(
+          context,
+          enabled
+              ? context.loc.settings_notificationsEnabled
+              : context.loc.settings_notificationsDisabled,
+        );
+        return;
+      }
+
+      await _rollbackNotifications(previous);
+      final retryAfter =
+          result is GenericError<void> ? result.retryAfter : null;
+      if (mounted) {
+        _startNotificationRetryAfter(retryAfter);
+      }
+      if (result != null && mounted) {
+        ErrorHandler.handle(result, context: context);
+      }
+    } catch (e, st) {
+      await _rollbackNotifications(previous);
+      if (mounted) {
+        ErrorHandler.handle(e, context: context, stackTrace: st);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSyncingNotification = false);
+      }
+    }
+  }
+
+  Future<void> _rollbackNotifications(bool previous) async {
+    try {
+      await StorageService.setNotificationsEnabled(previous);
+    } catch (_) {}
+    if (mounted) {
+      setState(() => _notificationsEnabled = previous);
+    }
+  }
+
+  void _startNotificationRetryAfter(Duration? retryAfter) {
+    _notificationRetryAfterTimer?.cancel();
+    if (retryAfter == null || retryAfter <= Duration.zero) {
+      setState(() => _isNotificationRetryAfterActive = false);
+      return;
+    }
+    setState(() => _isNotificationRetryAfterActive = true);
+    _notificationRetryAfterTimer = Timer(retryAfter, () {
+      if (!mounted) return;
+      setState(() => _isNotificationRetryAfterActive = false);
+    });
   }
 
   Future<void> _loadAppVersion() async {
@@ -255,11 +348,10 @@ class _ProfileScreenState extends State<ProfileScreen>
                       subtitle: context.loc.settings_notificationsSubtitle,
                       trailing: Switch(
                         value: _notificationsEnabled,
-                        onChanged: (enabled) async {
-                          setState(() => _notificationsEnabled = enabled);
-                          await StorageService.setNotificationsEnabled(enabled);
-                          await authState.syncNotificationPreference();
-                        },
+                        onChanged: _notificationsSwitchDisabled
+                            ? null
+                            : (enabled) =>
+                                unawaited(_onNotificationsChanged(enabled)),
                         activeThumbColor: context.palette.onPrimary,
                         activeTrackColor: context.palette.primary,
                         inactiveThumbColor: context.palette.contentTertiary,

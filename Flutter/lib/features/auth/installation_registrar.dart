@@ -41,7 +41,7 @@ class InstallationRegistrar with TrailingEdgeDebounce {
 
   String? _lastSyncedLocale;
   bool _isSyncingLocale = false;
-  bool _isSyncingNotificationPreference = false;
+  Future<ResultWrapper<void>?>? _notificationSyncInFlight;
   bool _notificationPreferenceChangedWhileSyncing = false;
   final Set<Future<void>> _registrationsInFlight = {};
   final Set<Future<String>> _installationIdLookupsInFlight = {};
@@ -58,8 +58,7 @@ class InstallationRegistrar with TrailingEdgeDebounce {
       return null;
     }
 
-    final installationIdLookup =
-        Future<String>.microtask(_installationId);
+    final installationIdLookup = Future<String>.microtask(_installationId);
     _installationIdLookupsInFlight.add(installationIdLookup);
     final installationId = await installationIdLookup.whenComplete(() {
       _installationIdLookupsInFlight.remove(installationIdLookup);
@@ -116,22 +115,33 @@ class InstallationRegistrar with TrailingEdgeDebounce {
   /// A call made while a registration is in flight only marks the preference
   /// dirty, and one final registration sends the latest stored value after the
   /// current one settles — the server's last write then matches the switch's
-  /// last position.
-  Future<void> syncNotificationPreference() async {
-    if (_isSyncingNotificationPreference) {
+  /// last position. Returns that final registration's result (`null` when the
+  /// registration was skipped), so the caller can distinguish a confirmed
+  /// backend write from a skipped or failed one.
+  Future<ResultWrapper<void>?> syncNotificationPreference() {
+    final pending = _notificationSyncInFlight;
+    if (pending != null) {
       _notificationPreferenceChangedWhileSyncing = true;
-      return;
+      return pending;
     }
 
-    _isSyncingNotificationPreference = true;
-    try {
-      do {
-        _notificationPreferenceChangedWhileSyncing = false;
-        await register();
-      } while (_notificationPreferenceChangedWhileSyncing);
-    } finally {
-      _isSyncingNotificationPreference = false;
-    }
+    late final Future<ResultWrapper<void>?> future;
+    future = _runNotificationPreferenceSync().whenComplete(() {
+      if (identical(_notificationSyncInFlight, future)) {
+        _notificationSyncInFlight = null;
+      }
+    });
+    _notificationSyncInFlight = future;
+    return future;
+  }
+
+  Future<ResultWrapper<void>?> _runNotificationPreferenceSync() async {
+    ResultWrapper<void>? result;
+    do {
+      _notificationPreferenceChangedWhileSyncing = false;
+      result = await register();
+    } while (_notificationPreferenceChangedWhileSyncing);
+    return result;
   }
 
   @override

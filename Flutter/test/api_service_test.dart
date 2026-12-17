@@ -85,6 +85,30 @@ void main() {
       expect(result, isA<GenericError<AppVersionResponse>>());
       expect((result as GenericError).message, 'Custom Error');
     });
+
+    test('exposes Retry-After on a 429 error', () async {
+      final errorPayload = jsonEncode({
+        'success': false,
+        'error': {
+          'code': 'SEC-BLOCK-001',
+          'message': 'Too many requests',
+        },
+      });
+      when(() => mockClient.get(any(), headers: any(named: 'headers')))
+          .thenAnswer((_) async => http.Response(
+                errorPayload,
+                429,
+                headers: {'Retry-After': '12'},
+              ));
+
+      final result = await apiService.getAppVersion();
+
+      expect(result, isA<GenericError<AppVersionResponse>>());
+      final error = result as GenericError<AppVersionResponse>;
+      expect(error.code, 429);
+      expect(error.retryAfter, const Duration(seconds: 12));
+      expect((error.details as AppError).code, ErrorCodes.secBlock001);
+    });
   });
 
   group('ApiService - Headers', () {
@@ -228,7 +252,8 @@ void main() {
       });
 
       final result = await apiService.updateInstallationId(
-        UpdateInstallationRequest(installationId: 'fid123', deviceType: 'android'),
+        UpdateInstallationRequest(
+            installationId: 'fid123', deviceType: 'android'),
       );
 
       expect(postCalls, 2, reason: 'exactly one retry, no refresh loop');
@@ -277,7 +302,8 @@ void main() {
       });
 
       final result = await apiService.updateInstallationId(
-        UpdateInstallationRequest(installationId: 'fid123', deviceType: 'android'),
+        UpdateInstallationRequest(
+            installationId: 'fid123', deviceType: 'android'),
       );
 
       // No retry: a failed refresh must not turn into a 401 hammer loop.
@@ -313,7 +339,8 @@ void main() {
       });
 
       final result = await apiService.updateInstallationId(
-        UpdateInstallationRequest(installationId: 'fid123', deviceType: 'android'),
+        UpdateInstallationRequest(
+            installationId: 'fid123', deviceType: 'android'),
       );
 
       // `isRetry` must cap the flow at exactly two attempts.
@@ -382,7 +409,8 @@ void main() {
       });
 
       final result = await apiService.updateInstallationId(
-        UpdateInstallationRequest(installationId: 'fid123', deviceType: 'android'),
+        UpdateInstallationRequest(
+            installationId: 'fid123', deviceType: 'android'),
       );
 
       expect(postCalls, 1);
@@ -405,7 +433,8 @@ void main() {
                 jsonEncode({'success': true, 'fiden': 'device-tok'}), 200));
 
         final result = await apiService.updateInstallationId(
-          UpdateInstallationRequest(installationId: 'fid123', deviceType: 'android'),
+          UpdateInstallationRequest(
+              installationId: 'fid123', deviceType: 'android'),
         );
 
         expect(result, isA<Success<UpdateInstallationResponse>>());
@@ -441,7 +470,8 @@ void main() {
         });
 
         final result = await apiService.updateInstallationId(
-          UpdateInstallationRequest(installationId: 'fid123', deviceType: 'android'),
+          UpdateInstallationRequest(
+              installationId: 'fid123', deviceType: 'android'),
         );
 
         expect(recoveryCalls, 1);
@@ -456,7 +486,8 @@ void main() {
         // The recovered secret is now cached, so a second signed call must not
         // pay for another recovery round trip.
         await apiService.updateInstallationId(
-          UpdateInstallationRequest(installationId: 'fid456', deviceType: 'android'),
+          UpdateInstallationRequest(
+              installationId: 'fid456', deviceType: 'android'),
         );
         expect(postCalls, 2);
         expect(signatures.last, isNotNull);
@@ -469,7 +500,8 @@ void main() {
         trackRecovery(() => null);
 
         final result = await apiService.updateInstallationId(
-          UpdateInstallationRequest(installationId: 'fid123', deviceType: 'android'),
+          UpdateInstallationRequest(
+              installationId: 'fid123', deviceType: 'android'),
         );
 
         expect(recoveryCalls, 1);
@@ -493,7 +525,8 @@ void main() {
         // the second recovery round trip.
         for (var i = 0; i < 2; i++) {
           final result = await apiService.updateInstallationId(
-            UpdateInstallationRequest(installationId: 'fid$i', deviceType: 'android'),
+            UpdateInstallationRequest(
+                installationId: 'fid$i', deviceType: 'android'),
           );
           expect(result, isA<GenericError<UpdateInstallationResponse>>());
         }
@@ -545,7 +578,8 @@ void main() {
         });
 
         final result = await apiService.updateInstallationId(
-          UpdateInstallationRequest(installationId: 'fid123', deviceType: 'android'),
+          UpdateInstallationRequest(
+              installationId: 'fid123', deviceType: 'android'),
         );
 
         expect(recoveryRuns, 1);

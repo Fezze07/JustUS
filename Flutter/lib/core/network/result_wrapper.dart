@@ -16,7 +16,13 @@ class GenericError<T> extends ResultWrapper<T> {
   final int? code;
   final String? message;
   final dynamic details;
-  const GenericError({this.code, this.message, this.details});
+  final Duration? retryAfter;
+  const GenericError({
+    this.code,
+    this.message,
+    this.details,
+    this.retryAfter,
+  });
 }
 
 class NetworkError<T> extends ResultWrapper<T> {

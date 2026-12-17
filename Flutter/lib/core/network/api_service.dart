@@ -272,6 +272,23 @@ class ApiService {
     return sha256.convert(utf8.encode(value)).toString();
   }
 
+  /// Parses a `Retry-After` header (delta-seconds or HTTP date). Returns null
+  /// when absent or malformed so callers keep their normal error behaviour.
+  Duration? _parseRetryAfter(Map<String, String> headers) {
+    final raw = (headers['retry-after'] ?? headers['Retry-After'])?.trim();
+    if (raw == null || raw.isEmpty) return null;
+
+    final seconds = int.tryParse(raw);
+    if (seconds != null) return Duration(seconds: seconds < 0 ? 0 : seconds);
+
+    try {
+      final delay = HttpDate.parse(raw).difference(DateTime.now());
+      return delay.isNegative ? Duration.zero : delay;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<ResultWrapper<T>> _safeCall<T>(
     Future<http.Response> Function() call,
     T Function(Map<String, dynamic>) fromJson, {
@@ -349,14 +366,21 @@ class ApiService {
           }
         } catch (_) {}
 
+        final retryAfter = response.statusCode == 429
+            ? _parseRetryAfter(response.headers)
+            : null;
         if (appError != null) {
           return GenericError(
               code: response.statusCode,
               message: errorMessage,
-              details: appError);
+              details: appError,
+              retryAfter: retryAfter);
         }
 
-        return GenericError(code: response.statusCode, message: errorMessage);
+        return GenericError(
+            code: response.statusCode,
+            message: errorMessage,
+            retryAfter: retryAfter);
       }
     } on AppError catch (e) {
       AnsiLogger.error('AppError: $e', tag: 'ApiService');

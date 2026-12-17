@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -42,6 +43,9 @@ class _FakeAuthState extends AuthState {
   _FakeAuthState({required this.hasPartnerValue});
 
   final bool hasPartnerValue;
+  ResultWrapper<void>? notificationResult = const Success<void>(null);
+  Completer<ResultWrapper<void>?>? notificationGate;
+  int notificationSyncCalls = 0;
 
   @override
   bool get hasPartner => hasPartnerValue;
@@ -51,6 +55,14 @@ class _FakeAuthState extends AuthState {
 
   @override
   Future<void> refreshPartnershipFromRealtime() async {}
+
+  @override
+  Future<ResultWrapper<void>?> syncNotificationPreference() async {
+    notificationSyncCalls += 1;
+    final gate = notificationGate;
+    if (gate != null) return gate.future;
+    return notificationResult;
+  }
 }
 
 class _FakeProfileState extends ProfileState {
@@ -124,6 +136,7 @@ void main() {
     required bool hasPartner,
     ResultWrapper<void>? requestResult,
     _FakeProfileState? profileState,
+    _FakeAuthState? authState,
     ThemeData? theme,
     bool settle = true,
   }) async {
@@ -138,7 +151,7 @@ void main() {
           ChangeNotifierProvider<ProfileState>.value(
               value: profileState ?? _FakeProfileState()),
           ChangeNotifierProvider<AuthState>.value(
-              value: _FakeAuthState(hasPartnerValue: hasPartner)),
+              value: authState ?? _FakeAuthState(hasPartnerValue: hasPartner)),
           ChangeNotifierProvider<PartnerState>.value(value: partnerState),
           ChangeNotifierProvider<ThemeProvider>.value(value: ThemeProvider()),
           ChangeNotifierProvider<GameState>.value(value: GameState()),
@@ -168,6 +181,17 @@ void main() {
     }
 
     return (repository, partnerState);
+  }
+
+  Future<Finder> notificationSwitchFinder(WidgetTester tester) async {
+    final tile = find.ancestor(
+      of: find.byIcon(Icons.notifications_active),
+      matching: find.byType(VPSettingTile),
+    );
+    await tester.scrollUntilVisible(tile, 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pump();
+    return find.descendant(of: tile, matching: find.byType(Switch));
   }
 
   Future<void> tapCancellationButton(WidgetTester tester) async {
@@ -487,5 +511,159 @@ void main() {
     expect(repository.requests, 1);
     expect(find.text('partner-route'), findsNothing);
     expect(find.textContaining('API-VALIDATION-013'), findsOneWidget);
+  });
+
+  testWidgets(
+      'notification toggle ignores unchanged values, confirms after persistence and enforces the 5s cooldown',
+      (tester) async {
+    final auth = _FakeAuthState(hasPartnerValue: false);
+    await pumpProfile(tester, hasPartner: false, authState: auth);
+    final switchFinder = await notificationSwitchFinder(tester);
+
+    var toggle = tester.widget<Switch>(switchFinder);
+    expect(toggle.value, isTrue);
+    expect(toggle.onChanged, isNotNull);
+
+    // Same value as the current preference: no request, no cooldown.
+    toggle.onChanged!(true);
+    await tester.pump();
+    expect(auth.notificationSyncCalls, 0);
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNotNull);
+
+    await tester.tap(switchFinder);
+    await tester.pump();
+    expect(auth.notificationSyncCalls, 1);
+    expect(await StorageService.getNotificationsEnabled(), isFalse);
+    expect(find.text('Notifiche disattivate'), findsOneWidget);
+    expect(find.text('Notifiche attivate'), findsNothing);
+    expect(tester.widget<Switch>(switchFinder).value, isFalse);
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNull);
+
+    // Taps during the cooldown neither toggle the value nor send a request.
+    await tester.pump(const Duration(seconds: 4));
+    await tester.tap(switchFinder);
+    await tester.pump();
+    expect(auth.notificationSyncCalls, 1);
+    expect(tester.widget<Switch>(switchFinder).value, isFalse);
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNull);
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNotNull);
+
+    await tester.tap(switchFinder);
+    await tester.pump();
+    expect(auth.notificationSyncCalls, 2);
+    expect(await StorageService.getNotificationsEnabled(), isTrue);
+    expect(find.text('Notifiche attivate'), findsOneWidget);
+    expect(tester.widget<Switch>(switchFinder).value, isTrue);
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNull);
+
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets(
+      'pending notification sync keeps the switch disabled past 5s and blocks duplicate requests',
+      (tester) async {
+    final auth = _FakeAuthState(hasPartnerValue: false)
+      ..notificationGate = Completer<ResultWrapper<void>?>();
+    await pumpProfile(tester, hasPartner: false, authState: auth);
+    final switchFinder = await notificationSwitchFinder(tester);
+
+    await tester.tap(switchFinder);
+    await tester.pump();
+    expect(auth.notificationSyncCalls, 1);
+    expect(tester.widget<Switch>(switchFinder).value, isFalse);
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNull);
+
+    await tester.pump(const Duration(seconds: 6));
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNull);
+    await tester.tap(switchFinder);
+    await tester.pump();
+    expect(auth.notificationSyncCalls, 1);
+
+    auth.notificationGate!.complete(const Success<void>(null));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Notifiche disattivate'), findsOneWidget);
+    expect(auth.notificationSyncCalls, 1);
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNotNull);
+
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets(
+      'failed notification sync rolls back the preference and shows the error, never success',
+      (tester) async {
+    final auth = _FakeAuthState(hasPartnerValue: false)
+      ..notificationResult = const GenericError<void>(
+        code: 500,
+        message: 'write failed',
+        details: AppError(code: ErrorCodes.dbWrite001, message: 'write failed'),
+      );
+    await pumpProfile(tester, hasPartner: false, authState: auth);
+    final switchFinder = await notificationSwitchFinder(tester);
+
+    await tester.tap(switchFinder);
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Notifiche disattivate'), findsNothing);
+    expect(find.textContaining('DB-WRITE-001'), findsOneWidget);
+    expect(await StorageService.getNotificationsEnabled(), isTrue);
+    expect(tester.widget<Switch>(switchFinder).value, isTrue);
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNull);
+
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets(
+      'HTTP 429 rolls back, shows the error and keeps the switch disabled until Retry-After expires',
+      (tester) async {
+    final auth = _FakeAuthState(hasPartnerValue: false)
+      ..notificationResult = const GenericError<void>(
+        code: 429,
+        message: 'Too many requests',
+        details: AppError(
+          code: ErrorCodes.secBlock001,
+          message: 'Too many requests',
+        ),
+        retryAfter: Duration(seconds: 12),
+      );
+    await pumpProfile(tester, hasPartner: false, authState: auth);
+    final switchFinder = await notificationSwitchFinder(tester);
+
+    await tester.tap(switchFinder);
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Notifiche disattivate'), findsNothing);
+    expect(find.textContaining('SEC-BLOCK-001'), findsWidgets);
+    expect(tester.widget<Switch>(switchFinder).value, isTrue);
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNull);
+
+    await tester.tap(find.text('Chiudi'));
+    await tester.pumpAndSettle();
+    expect(await StorageService.getNotificationsEnabled(), isTrue);
+
+    // Cooldown ends at 5s but Retry-After still blocks further requests.
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNull);
+    await tester.tap(switchFinder);
+    await tester.pump();
+    expect(auth.notificationSyncCalls, 1);
+
+    await tester.pump(const Duration(seconds: 4));
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNull);
+
+    await tester.pump(const Duration(seconds: 4));
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNotNull);
+
+    auth.notificationResult = const Success<void>(null);
+    await tester.tap(switchFinder);
+    await tester.pump();
+    expect(auth.notificationSyncCalls, 2);
+    expect(find.text('Notifiche disattivate'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 5));
   });
 }

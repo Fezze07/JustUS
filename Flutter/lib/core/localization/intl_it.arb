@@ -129,6 +129,8 @@
   "home_missYouTooFast": "Aspetta un attimo prima di inviare di nuovo",
   "settings_notificationsTitle": "Notifiche",
   "settings_notificationsSubtitle": "Attività e promemoria",
+  "settings_notificationsEnabled": "Notifiche attivate",
+  "settings_notificationsDisabled": "Notifiche disattivate",
   "settings_themeTitle": "Tema",
   "settings_themeSubtitle": "Chiaro o scuro, salvato automaticamente",
   "profile_coreConnectionSection": "CONNESSIONE",

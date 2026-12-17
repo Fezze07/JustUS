@@ -45,6 +45,16 @@ const authRateLimit = createIpUserRateLimit({
   userMax: 10,
 });
 
+// Every startup, login, locale sync and notification-toggle registration hits
+// this endpoint, so its per-user cap is tighter (6/min) while the shared IP cap
+// stays at 20/min. Other auth routes keep authRateLimit untouched.
+const installationIdRateLimit = createIpUserRateLimit({
+  name: "auth.installation-id-sync",
+  message: "Too many installation id updates",
+  ipMax: 15,
+  userMax: 6,
+});
+
 // Invites dispatch a real email, so the per-user cap is tight: one account
 // cannot use the route to spray invite emails at many addresses.
 const inviteUserRateLimit = createIpUserRateLimit({
@@ -58,7 +68,7 @@ const loginRiskRateLimit = createCompositeRateLimit({
   name: "auth.login-risk",
   message: "Too many auth risk checks",
   rules: [
-    { name: "ip",     windowMs: DEFAULT_WINDOW_MS, max: 20, key: ipKey },
+    { name: "ip", windowMs: DEFAULT_WINDOW_MS, max: 20, key: ipKey },
     { name: "device", windowMs: DEFAULT_WINDOW_MS, max: 10, key: deviceKey },
     // Cap distinct emails per IP so the unsigned endpoints cannot be used to
     // enumerate addresses or inflate counters for many keys from one source.
@@ -70,7 +80,7 @@ router.post(
   "/installation-id",
   ...chain(
     authenticated(),
-    limited(authRateLimit),
+    limited(installationIdRateLimit),
     signed("auth-installation-id"),
     validated({ body: updateInstallationSchema })
   ),

@@ -647,6 +647,18 @@ abstract class AppLocalizations {
   /// **'Attività e promemoria'**
   String get settings_notificationsSubtitle;
 
+  /// No description provided for @settings_notificationsEnabled.
+  ///
+  /// In it, this message translates to:
+  /// **'Notifiche attivate'**
+  String get settings_notificationsEnabled;
+
+  /// No description provided for @settings_notificationsDisabled.
+  ///
+  /// In it, this message translates to:
+  /// **'Notifiche disattivate'**
+  String get settings_notificationsDisabled;
+
   /// No description provided for @settings_themeTitle.
   ///
   /// In it, this message translates to:

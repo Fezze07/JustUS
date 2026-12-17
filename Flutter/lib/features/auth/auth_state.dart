@@ -251,8 +251,9 @@ class AuthState extends BaseState
       _installations.handleRegistered(installationId);
 
   /// Pushes the device-local notification toggle to the backend so disabled
-  /// devices stop receiving push.
-  Future<void> syncNotificationPreference() =>
+  /// devices stop receiving push. Returns the registration result (`null` when
+  /// skipped) so callers only confirm a persisted backend write.
+  Future<ResultWrapper<void>?> syncNotificationPreference() =>
       _installations.syncNotificationPreference();
 
   Future<bool> login(String email, String password) async {

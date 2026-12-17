@@ -114,8 +114,7 @@ class AuthRepository extends BaseRepository {
     String installationId, {
     String? locale,
   }) async {
-    final result =
-        await _api.updateInstallationId(UpdateInstallationRequest(
+    final result = await _api.updateInstallationId(UpdateInstallationRequest(
       installationId: installationId,
       deviceType: defaultTargetPlatform.name,
       locale: locale,
@@ -124,7 +123,12 @@ class AuthRepository extends BaseRepository {
       notificationsEnabled: await NotificationService.effectivelyEnabled(),
     ));
     if (result is GenericError<UpdateInstallationResponse>) {
-      return GenericError(message: result.message, code: result.code);
+      return GenericError(
+        message: result.message,
+        code: result.code,
+        details: result.details,
+        retryAfter: result.retryAfter,
+      );
     }
     if (result is NetworkError<UpdateInstallationResponse>) {
       return NetworkError(message: result.message);

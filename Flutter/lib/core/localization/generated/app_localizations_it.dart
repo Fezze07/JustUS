@@ -306,6 +306,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settings_notificationsSubtitle => 'Attività e promemoria';
 
   @override
+  String get settings_notificationsEnabled => 'Notifiche attivate';
+
+  @override
+  String get settings_notificationsDisabled => 'Notifiche disattivate';
+
+  @override
   String get settings_themeTitle => 'Tema';
 
   @override

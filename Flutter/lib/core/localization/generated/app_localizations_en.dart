@@ -304,6 +304,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settings_notificationsSubtitle => 'Activity and reminders';
 
   @override
+  String get settings_notificationsEnabled => 'Notifications enabled';
+
+  @override
+  String get settings_notificationsDisabled => 'Notifications disabled';
+
+  @override
   String get settings_themeTitle => 'Theme';
 
   @override
