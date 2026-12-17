@@ -310,9 +310,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settings_themeSubtitle => 'Light or dark, saved automatically';
 
   @override
-  String get profile_connected => 'CONNECTED';
-
-  @override
   String get profile_coreConnectionSection => 'CONNECTION';
 
   @override
@@ -386,6 +383,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get profile_displayNameEmpty => 'Name can\'t be empty';
+
+  @override
+  String get profile_photoTitle => 'Profile photo';
+
+  @override
+  String get profile_photoSubtitle => 'Update your profile photo';
 
   @override
   String get profile_saved => 'Saved!';
@@ -776,13 +779,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get game_statusWaitingForYou => 'Waiting for your answer';
 
   @override
-  String get game_dailyGame => 'DAILY GAME';
-
-  @override
   String get game_generatingQuestion => 'Fetching the question…';
-
-  @override
-  String get game_questionOfDay => 'Question of the Day';
 
   @override
   String get game_optionA => 'Option A';

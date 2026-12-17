@@ -192,22 +192,16 @@ class _ProfileScreenState extends State<ProfileScreen>
   Widget build(BuildContext context) {
     return VPScaffold(
       showAppBar: false,
-      body: Selector<ProfileState,
-          (User?, User?, bool, DateTime?, String?, String)>(
+      body: Selector<ProfileState, (User?, bool, DateTime?, String)>(
         selector: (_, s) => (
           s.userProfile,
-          s.partnerProfile,
           s.isUploading,
           s.anniversaryDate,
-          s.versionedProfilePicUrl,
-          s.coupleEmojis
+          s.coupleEmojis,
         ),
         builder: (context, profileData, _) {
           final user = profileData.$1;
-          final partner = profileData.$2;
-          final isUploading = profileData.$3;
-          final userPicPath = profileData.$5;
-          final partnerPicPath = partner?.profilePicUrl;
+          final isUploading = profileData.$2;
           final authState = context.watch<AuthState>();
           final partnerState = context.watch<PartnerState>();
 
@@ -218,115 +212,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                 children: [
                   // Header
                   VPHeader(
-                    title: context.loc.profileSettingsTitle.toUpperCase(),
+                    title: context.loc.profileSettingsTitle,
                     onBack: () => MainShell.of(context)?.switchToTab(0),
                   ),
-
-                  const SizedBox(height: 40),
-
-                  // Connected Avatars
-                  SizedBox(
-                    height: 120,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        // Gradient Line
-                        Container(
-                          width: 180,
-                          height: 2,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                context.palette.accentPink
-                                    .withValues(alpha: 0.5),
-                                context.palette.accentPurple
-                                    .withValues(alpha: 0.5)
-                              ],
-                            ),
-                          ),
-                        ),
-                        // Couple Emoji Node
-                        Container(
-                          width: 48,
-                          height: 48,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: context.palette.surfaceElevated,
-                            border: Border.all(color: context.palette.border),
-                          ),
-                          child: Text(profileData.$6,
-                              style: const TextStyle(fontSize: 24)),
-                        ),
-                        // User Avatar (Left)
-                        Positioned(
-                          left: 0,
-                          child: GestureDetector(
-                            onTap: _pickProfilePhoto,
-                            child: VPAvatar(
-                              imageUrl: userPicPath,
-                              isUploading: isUploading,
-                            ),
-                          ),
-                        ),
-                        // Partner Avatar (Right)
-                        Positioned(
-                          right: 0,
-                          child: VPAvatar(
-                            imageUrl: partnerPicPath,
-                            borderColor: context.palette.accentPurple,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  // Names
-                  Text(
-                    '${user?.username ?? context.loc.common_youTitle} & ${partner?.username ?? context.loc.common_partner}',
-                    style: VpWidgets.googleFont(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w900,
-                      fontStyle: FontStyle.italic,
-                      color: context.palette.contentPrimary,
-                    ),
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // Since Badge
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: context.palette.surfaceGroup,
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      border: Border.all(
-                          color: context.palette.accentPurple
-                              .withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.bolt,
-                            color: context.palette.accentBlue, size: 16),
-                        const SizedBox(width: 8),
-                        Text(
-                          context.loc.profile_connected,
-                          style: VpWidgets.googleFont(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 1.5,
-                            color: context.palette.accentBlue,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 48),
 
                   // Settings Sections
                   VPSectionHeader(
@@ -433,15 +321,15 @@ class _ProfileScreenState extends State<ProfileScreen>
                       trailing: Icon(Icons.chevron_right,
                           color: context.palette.contentTertiary),
                       color: context.palette.accentPurple,
-                      onTap: () =>
-                          Navigator.pushNamed(context, AppRoutes.changePassword),
+                      onTap: () => Navigator.pushNamed(
+                          context, AppRoutes.changePassword),
                     ),
                     const VPDivider(),
                     VPSettingTile(
                       icon: Icons.calendar_today,
                       title: context.loc.profile_anniversaryTitle,
-                      subtitle: profileData.$4 != null
-                          ? "${profileData.$4!.day}/${profileData.$4!.month}/${profileData.$4!.year}"
+                      subtitle: profileData.$3 != null
+                          ? "${profileData.$3!.day}/${profileData.$3!.month}/${profileData.$3!.year}"
                           : context.loc.profile_anniversaryEmpty,
                       trailing: Icon(Icons.edit,
                           color: context.palette.contentTertiary),
@@ -450,19 +338,18 @@ class _ProfileScreenState extends State<ProfileScreen>
                         final profileState = context.read<ProfileState>();
                         final picked = await showDatePicker(
                           context: context,
-                          initialDate: profileData.$4 ?? DateTime.now(),
+                          initialDate: profileData.$3 ?? DateTime.now(),
                           firstDate: DateTime(1900),
                           lastDate: DateTime.now(),
                           builder: (context, child) {
                             return Theme(
                               data: Theme.of(context).copyWith(
-                                colorScheme: Theme.of(context)
-                                    .colorScheme
-                                    .copyWith(
-                                      primary: context.palette.accentPurple,
-                                      onPrimary: context.palette.onPrimary,
-                                      surface: context.palette.surface,
-                                    ),
+                                colorScheme:
+                                    Theme.of(context).colorScheme.copyWith(
+                                          primary: context.palette.accentPurple,
+                                          onPrimary: context.palette.onPrimary,
+                                          surface: context.palette.surface,
+                                        ),
                               ),
                               child: child!,
                             );
@@ -478,10 +365,10 @@ class _ProfileScreenState extends State<ProfileScreen>
                       icon: Icons.emoji_emotions_outlined,
                       title: context.loc.profile_coupleEmojiTitle,
                       subtitle: context.loc.profile_coupleEmojiSubtitle,
-                      trailing:
-                          Text(profileData.$6, style: const TextStyle(fontSize: 24)),
+                      trailing: Text(profileData.$4,
+                          style: const TextStyle(fontSize: 24)),
                       color: context.palette.accentPink,
-                      onTap: () => _showCoupleEmojiPicker(profileData.$6),
+                      onTap: () => _showCoupleEmojiPicker(profileData.$4),
                     ),
                   ]),
 
@@ -499,6 +386,25 @@ class _ProfileScreenState extends State<ProfileScreen>
                       onTap: () {
                         if (user != null) unawaited(_editDisplayName(user));
                       },
+                    ),
+                    const VPDivider(),
+                    VPSettingTile(
+                      icon: Icons.photo_camera_outlined,
+                      title: context.loc.profile_photoTitle,
+                      subtitle: context.loc.profile_photoSubtitle,
+                      trailing: isUploading
+                          ? SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: context.palette.accentGreen,
+                              ),
+                            )
+                          : Icon(Icons.edit,
+                              color: context.palette.contentTertiary),
+                      color: context.palette.accentGreen,
+                      onTap: isUploading ? null : _pickProfilePhoto,
                     ),
                   ]),
 
@@ -529,19 +435,23 @@ class _ProfileScreenState extends State<ProfileScreen>
                           ),
                         );
                         if (confirmed != true || !context.mounted) return;
-                        final pid = partnerState.partnershipInfo?.partnershipId ??
-                            authState.partnershipId;
+                        final pid =
+                            partnerState.partnershipInfo?.partnershipId ??
+                                authState.partnershipId;
                         if (pid == null) return;
                         final res = await partnerState.requestCancellation(pid);
                         if (!context.mounted) return;
                         if (res is Success<void>) {
                           PartnershipRepository.clearPartnershipCache();
-                          await context.read<AuthState>().refreshPartnershipFromRealtime();
+                          await context
+                              .read<AuthState>()
+                              .refreshPartnershipFromRealtime();
                           await partnerState.fetchPartnership();
                           if (!context.mounted) return;
                           ErrorHandler.showSnackBar(
                               context, context.loc.profile_cancelRequestSent);
-                          Navigator.pushReplacementNamed(context, AppRoutes.partner);
+                          Navigator.pushReplacementNamed(
+                              context, AppRoutes.partner);
                         } else {
                           ErrorHandler.handle(res, context: context);
                         }
@@ -553,7 +463,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                           color: context.palette.surfaceElevated,
                           borderRadius: BorderRadius.circular(AppRadius.md),
                           border: Border.all(
-                              color: context.palette.danger.withValues(alpha: 0.5)),
+                              color: context.palette.danger
+                                  .withValues(alpha: 0.5)),
                         ),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,

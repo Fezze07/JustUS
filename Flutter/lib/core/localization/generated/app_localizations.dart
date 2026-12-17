@@ -659,12 +659,6 @@ abstract class AppLocalizations {
   /// **'Chiaro o scuro, salvato automaticamente'**
   String get settings_themeSubtitle;
 
-  /// No description provided for @profile_connected.
-  ///
-  /// In it, this message translates to:
-  /// **'CONNESSI'**
-  String get profile_connected;
-
   /// No description provided for @profile_coreConnectionSection.
   ///
   /// In it, this message translates to:
@@ -808,6 +802,18 @@ abstract class AppLocalizations {
   /// In it, this message translates to:
   /// **'Il nome non può essere vuoto'**
   String get profile_displayNameEmpty;
+
+  /// No description provided for @profile_photoTitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Foto profilo'**
+  String get profile_photoTitle;
+
+  /// No description provided for @profile_photoSubtitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Aggiorna la foto del profilo'**
+  String get profile_photoSubtitle;
 
   /// No description provided for @profile_saved.
   ///
@@ -1559,23 +1565,11 @@ abstract class AppLocalizations {
   /// **'In attesa della tua risposta'**
   String get game_statusWaitingForYou;
 
-  /// No description provided for @game_dailyGame.
-  ///
-  /// In it, this message translates to:
-  /// **'GIOCO DEL GIORNO'**
-  String get game_dailyGame;
-
   /// No description provided for @game_generatingQuestion.
   ///
   /// In it, this message translates to:
   /// **'Recupero della domanda…'**
   String get game_generatingQuestion;
-
-  /// No description provided for @game_questionOfDay.
-  ///
-  /// In it, this message translates to:
-  /// **'Domanda del giorno'**
-  String get game_questionOfDay;
 
   /// No description provided for @game_optionA.
   ///

@@ -43,7 +43,7 @@ class _GameScreenState extends State<GameScreen>
           children: [
             // Header
             VPHeader(
-              title: context.loc.appTitle,
+              title: context.loc.nav_games,
               onBack: () => MainShell.of(context)?.switchToTab(0),
               trailing: [_buildNotificationButton()],
             ),
@@ -113,8 +113,7 @@ class _GameScreenState extends State<GameScreen>
                                     child: Text(
                                       context.loc.game_noMatches,
                                       style: VpWidgets.googleFont(
-                                        color:
-                                            context.palette.contentSecondary,
+                                        color: context.palette.contentSecondary,
                                         fontSize: 14,
                                       ),
                                     ),
@@ -212,12 +211,6 @@ class _GameScreenState extends State<GameScreen>
                 shape: BoxShape.circle,
                 border: Border.all(
                     color: context.palette.accentPurple.withValues(alpha: 0.2)),
-                boxShadow: [
-                  BoxShadow(
-                      color: context.palette.shadowStrong,
-                      blurRadius: 8,
-                      offset: const Offset(0, 4)),
-                ],
               ),
               child: IconButton(
                 tooltip: countdown == null
@@ -290,7 +283,7 @@ class _GameScreenState extends State<GameScreen>
     return VPCard(
       padding: EdgeInsets.zero,
       borderColor: context.palette.accentPurple.withValues(alpha: 0.3),
-      shadowColor: context.palette.accentPurple.withValues(alpha: 0.2),
+      showShadow: false,
       child: Stack(
         children: [
           Padding(
@@ -298,27 +291,6 @@ class _GameScreenState extends State<GameScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: context.palette.accentPurple.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                    border: Border.all(
-                        color: context.palette.accentPurple
-                            .withValues(alpha: 0.3)),
-                  ),
-                  child: Text(
-                    context.loc.game_dailyGame,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.5,
-                      color: context.palette.accentPurple,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
                 if (state.isFetchingQuestion) ...[
                   CircularProgressIndicator(
                       color: context.palette.accentPurple),
@@ -333,15 +305,6 @@ class _GameScreenState extends State<GameScreen>
                     ),
                   ),
                 ] else if (state.currentQuestion != null) ...[
-                  Text(
-                    context.loc.game_questionOfDay,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: context.palette.contentTertiary,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
                   Text(
                     state.currentQuestion!.question,
                     textAlign: TextAlign.center,
@@ -462,6 +425,7 @@ class _GameScreenState extends State<GameScreen>
     return VPUserAvatar(
       name: name,
       imageUrl: imageUrl,
+      showGlow: false,
       indicator: Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(

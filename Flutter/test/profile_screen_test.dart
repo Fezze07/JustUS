@@ -55,6 +55,7 @@ class _FakeAuthState extends AuthState {
 
 class _FakeProfileState extends ProfileState {
   String coupleEmojiValue = '❤️';
+  bool uploading = false;
   final List<String> coupleEmojiUpdates = [];
   final List<String> photoUploads = [];
   Uint8List? uploadedBytes;
@@ -64,6 +65,9 @@ class _FakeProfileState extends ProfileState {
 
   @override
   String get coupleEmojis => coupleEmojiValue;
+
+  @override
+  bool get isUploading => uploading;
 
   @override
   Future<void> loadProfile({bool force = false}) async {}
@@ -121,6 +125,7 @@ void main() {
     ResultWrapper<void>? requestResult,
     _FakeProfileState? profileState,
     ThemeData? theme,
+    bool settle = true,
   }) async {
     final repository = _FakePartnerRepository(
       requestResult: requestResult ?? const Success<void>(null),
@@ -156,7 +161,11 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+    }
 
     return (repository, partnerState);
   }
@@ -197,14 +206,21 @@ void main() {
     return file;
   }
 
+  Future<void> openProfilePhotoPicker(WidgetTester tester) async {
+    final tile = find.text('Foto profilo');
+    await tester.scrollUntilVisible(tile, 400,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+  }
+
   Future<void> openCropFromPicker(
       WidgetTester tester, _FakeImagePickerPlatform picker) async {
     final original = ImagePickerPlatform.instance;
     ImagePickerPlatform.instance = picker;
     addTearDown(() => ImagePickerPlatform.instance = original);
 
-    await tester.tap(find.byType(VPAvatar).first);
-    await tester.pumpAndSettle();
+    await openProfilePhotoPicker(tester);
     await tester.tap(find.text('Dalla galleria'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
@@ -233,17 +249,37 @@ void main() {
     expect(find.text('Versione JustUS v1.0.0'), findsNothing);
   });
 
-  testWidgets('the avatar picker offers only camera and gallery',
+  testWidgets('the profile photo picker offers only camera and gallery',
       (tester) async {
     await pumpProfile(tester, hasPartner: true);
 
-    await tester.tap(find.byType(VPAvatar).first);
-    await tester.pumpAndSettle();
+    await openProfilePhotoPicker(tester);
 
     expect(find.text('Scatta foto'), findsOneWidget);
     expect(find.text('Dalla galleria'), findsOneWidget);
     expect(find.text('Audio'), findsNothing);
     expect(find.text('Documento (PDF)'), findsNothing);
+  });
+
+  testWidgets(
+      'the profile photo tile shows a loading indicator while uploading',
+      (tester) async {
+    final profile = _FakeProfileState()..uploading = true;
+    await pumpProfile(tester,
+        hasPartner: true, profileState: profile, settle: false);
+
+    final tile = find.text('Foto profilo');
+    await tester.scrollUntilVisible(tile, 400,
+        scrollable: find.byType(Scrollable).first);
+
+    final row = find.ancestor(of: tile, matching: find.byType(VPSettingTile));
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a picked photo is cropped before the cropped file is uploaded',
@@ -263,7 +299,8 @@ void main() {
 
     await pumpUntil(
         tester,
-        () => tester
+        () =>
+            tester
                 .widget<FilledButton>(
                     find.widgetWithText(FilledButton, 'Usa foto'))
                 .onPressed !=
@@ -322,20 +359,20 @@ void main() {
     expect(profile.coupleEmojiUpdates, ['😀']);
   });
 
-  testWidgets('the header node and the setting show the shared couple emoji',
+  testWidgets('the couple emoji setting shows the shared couple emoji',
       (tester) async {
     final profile = _FakeProfileState()..coupleEmojiValue = '💜';
     await pumpProfile(tester, hasPartner: true, profileState: profile);
 
-    expect(find.text('💜'), findsNWidgets(2));
+    expect(find.text('💜'), findsOneWidget);
   });
 
   testWidgets('the cancellation button is hidden without a partner',
       (tester) async {
     await pumpProfile(tester, hasPartner: false);
 
-    expect(find.text('RICHIEDI LA CANCELLAZIONE DELLA PARTNERSHIP'),
-        findsNothing);
+    expect(
+        find.text('RICHIEDI LA CANCELLAZIONE DELLA PARTNERSHIP'), findsNothing);
   });
 
   testWidgets('the button opens a simple confirmation dialog', (tester) async {
@@ -391,10 +428,12 @@ void main() {
     await pumpProfile(tester, hasPartner: true);
 
     final label = find.text('DISCONNETTI SESSIONE');
-    final button = find.ancestor(
-      of: label,
-      matching: find.byType(InkWell),
-    ).first;
+    final button = find
+        .ancestor(
+          of: label,
+          matching: find.byType(InkWell),
+        )
+        .first;
     await tester.scrollUntilVisible(
       label,
       400,
@@ -416,7 +455,8 @@ void main() {
     final (repository, _) = await pumpProfile(tester, hasPartner: true);
 
     await tapCancellationButton(tester);
-    await tester.tap(find.widgetWithText(FilledButton, 'Richiedi cancellazione'));
+    await tester
+        .tap(find.widgetWithText(FilledButton, 'Richiedi cancellazione'));
     await tester.pumpAndSettle();
 
     expect(repository.requests, 1);
@@ -440,7 +480,8 @@ void main() {
     );
 
     await tapCancellationButton(tester);
-    await tester.tap(find.widgetWithText(FilledButton, 'Richiedi cancellazione'));
+    await tester
+        .tap(find.widgetWithText(FilledButton, 'Richiedi cancellazione'));
     await tester.pumpAndSettle();
 
     expect(repository.requests, 1);

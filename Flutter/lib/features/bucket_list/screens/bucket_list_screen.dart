@@ -278,13 +278,6 @@ class _BucketListScreenState extends State<BucketListScreen>
                 decoration: BoxDecoration(
                   color: context.palette.primary,
                   borderRadius: BorderRadius.circular(AppRadius.md),
-                  boxShadow: [
-                    BoxShadow(
-                      color: context.palette.primary.withValues(alpha: 0.4),
-                      blurRadius: 16,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
                 child: Material(
                   color: Colors.transparent,

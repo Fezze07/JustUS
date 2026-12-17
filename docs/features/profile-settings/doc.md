@@ -10,19 +10,18 @@ This document provides a reverse-engineering technical analysis of the end-to-en
 
 ## Functional Behavior
 
-1. **Connected Avatar & Partner Info**: Displays linked user and partner avatars in a dual-hero avatar badge connected by the shared couple emoji and a neon gradient line. Displays user and partner usernames and the anniversary date badge.
-2. **Profile Image Picker & Upload**: Tapping the user avatar opens a camera/gallery bottom sheet (`MediaPickerService`), crops/resizes the image to max 512x512 pixels, compresses it to 80% JPEG quality, uploads it directly to Cloudflare R2 via a backend-signed PUT URL, and updates the `user_profiles` database record.
-3. **Display Name Editing**: An "IDENTITY" setting group lets the user edit their display name (required, max 60 chars) through an edit dialog wired to `ProfileState.updateDisplayName`. Edits persist to `user_profiles`, update local caches, and propagate to partner devices in realtime.
-4. **Partner Code Sharing**: Displays the user's unique partnership code with a single-tap copy action to the system clipboard.
-5. **Anniversary Date Selection**: Interactive date picker allowing users to set or update their partnership anniversary date.
-6. **Couple Emoji Selection**: A "Couple emoji" tile under the "CONNECTION" group shows the shared emoji and opens the reusable `EmojiPickerSheet`; a pick calls `ProfileState.updateCoupleEmojis`, which writes `partnerships.couple_emojis` on the active partnership, updates the in-memory value and refreshes the partnership-scoped local cache.
-7. **Language & Localization Management**: Navigates to `/localization` to select between supported languages (Italian and English), persisting the preference across app restarts and dynamically switching localized string lookup.
-8. **Notification Preference Toggle**: VPSettingTile switch allowing users to toggle push/local notifications on or off, persisted locally via `StorageService` (`notifications_enabled`) and mirrored to `user_devices.notifications_enabled` so the backend stops targeting a disabled installation in foreground, background and terminated state.
-9. **Password Change Navigation**: Navigates to `/change-password` screen with current, new, and confirm password fields.
-10. **Session Disconnection (Logout)**: Displays confirmation dialog and terminates the active session, clearing the SDK session, cached data, and real-time WebSocket subscriptions.
-11. **App Version Display & Interactive Update Check**: Displays the live app version (`v{version}`) read from `package_info_plus` on every screen load, with no local cache. Manual update checks display an immediate inline loading spinner on the tile and footer.
-12. **Account Data Wipe (Debug)**: In debug builds (`kDebugMode`), provides an operation to purge all user domain data (drive files, moods, game history, bucket items, miss-you records) from PostgreSQL, Cloudflare R2, and local storage without invalidating authentication tokens.
-13. **Partnership Cancellation Request**: When paired (`AuthState.hasPartner`), a danger-styled tile above Logout opens a simple confirmation dialog and calls `partnership_request_cancel`. The couple is frozen, the partner is pushed, and the requester lands on `PartnerScreen` in the waiting state; a cooldown/error response keeps the user on Profile.
+1. **Profile Image Picker & Upload**: Tapping the "Profile photo" tile in the "IDENTITY" setting group opens a camera/gallery bottom sheet (`MediaPickerService`), crops/resizes the image to max 512x512 pixels, compresses it to 80% JPEG quality, uploads it directly to Cloudflare R2 via a backend-signed PUT URL, and updates the `user_profiles` database record. The tile shows a loading spinner while the upload runs.
+2. **Display Name Editing**: An "IDENTITY" setting group lets the user edit their display name (required, max 60 chars) through an edit dialog wired to `ProfileState.updateDisplayName`. Edits persist to `user_profiles`, update local caches, and propagate to partner devices in realtime.
+3. **Partner Code Sharing**: Displays the user's unique partnership code with a single-tap copy action to the system clipboard.
+4. **Anniversary Date Selection**: Interactive date picker allowing users to set or update their partnership anniversary date.
+5. **Couple Emoji Selection**: A "Couple emoji" tile under the "CONNECTION" group shows the shared emoji and opens the reusable `EmojiPickerSheet`; a pick calls `ProfileState.updateCoupleEmojis`, which writes `partnerships.couple_emojis` on the active partnership, updates the in-memory value and refreshes the partnership-scoped local cache.
+6. **Language & Localization Management**: Navigates to `/localization` to select between supported languages (Italian and English), persisting the preference across app restarts and dynamically switching localized string lookup.
+7. **Notification Preference Toggle**: VPSettingTile switch allowing users to toggle push/local notifications on or off, persisted locally via `StorageService` (`notifications_enabled`) and mirrored to `user_devices.notifications_enabled` so the backend stops targeting a disabled installation in foreground, background and terminated state.
+8. **Password Change Navigation**: Navigates to `/change-password` screen with current, new, and confirm password fields.
+9. **Session Disconnection (Logout)**: Displays confirmation dialog and terminates the active session, clearing the SDK session, cached data, and real-time WebSocket subscriptions.
+10. **App Version Display & Interactive Update Check**: Displays the live app version (`v{version}`) read from `package_info_plus` on every screen load, with no local cache. Manual update checks display an immediate inline loading spinner on the tile and footer.
+11. **Account Data Wipe (Debug)**: In debug builds (`kDebugMode`), provides an operation to purge all user domain data (drive files, moods, game history, bucket items, miss-you records) from PostgreSQL, Cloudflare R2, and local storage without invalidating authentication tokens.
+12. **Partnership Cancellation Request**: When paired (`AuthState.hasPartner`), a danger-styled tile above Logout opens a simple confirmation dialog and calls `partnership_request_cancel`. The couple is frozen, the partner is pushed, and the requester lands on `PartnerScreen` in the waiting state; a cooldown/error response keeps the user on Profile.
 
 ---
 
@@ -30,7 +29,7 @@ This document provides a reverse-engineering technical analysis of the end-to-en
 
 ### Profile Photo Update Flow
 ```
-User Taps Avatar → Gallery Picker (no resize) → Image Selected → Crop Screen (square 1:1, pinch zoom + drag, circular avatar guide)
+Profile Screen → Identity Group → Tap Profile photo → Camera/Gallery Picker (no resize) → Image Selected → Crop Screen (square 1:1, pinch zoom + drag, circular avatar guide)
   → Confirm → 512x512 PNG temp file (cancel discards it, no upload)
   → CompressionService (80% JPEG) → POST /api/v1/media/upload-urls (one `original` descriptor, `folder: "profile"`, signed R2 PUT URL)
   → HTTP PUT to Cloudflare R2 → POST /api/v1/media/complete (kind: 'profile')
@@ -116,7 +115,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 ## Frontend
 
 ### Screens & Widgets
-- [`profile_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_screen.dart): Main violet-punk styled screen rendering connected avatars, names, partner code, IDENTITY setting group (display name edit dialog), the partner-only cancellation tile (simple confirmation dialog), debug utilities, logout button, and version label.
+- [`profile_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_screen.dart): Main violet-punk styled screen rendering the header followed directly by the settings sections (system overrides, CORE CONNECTION, IDENTITY with display-name edit and profile-photo upload tiles, the partner-only cancellation tile with simple confirmation dialog), debug utilities, logout button, and version label.
 - [`localization_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/localization_screen.dart): Screen listing supported languages (`_LanguageTile`); selecting a language calls `LanguageProvider.setLanguageCode`.
 - [`change_password_screen.dart`](file:///f:/JustUS/Flutter/lib/features/auth/screens/change_password_screen.dart): Form with text fields for current password, new password, and confirmation password.
 
@@ -165,7 +164,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 
 ## State Management
 
-- `ProfileState`: Listens to user profile data, partner profile data, upload states, anniversary date, the shared couple emoji (`coupleEmojis`), and the own-avatar cache version (`profilePicVersion`). `versionedProfilePicUrl` returns the user's `profilePicUrl` with `?v=<profile_pic_version>` appended (via `ApiService.versionedMediaUrl`) and is what `ProfileScreen`, `HomepageScreen` and `GameScreen` render. Notifies listeners on profile changes.
+- `ProfileState`: Listens to user profile data, partner profile data, upload states, anniversary date, the shared couple emoji (`coupleEmojis`), and the own-avatar cache version (`profilePicVersion`). `versionedProfilePicUrl` returns the user's `profilePicUrl` with `?v=<profile_pic_version>` appended (via `ApiService.versionedMediaUrl`) and is what `HomepageScreen` and `GameScreen` render. Notifies listeners on profile changes.
 - `LanguageProvider`: Extends `ChangeNotifier`, providing `locale` and notifying UI components when language changes.
 - `AuthState`: Manages session tokens and credentials. Provides `logout()` which revokes sessions and clears local storage.
 
@@ -197,7 +196,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 ## Realtime / Synchronization
 
 - **Profile Edit Propagation**: `user_profiles` is part of the `supabase_realtime` publication; `RefetchRealtimeHandler` (150 ms debounce, update-only) reacts to self/partner `UPDATE`s by clearing the partnership cache and refreshing `ProfileState.loadProfile(force: true)` + `PartnerState.refreshFromRealtime()` + `AuthState.refreshPartnershipFromRealtime()`. Display name/profile pic changes appear on the partner device without re-entering the screen.
-- **Partnership Field Propagation**: `partnerships` events also run `ProfileState.refreshFromRealtime()`, which applies `anniversary_date` and `couple_emojis` to the state (and the emoji to the partnership-scoped cache), so the anniversary badge, the profile header, the setting tile and the homepage link node update on both devices. A pending cancellation or a failed read keeps the current values; only a gone partnership with no cancellation resets the emoji to `❤️` and clears the anniversary.
+- **Partnership Field Propagation**: `partnerships` events also run `ProfileState.refreshFromRealtime()`, which applies `anniversary_date` and `couple_emojis` to the state (and the emoji to the partnership-scoped cache), so the anniversary and couple-emoji setting tiles and the homepage link node update on both devices. A pending cancellation or a failed read keeps the current values; only a gone partnership with no cancellation resets the emoji to `❤️` and clears the anniversary.
 - **Account Wipe Suppression**: Prior to executing account wipe, `ProfileScreen` calls `RealtimeSyncService.suppress()` to prevent incoming database change events from triggering state re-syncs mid-deletion.
 - **Post-Wipe Refresh**: On success, `RealtimeSyncService.refreshChannel()` re-establishes the WebSocket sync channel. If the wipe fails, `RealtimeSyncService.resume()` clears the suppression flag and runs a full state refresh, so realtime processing resumes without waiting for a foreground/reconnect.
 
@@ -266,7 +265,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 
 ### Frontend
 - [`profile_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_screen.dart)
-  - `_pickProfilePhoto()`: Opens the `MediaPickerService` bottom sheet with `imagesOnly: true` (camera + gallery only, no picker-level resize), pushes `PhotoCropScreen` (square, avatar guide), then uploads the confirmed 512x512 crop and deletes that temp file afterwards. Cancelling the crop starts no upload.
+  - `_pickProfilePhoto()`: Triggered by the "Profile photo" tile in the IDENTITY group. Opens the `MediaPickerService` bottom sheet with `imagesOnly: true` (camera + gallery only, no picker-level resize), pushes `PhotoCropScreen` (square, avatar guide), then uploads the confirmed 512x512 crop and deletes that temp file afterwards. Cancelling the crop starts no upload.
   - `_showTextEditDialog()`: Generic localized edit dialog (TextField, validation, max length 60).
   - `_editDisplayName()`: Opens the edit dialog and calls `ProfileState.updateDisplayName`.
   - `_showWipeConfirmation()`: Displays wipe dialog, suppresses realtime sync, invokes wipe, then either refreshes the channel (success) or resumes realtime processing (failure), clearing provider states only on success.
@@ -327,7 +326,7 @@ No known bugs remain in the account-wipe flow. The R2 object cleanup and the del
 
 | Feature / Component | Status | Notes |
 |---|---|---|
-| Connected Avatars & Names Display | **IMPLEMENTED** | Renders user & partner info with connected gradient line |
+| Profile Photo Setting Tile | **IMPLEMENTED** | "Profile photo" tile in the "IDENTITY" group next to "Display name" launches the photo picker/crop/upload flow; shows a spinner and disables taps while uploading |
 | Profile Photo Crop & Resize | **IMPLEMENTED** | After picking (and before any upload) a 1:1 crop screen allows pinch-zoom and drag; confirming writes a 512x512 PNG that is uploaded, cancelling uploads nothing |
 | Profile Image Camera Selection | **IMPLEMENTED** | `MediaPickerService` bottom sheet (camera + gallery) shared with the drive; the profile flow crops after picking |
 | R2 Profile Image Direct Upload | **IMPLEMENTED** | Uploads via signed PUT URL & updates `user_profiles` |

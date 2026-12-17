@@ -688,27 +688,6 @@ class DriveScreenState extends State<DriveScreen>
     return Scaffold(
       body: Stack(
         children: [
-          // Background Gradient effect (optional subtleness)
-          Positioned(
-            top: -100,
-            right: -100,
-            child: Container(
-              width: 300,
-              height: 300,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: context.palette.accentPurple.withValues(alpha: 0.15),
-                boxShadow: [
-                  BoxShadow(
-                    color: context.palette.accentPurple.withValues(alpha: 0.3),
-                    blurRadius: 100,
-                    spreadRadius: 20,
-                  ),
-                ],
-              ),
-            ),
-          ),
-
           SafeArea(
             child: RefreshIndicator(
               onRefresh: () => loadData(force: true),
@@ -920,7 +899,7 @@ class DriveScreenState extends State<DriveScreen>
             child: SafeArea(
               top: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
                 child: Center(
                   child: DriveTimelineLevelSlider(
                     controller: timelineController,
@@ -935,7 +914,7 @@ class DriveScreenState extends State<DriveScreen>
           // Upload FAB
           Positioned(
             // Keep clear of the floating nav, which is lifted by the inset.
-            bottom: 32 +
+            bottom: 24 +
                 MediaQuery.paddingOf(context).bottom +
                 DriveTimelineLevelSlider.height +
                 16,
@@ -977,13 +956,6 @@ class DriveScreenState extends State<DriveScreen>
       decoration: BoxDecoration(
         color: context.palette.primary,
         borderRadius: BorderRadius.circular(AppRadius.md),
-        boxShadow: [
-          BoxShadow(
-            color: context.palette.primary.withValues(alpha: 0.4),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Material(
         color: Colors.transparent,

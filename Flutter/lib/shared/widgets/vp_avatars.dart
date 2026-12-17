@@ -7,6 +7,7 @@ class VPAvatar extends StatelessWidget {
   final double size;
   final Color? borderColor;
   final bool isUploading;
+  final bool showGlow;
 
   const VPAvatar({
     super.key,
@@ -14,6 +15,7 @@ class VPAvatar extends StatelessWidget {
     this.size = 80,
     this.borderColor,
     this.isUploading = false,
+    this.showGlow = true,
   });
 
   @override
@@ -27,12 +29,14 @@ class VPAvatar extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: Border.all(color: ring, width: 2),
-            boxShadow: [
-              BoxShadow(
-                color: ring.withValues(alpha: 0.3),
-                blurRadius: 20,
-              ),
-            ],
+            boxShadow: showGlow
+                ? [
+                    BoxShadow(
+                      color: ring.withValues(alpha: 0.3),
+                      blurRadius: 20,
+                    ),
+                  ]
+                : null,
           ),
           child: resolved == null
               ? SizedBox(
@@ -79,6 +83,7 @@ class VPUserAvatar extends StatelessWidget {
   final String? imageUrl;
   final Widget? indicator;
   final double size;
+  final bool showGlow;
 
   const VPUserAvatar({
     super.key,
@@ -86,6 +91,7 @@ class VPUserAvatar extends StatelessWidget {
     this.imageUrl,
     this.indicator,
     this.size = 80,
+    this.showGlow = true,
   });
 
   @override
@@ -99,6 +105,7 @@ class VPUserAvatar extends StatelessWidget {
               imageUrl: imageUrl,
               size: size,
               borderColor: context.palette.overlay,
+              showGlow: showGlow,
             ),
             if (indicator != null)
               Positioned(

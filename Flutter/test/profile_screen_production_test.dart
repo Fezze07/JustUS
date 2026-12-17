@@ -199,7 +199,7 @@ void main() {
       () =>
           profile.userProfile?.id == 1 &&
           !profile.isLoading &&
-          find.text('Me & Partner').evaluate().isNotEmpty,
+          find.text('Profilo e impostazioni').evaluate().isNotEmpty,
     );
   }
 
@@ -249,7 +249,7 @@ void main() {
         reason: 'the screen initState is the only profile-load caller');
     expect(partnershipRepo.partnerProfileFetches, 1);
     expect(partnershipRepo.partnershipFetches, 1);
-    expect(find.text('Me & Partner'), findsOneWidget);
+    expect(find.text('Profilo e impostazioni'), findsOneWidget);
     expect(find.text('Versione JustUS v2.0.0'), findsOneWidget);
   });
 

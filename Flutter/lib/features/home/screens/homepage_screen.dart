@@ -88,56 +88,35 @@ class _HomepageScreenState extends State<HomepageScreen>
   Widget build(BuildContext context) {
     return VPScaffold(
       showAppBar: false,
-      body: Stack(
-        children: [
-          // Atmospheric blobs (from Stitch HTML fixed bg elements)
-          Positioned(
-            top: -80,
-            right: -80,
-            child: _AtmosphericBlob(
-              color: context.palette.homePrimaryContainer.withValues(alpha: 0.05),
-              size: MediaQuery.of(context).size.width * 0.7,
-            ),
-          ),
-          Positioned(
-            bottom: 60,
-            left: -120,
-            child: _AtmosphericBlob(
-              color: context.palette.homeBlob.withValues(alpha: 0.05),
-              size: MediaQuery.of(context).size.width * 0.85,
-            ),
-          ),
-          SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                _buildAppBar(),
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: () => _loadData(force: true),
-                    color: context.palette.homePrimaryContainer,
-                    backgroundColor: context.palette.homeSurfaceContainer,
-                    child: SingleChildScrollView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildProfileSection(),
-                          const SizedBox(height: 24),
-                          _buildMoodCard(context),
-                          const SizedBox(height: 24),
-                          _buildPendingBucketList(),
-                          const SizedBox(height: 24),
-                        ],
-                      ),
-                    ),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            _buildAppBar(),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: () => _loadData(force: true),
+                color: context.palette.homePrimaryContainer,
+                backgroundColor: context.palette.homeSurfaceContainer,
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildProfileSection(),
+                      const SizedBox(height: 24),
+                      _buildMoodCard(context),
+                      const SizedBox(height: 24),
+                      _buildPendingBucketList(),
+                      const SizedBox(height: 24),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -170,11 +149,11 @@ class _HomepageScreenState extends State<HomepageScreen>
             // Title
             Text(
               context.loc.appTitle,
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
+              textAlign: TextAlign.center,
+              style: VpWidgets.googleFont(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
                 color: context.palette.homePrimary,
-                letterSpacing: -0.5,
               ),
             ),
             const Spacer(),
@@ -211,64 +190,47 @@ class _HomepageScreenState extends State<HomepageScreen>
           padding: const EdgeInsets.symmetric(vertical: 32),
           child: Column(
             children: [
-              Stack(
-                alignment: Alignment.center,
-                children: [
-                  Container(
-                    width: 240,
-                    height: 80,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(AppRadius.pill),
-                      gradient: RadialGradient(
-                        colors: [
-                          context.palette.homePrimaryContainer
-                              .withValues(alpha: 0.15),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 280,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 48),
-                          child: Container(
-                            height: 2,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  Colors.transparent,
-                                  context.palette.homePrimaryContainer,
-                                  Colors.transparent,
-                                ],
-                              ),
-                            ),
+              SizedBox(
+                width: 280,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 48),
+                      child: Container(
+                        height: 2,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Colors.transparent,
+                              context.palette.homePrimaryContainer,
+                              Colors.transparent,
+                            ],
                           ),
                         ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            VPUserAvatar(
-                              name: context.loc.common_you,
-                              imageUrl: profileData.$1,
-                              size: 72,
-                            ),
-                            _GlassLinkNode(emoji: profileData.$4),
-                            VPUserAvatar(
-                              name: partnerDisplayName ??
-                                  context.loc.common_partnerUpper,
-                              imageUrl: profileData.$2,
-                              size: 72,
-                            ),
-                          ],
+                      ),
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        VPUserAvatar(
+                          name: context.loc.common_you,
+                          imageUrl: profileData.$1,
+                          size: 72,
+                          showGlow: false,
+                        ),
+                        _GlassLinkNode(emoji: profileData.$4),
+                        VPUserAvatar(
+                          name: partnerDisplayName ??
+                              context.loc.common_partnerUpper,
+                          imageUrl: profileData.$2,
+                          size: 72,
+                          showGlow: false,
                         ),
                       ],
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               if (profileData.$3 != null) ...[
                 const SizedBox(height: 20),
@@ -291,12 +253,6 @@ class _HomepageScreenState extends State<HomepageScreen>
         border: Border.all(
           color: context.palette.homePrimaryContainer.withValues(alpha: 0.3),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: context.palette.homePrimaryContainer.withValues(alpha: 0.1),
-            blurRadius: 12,
-          ),
-        ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -381,10 +337,7 @@ class _HomepageScreenState extends State<HomepageScreen>
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    _EmojiDisplay(
-                      emoji: moods.$1,
-                      glowColor: context.palette.homePrimaryContainer,
-                    ),
+                    _EmojiDisplay(emoji: moods.$1),
                     Container(
                       height: 48,
                       width: 1,
@@ -400,10 +353,7 @@ class _HomepageScreenState extends State<HomepageScreen>
                         ),
                       ),
                     ),
-                    _EmojiDisplay(
-                      emoji: moods.$2,
-                      glowColor: context.palette.homeSecondary,
-                    ),
+                    _EmojiDisplay(emoji: moods.$2),
                   ],
                 ),
               );
@@ -672,46 +622,21 @@ class _GlassLinkNode extends StatelessWidget {
         border: Border.all(
           color: context.palette.homePrimaryContainer.withValues(alpha: 0.2),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: context.palette.homePrimaryContainer.withValues(alpha: 0.3),
-            blurRadius: 14,
-          ),
-        ],
       ),
       child: Text(emoji, style: const TextStyle(fontSize: 20)),
     );
   }
 }
 
-/// Large emoji with a radial glow — matches the mood emoji display in Stitch.
+/// Large emoji display.
 class _EmojiDisplay extends StatelessWidget {
   final String emoji;
-  final Color glowColor;
 
-  const _EmojiDisplay({required this.emoji, required this.glowColor});
+  const _EmojiDisplay({required this.emoji});
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        Container(
-          width: 80,
-          height: 80,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: RadialGradient(
-              colors: [
-                glowColor.withValues(alpha: 0.2),
-                Colors.transparent,
-              ],
-            ),
-          ),
-        ),
-        Text(emoji, style: const TextStyle(fontSize: 52)),
-      ],
-    );
+    return Text(emoji, style: const TextStyle(fontSize: 52));
   }
 }
 
@@ -812,26 +737,6 @@ class _GlassIconButton extends StatelessWidget {
               color: context.palette.contentPrimary.withValues(alpha: 0.07)),
         ),
         child: Icon(icon, color: color, size: 22),
-      ),
-    );
-  }
-}
-
-/// Atmospheric blurred blob for the background ambience.
-class _AtmosphericBlob extends StatelessWidget {
-  final Color color;
-  final double size;
-
-  const _AtmosphericBlob({required this.color, required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size * 0.75,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: color,
       ),
     );
   }

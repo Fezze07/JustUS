@@ -58,16 +58,9 @@ class DriveTimelineLevelSlider extends StatelessWidget {
             height: height,
             padding: const EdgeInsets.symmetric(horizontal: 4),
             decoration: BoxDecoration(
-              color: palette.surfaceElevated,
+              color: palette.surface,
               borderRadius: BorderRadius.circular(AppRadius.pill),
               border: Border.all(color: palette.border),
-              boxShadow: [
-                BoxShadow(
-                  color: palette.shadowStrong,
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,

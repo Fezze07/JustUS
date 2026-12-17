@@ -398,6 +398,7 @@ class VPCard extends StatelessWidget {
   final Color? borderColor;
   final Color? shadowColor;
   final double blurRadius;
+  final bool showShadow;
 
   const VPCard({
     super.key,
@@ -408,6 +409,7 @@ class VPCard extends StatelessWidget {
     this.borderColor,
     this.shadowColor,
     this.blurRadius = 20.0,
+    this.showShadow = true,
   });
 
   @override
@@ -419,14 +421,17 @@ class VPCard extends StatelessWidget {
         context,
         borderRadius: borderRadius,
         borderColor: borderColor,
-        boxShadow: [
-          VpWidgets.boxShadow(
-            context,
-            color: shadowColor,
-            blurRadius: blurRadius,
-            offset: shadowColor == null ? const Offset(0, 10) : Offset.zero,
-          ),
-        ],
+        boxShadow: showShadow
+            ? [
+                VpWidgets.boxShadow(
+                  context,
+                  color: shadowColor,
+                  blurRadius: blurRadius,
+                  offset:
+                      shadowColor == null ? const Offset(0, 10) : Offset.zero,
+                ),
+              ]
+            : const [],
       ),
       child: child,
     );

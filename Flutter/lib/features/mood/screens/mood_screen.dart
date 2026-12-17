@@ -146,16 +146,6 @@ class _MoodScreenState extends State<MoodScreen>
                               : Border.all(
                                   color: context.palette.primary
                                       .withValues(alpha: 0.2)),
-                          boxShadow: [
-                            VpWidgets.boxShadow(
-                              context,
-                              color: context.palette.isDark
-                                  ? context.palette.primary
-                                      .withValues(alpha: 0.4)
-                                  : context.palette.shadowSoft,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
                         ),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -194,15 +184,6 @@ class _MoodScreenState extends State<MoodScreen>
                               decoration: BoxDecoration(
                                 color: context.palette.primary,
                                 shape: BoxShape.circle,
-                                boxShadow: [
-                                  VpWidgets.boxShadow(
-                                    context,
-                                    color: context.palette.primary
-                                        .withValues(alpha: 0.4),
-                                    blurRadius: 4,
-                                    offset: const Offset(0, 2),
-                                  )
-                                ],
                               ),
                               child: Icon(Icons.add,
                                   color: context.palette.onPrimary, size: 30),

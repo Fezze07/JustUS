@@ -313,9 +313,6 @@ class AppLocalizationsIt extends AppLocalizations {
       'Chiaro o scuro, salvato automaticamente';
 
   @override
-  String get profile_connected => 'CONNESSI';
-
-  @override
   String get profile_coreConnectionSection => 'CONNESSIONE';
 
   @override
@@ -392,6 +389,12 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get profile_displayNameEmpty => 'Il nome non può essere vuoto';
+
+  @override
+  String get profile_photoTitle => 'Foto profilo';
+
+  @override
+  String get profile_photoSubtitle => 'Aggiorna la foto del profilo';
 
   @override
   String get profile_saved => 'Salvato!';
@@ -784,13 +787,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get game_statusWaitingForYou => 'In attesa della tua risposta';
 
   @override
-  String get game_dailyGame => 'GIOCO DEL GIORNO';
-
-  @override
   String get game_generatingQuestion => 'Recupero della domanda…';
-
-  @override
-  String get game_questionOfDay => 'Domanda del giorno';
 
   @override
   String get game_optionA => 'Opzione A';
