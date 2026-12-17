@@ -180,10 +180,12 @@ test("a missing DSN disables reporting without failing startup", async () => {
 test("a missing release omits release tagging without failing startup", async () => {
   const result = await runChild(`
     delete process.env.SENTRY_RELEASE;
+    process.env.GITHUB_SHA = "0123456789abcdef0123456789abcdef01234567";
     const Sentry = require("@sentry/node");
     const { initSentry } = require("./core/sentry");
     initSentry({ beforeSend: () => null });
-    console.log("release:" + (Sentry.getClient().getOptions().release ?? "unset"));
+    const release = Sentry.getClient().getOptions().release;
+    console.log("release:" + (release || "unset"));
   `);
 
   expect(result.code).toBe(0);
