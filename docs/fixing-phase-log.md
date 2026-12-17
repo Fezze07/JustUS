@@ -52,6 +52,8 @@
 | 38 | Verified UI correctness issues | 38.1–38.11 | All fixed. Consistent screen backgrounds, safe media redirects, timeout and idempotency handling, sanitized logs, partnership-scoped moods, validated emojis, and cascading game-question cleanup |
 | 39 | Restrict anon and authenticated access with RLS Policy | 39.1–39.8 | All fixed. Backend-only table grants, client read-only boundaries, authenticated policy targets, hardened defaults and explicit privilege-matrix tests |
 | 40 | Persistent game reminder cooldown | 40.1–40.5 | All fixed. Database-serialized cooldown, API metadata and synchronization, user-scoped persistence, and a lifecycle-synchronized countdown |
+| 41 | Soft deletion for media | 41.1–41.11 | All fixed. `deleted_at` and active/deleted views, backend tombstones, incremental/realtime reconciliation, 90-day purge, and offline cache recovery |
+| 42 | Drive Timeline Grid | 42.1–42.19 | All fixed. Date projection and localized labels, three-level controller and widgets, context preservation, pinch navigation, progressive pagination, retry handling and synchronized filtering |
 
 ---
 
@@ -389,6 +391,36 @@
 | 40.3 | Add an authenticated reminder cooldown synchronization endpoint | Fixed (authenticated sender-scoped cooldown lookup) | 2026-12-10 |
 | 40.4 | Replace the local reminder cooldown with API-driven persisted state | Fixed (server timestamp persisted per user) | 2026-12-11 |
 | 40.5 | Implement the global reminder countdown and lifecycle synchronization in Flutter | Fixed (countdown timer and existing foreground sync flow) | 2026-12-11 |
+| 41.1 | Add a nullable soft-delete timestamp to `drive_items` | Fixed (`deleted_at` column; `updated_at` trigger preserved) | 2026-12-11 |
+| 41.2 | Create separate active and deleted Drive views | Fixed (`v_drive_active_items` and `v_drive_deleted_items`) | 2026-12-11 |
+| 41.3 | Migrate Drive consumers and remove `v_drive_dashboard` | Fixed (active/deleted views replace dashboard) | 2026-12-11 |
+| 41.4 | Replace physical Drive deletion with backend soft deletion | Fixed (backend soft-delete RPC + R2 cleanup guard) | 2026-12-11 |
+| 41.5 | Add paginated incremental tombstone reads to `DriveRepository` | Fixed (30-item tombstone pages and pagination) | 2026-12-11 |
+| 41.6 | Align Drive and favorites probes with soft-deletion semantics | Fixed (active/deleted probe variants) | 2026-12-11 |
+| 41.7 | Reconcile Drive tombstones through incremental synchronization | Fixed (coordinator tombstone reconciliation) | 2026-12-11 |
+| 41.8 | Handle Drive tombstones through realtime batching | Fixed (deduplicated tombstone batches) | 2026-12-11 |
+| 41.9 | Permanently purge Drive tombstones after 90 days | Fixed (90-day purge job and R2 cleanup) | 2026-12-12 |
+| 41.10 | Finalize soft-delete regression coverage and documentation | Fixed (SQL/Flutter coverage and current docs) | 2026-12-12 |
+| 41.11 | Recover stale Drive caches after extended offline periods | Fixed (partnership-scoped 90-day authority scan) | 2026-12-12 |
+| 42.1 | Add the Drive Timeline Date Projection | Fixed (`createdAt` monthly/daily projection) | 2026-12-13 |
+| 42.2 | Add localized Drive Timeline date labels | Fixed (`yMMMM` and `yMMMMEEEEd` formatting) | 2026-12-13 |
+| 42.3 | Introduce the Drive Timeline view controller | Fixed (three-level `months`/`days`/`photos` controller) | 2026-12-13 |
+| 42.4 | Create a protected Drive Timeline thumbnail widget | Fixed (protected thumbnails in timeline cells) | 2026-12-13 |
+| 42.5 | Implement the continuous monthly Timeline grid | Fixed (continuous monthly sliver grid) | 2026-12-13 |
+| 42.6 | Implement the continuous daily Timeline grid | Fixed (continuous daily sliver grid) | 2026-12-14 |
+| 42.7 | Implement the selected-day Photos grid | Fixed (selected-day filtered photo grid) | 2026-12-14 |
+| 42.8 | Integrate the Drive Timeline into `DriveScreen` | Fixed (level-aware Timeline integration) | 2026-12-14 |
+| 42.9 | Preserve temporal context across Timeline level changes | Fixed (anchor and viewport context restoration) | 2026-12-15 |
+| 42.10 | Implement single-level two-finger pinch navigation | Fixed (one-level pinch zoom transitions) | 2026-12-15 |
+| 42.11 | Add the synchronized three-level Timeline slider | Fixed (shared controller synchronization) | 2026-12-15 |
+| 42.12 | Replace manual Show More with automatic scroll pagination | Fixed (viewport-threshold pagination listener) | 2026-12-15 |
+| 42.13 | Complete temporal groups through progressive pagination | Fixed (group completion via progressive pages) | 2026-12-16 |
+| 42.14 | Reevaluate Timeline loading after in-flight zoom changes | Fixed (zoom-gated layout reevaluation) | 2026-12-16 |
+| 42.15 | Add retry handling for failed Timeline pagination | Fixed (explicit pagination retry state) | 2026-12-16 |
+| 42.16 | Preserve Timeline context across synchronization updates | Fixed (revision-gated context restoration) | 2026-12-16 |
+| 42.17 | Replace the Timeline level slider with a minimal control | Fixed (compact zoom rail) | 2026-12-16 |
+| 42.18 | Require a non-null Drive item creation timestamp | Fixed (`created_at NOT NULL DEFAULT now()`) | 2026-12-17 |
+| 42.19 | Trigger pagination after initial layout and filter changes | Fixed (layout/filter reevaluation listener) | 2026-12-17 |
 
 ---
 

@@ -1,6 +1,6 @@
 # Media Delete & Tombstone Retention Audit
 
-Scope: the drive-item deletion path (`POST /api/v1/media/delete`), its soft-delete/tombstone lifecycle, the 90-day permanent purge, and the R2 orphan safety net. Tracking: `todo.md` Phase 41.
+Scope: the drive-item deletion path (`POST /api/v1/media/delete`), its soft-delete/tombstone lifecycle, the 90-day permanent purge, and the R2 orphan safety net. Closed history: `docs/fixing-phase-log.md` § Item index, items 41.1–41.11.
 
 ## Current Implementation
 
