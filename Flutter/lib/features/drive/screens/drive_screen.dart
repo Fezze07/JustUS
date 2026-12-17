@@ -780,7 +780,8 @@ class DriveScreenState extends State<DriveScreen>
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Icon(Icons.photo_library_outlined,
-                                        size: 64, color: context.palette.glass),
+                                        size: 64,
+                                        color: context.palette.contentTertiary),
                                     const SizedBox(height: 16),
                                     Text(
                                       allItems.isEmpty
