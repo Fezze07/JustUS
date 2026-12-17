@@ -33,6 +33,7 @@ const {
   logError,
   logInfo,
 } = require("../../all_imports");
+const { JOB_OUTCOMES } = require("./cronMonitor");
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -66,8 +67,13 @@ async function sweepExpiredNonces() {
     if (count > 0) {
       logInfo("retention.nonces", { deleted: count });
     }
+    return { outcome: JOB_OUTCOMES.SUCCESS, deleted: count ?? 0 };
   } catch (err) {
     await logError({ error: { message: err.message, name: err.name }, event: "retention.nonces.failed" });
+    return {
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: err.message, name: err.name },
+    };
   }
 }
 
@@ -83,6 +89,7 @@ async function sweepOldLogs() {
     "logs_notifications",
   ];
 
+  const failedTables = [];
   for (const table of tables) {
     try {
       const { error, count } = await adminSupabase
@@ -95,9 +102,15 @@ async function sweepOldLogs() {
         logInfo("retention.logs", { table, deleted: count });
       }
     } catch (err) {
+      failedTables.push(table);
       await logError({ error: { message: err.message, name: err.name }, event: "retention.logs.failed", table });
     }
   }
+
+  if (failedTables.length > 0) {
+    return { outcome: JOB_OUTCOMES.PARTIAL_FAILURE, failedTables };
+  }
+  return { outcome: JOB_OUTCOMES.SUCCESS };
 }
 
 // ── User devices sweep ────────────────────────────────────────────────────────
@@ -124,8 +137,13 @@ async function sweepStaleUserDevices() {
     if (deleted > 0) {
       logInfo("retention.user_devices", { deleted, byDeadSession, byAge });
     }
+    return { outcome: JOB_OUTCOMES.SUCCESS, deleted };
   } catch (err) {
     await logError({ error: { message: err.message, name: err.name }, event: "retention.user_devices.failed" });
+    return {
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: err.message, name: err.name },
+    };
   }
 }
 
@@ -175,7 +193,7 @@ async function abortStaleUpload(client, upload, cutoff, counters) {
 
 async function sweepStaleMultipartUploads() {
   const client = buildR2Client();
-  if (!client) return; // R2 not configured — skip silently
+  if (!client) return { outcome: JOB_OUTCOMES.SKIPPED, reason: "r2_not_configured" };
 
   try {
     const cutoff = Date.now() - MULTIPART_MAX_AGE_MS;
@@ -205,8 +223,16 @@ async function sweepStaleMultipartUploads() {
     if (counters.aborted > 0 || counters.failed > 0) {
       logInfo("retention.r2_multipart", counters);
     }
+    return {
+      outcome: counters.failed > 0 ? JOB_OUTCOMES.PARTIAL_FAILURE : JOB_OUTCOMES.SUCCESS,
+      ...counters,
+    };
   } catch (err) {
     await logError({ error: { message: err.message, name: err.name }, event: "retention.r2_multipart.failed" });
+    return {
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: err.message, name: err.name },
+    };
   }
 }
 
@@ -225,8 +251,13 @@ async function sweepExpiredInvitations() {
     if (count > 0) {
       logInfo("retention.invitations", { deleted: count });
     }
+    return { outcome: JOB_OUTCOMES.SUCCESS, deleted: count ?? 0 };
   } catch (err) {
     await logError({ error: { message: err.message, name: err.name }, event: "retention.invitations.failed" });
+    return {
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: err.message, name: err.name },
+    };
   }
 }
 
@@ -247,8 +278,13 @@ async function sweepSentNotifications() {
     if (count > 0) {
       logInfo("retention.notification_outbox", { deleted: count });
     }
+    return { outcome: JOB_OUTCOMES.SUCCESS, deleted: count ?? 0 };
   } catch (err) {
     await logError({ error: { message: err.message, name: err.name }, event: "retention.notification_outbox.failed" });
+    return {
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: err.message, name: err.name },
+    };
   }
 }
 
@@ -262,8 +298,13 @@ async function sweepExpiredCancellations() {
     if (count > 0) {
       logInfo("retention.cancellations", { reverted: count });
     }
+    return { outcome: JOB_OUTCOMES.SUCCESS, reverted: count };
   } catch (err) {
     await logError({ error: { message: err.message, name: err.name }, event: "retention.cancellations.failed" });
+    return {
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: err.message, name: err.name },
+    };
   }
 }
 
@@ -338,11 +379,13 @@ async function fetchReferencedKeys() {
 
 async function sweepStaleOrphanObjects() {
   const client = buildR2Client();
-  if (!client) return; // R2 not configured — skip silently
+  if (!client) return { outcome: JOB_OUTCOMES.SKIPPED, reason: "r2_not_configured" };
 
   try {
     const referenced = await fetchReferencedKeys();
-    if (!referenced) return;
+    if (referenced === null) {
+      return { outcome: JOB_OUTCOMES.FAILURE, reason: "referenced_keys_unavailable" };
+    }
     const cutoff = Date.now() - ORPHAN_MAX_AGE_MS;
     const orphans = [];
     const prefixes = ["uploads/", "profile/"];
@@ -361,8 +404,13 @@ async function sweepStaleOrphanObjects() {
       await deleteObjects(orphans);
       logInfo("retention.r2_orphans", { deleted: orphans.length });
     }
+    return { outcome: JOB_OUTCOMES.SUCCESS, deleted: orphans.length };
   } catch (err) {
     await logError({ error: { message: err.message, name: err.name }, event: "retention.r2_orphan.failed", source: "r2" });
+    return {
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: err.message, name: err.name },
+    };
   }
 }
 
@@ -417,7 +465,7 @@ async function purgeDriveTombstone(row) {
 }
 
 async function sweepExpiredDriveTombstones() {
-  if (!isConfigured()) return; // R2 not configured — never purge rows alone
+  if (!isConfigured()) return { outcome: JOB_OUTCOMES.SKIPPED, reason: "r2_not_configured" };
 
   const cutoff = new Date(
     Date.now() - DRIVE_TOMBSTONE_RETENTION_DAYS * 24 * 60 * 60 * 1000
@@ -441,7 +489,11 @@ async function sweepExpiredDriveTombstones() {
       event: "retention.drive_tombstones.failed",
       source: "drive_items",
     });
-    return;
+    return {
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: err.message, name: err.name },
+      source: "drive_items",
+    };
   }
 
   const counters = { purged: 0, failed: 0 };
@@ -463,6 +515,10 @@ async function sweepExpiredDriveTombstones() {
   if (counters.purged > 0 || counters.failed > 0) {
     logInfo("retention.drive_tombstones", counters);
   }
+  return {
+    outcome: counters.failed > 0 ? JOB_OUTCOMES.PARTIAL_FAILURE : JOB_OUTCOMES.SUCCESS,
+    ...counters,
+  };
 }
 
 // ── Startup & Lifecycle ───────────────────────────────────────────────────────
@@ -521,5 +577,18 @@ async function startRetentionJobs() {
   await initialSweeps;
 }
 
-module.exports = { startRetentionJobs, stopRetentionJobs, fetchReferencedKeys };
+module.exports = {
+  startRetentionJobs,
+  stopRetentionJobs,
+  fetchReferencedKeys,
+  sweepExpiredNonces,
+  sweepOldLogs,
+  sweepStaleUserDevices,
+  sweepStaleMultipartUploads,
+  sweepStaleOrphanObjects,
+  sweepExpiredInvitations,
+  sweepSentNotifications,
+  sweepExpiredCancellations,
+  sweepExpiredDriveTombstones,
+};
 

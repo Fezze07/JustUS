@@ -190,7 +190,22 @@ const {
   __failDelete,
   __resetTables,
 } = require("../config/db");
-const { startRetentionJobs, stopRetentionJobs, fetchReferencedKeys } = require("../core/jobs/retentionJob");
+const {
+  startRetentionJobs,
+  stopRetentionJobs,
+  fetchReferencedKeys,
+  sweepExpiredNonces,
+  sweepOldLogs,
+  sweepStaleUserDevices,
+  sweepStaleMultipartUploads,
+  sweepStaleOrphanObjects,
+  sweepExpiredInvitations,
+  sweepSentNotifications,
+  sweepExpiredCancellations,
+  sweepExpiredDriveTombstones,
+} = require("../core/jobs/retentionJob");
+const { JOB_OUTCOMES } = require("../core/jobs/cronMonitor");
+const { env } = require("../config/env");
 const { logError, logInfo } = require("../core/logger");
 const { AbortMultipartUploadCommand } = require("@aws-sdk/client-s3");
 
@@ -896,6 +911,317 @@ describe("retentionJob - all cleanup jobs", () => {
     expect(mockDeleteObjects).toHaveBeenNthCalledWith(2, [
       "uploads/7/retry.jpg",
     ]);
+  });
+});
+
+describe("retentionJob - explicit outcomes", () => {
+  let now;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockS3Send.mockImplementation(defaultMultipartSend);
+    mockListObjects.mockImplementation(mockDefaultListObjects);
+    mockDeleteObjects.mockResolvedValue(1);
+    mockIsConfigured.mockReturnValue(true);
+    adminSupabase.rpc.mockResolvedValue({ data: 0, error: null });
+    __resetTables();
+    now = Date.now();
+  });
+
+  afterEach(() => {
+    stopRetentionJobs();
+  });
+
+  const daysAgo = (days) => new Date(now - days * 24 * 60 * 60 * 1000).toISOString();
+
+  test("sweepExpiredNonces reports success and failure with the original error", async () => {
+    await expect(sweepExpiredNonces()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.SUCCESS,
+      deleted: 1,
+    });
+
+    __failDelete("request_nonces", { message: "nonce delete failed", name: "DbError" });
+
+    await expect(sweepExpiredNonces()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: "nonce delete failed", name: "DbError" },
+    });
+    expect(logError).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        event: "retention.nonces.failed",
+        error: { message: "nonce delete failed", name: "DbError" },
+      })
+    );
+  });
+
+  test("sweepOldLogs reports partial failure when a table fails and still processes the rest", async () => {
+    await expect(sweepOldLogs()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.SUCCESS,
+    });
+
+    __failDelete("logs_security_events", { message: "logs delete failed", name: "DbError" });
+
+    await expect(sweepOldLogs()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.PARTIAL_FAILURE,
+      failedTables: ["logs_security_events"],
+    });
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "retention.logs.failed",
+        table: "logs_security_events",
+      })
+    );
+    expect(logInfo).toHaveBeenCalledWith("retention.logs", {
+      table: "logs_notifications",
+      deleted: 1,
+    });
+  });
+
+  test("sweepStaleUserDevices reports success and failure", async () => {
+    await expect(sweepStaleUserDevices()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.SUCCESS,
+      deleted: 1,
+    });
+
+    adminSupabase.rpc.mockResolvedValue({
+      data: null,
+      error: { message: "rpc rejected", name: "RpcError" },
+    });
+
+    await expect(sweepStaleUserDevices()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: "rpc rejected", name: "RpcError" },
+    });
+    expect(logError).toHaveBeenLastCalledWith(
+      expect.objectContaining({ event: "retention.user_devices.failed" })
+    );
+  });
+
+  test("sweepStaleMultipartUploads reports success, partial failure, failure and skip", async () => {
+    await expect(sweepStaleMultipartUploads()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.SUCCESS,
+      aborted: 1,
+      failed: 0,
+    });
+
+    const stale = new Date(Date.now() - 72 * 3600 * 1000).toISOString();
+    mockS3Send.mockImplementation(async (command) => {
+      if (command._type === "list_multipart") {
+        return {
+          IsTruncated: false,
+          Uploads: [
+            { Key: "uploads/fail.jpg", UploadId: "1", Initiated: stale },
+            { Key: "uploads/ok.jpg", UploadId: "2", Initiated: stale },
+          ],
+        };
+      }
+      if (command._type === "abort_multipart" && command.Key === "uploads/fail.jpg") {
+        throw new Error("abort rejected");
+      }
+      return {};
+    });
+
+    await expect(sweepStaleMultipartUploads()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.PARTIAL_FAILURE,
+      aborted: 1,
+      failed: 1,
+    });
+
+    mockS3Send.mockRejectedValueOnce(new Error("list failed"));
+
+    await expect(sweepStaleMultipartUploads()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: "list failed", name: "Error" },
+    });
+
+    const savedKey = env.r2AccessKeyId;
+    env.r2AccessKeyId = "";
+    try {
+      await expect(sweepStaleMultipartUploads()).resolves.toEqual({
+        outcome: JOB_OUTCOMES.SKIPPED,
+        reason: "r2_not_configured",
+      });
+    } finally {
+      env.r2AccessKeyId = savedKey;
+    }
+  });
+
+  test("fetchReferencedKeys distinguishes an empty result from a read error", async () => {
+    __tableState.drive_items.rows = [];
+    __tableState.user_profiles.rows = [];
+
+    const empty = await fetchReferencedKeys();
+    expect(empty).toBeInstanceOf(Set);
+    expect(empty.size).toBe(0);
+
+    __tableState.user_profiles.error = {
+      message: "profile read failed",
+      name: "DbError",
+    };
+
+    await expect(fetchReferencedKeys()).resolves.toBeNull();
+  });
+
+  test("sweepStaleOrphanObjects reports success, failure, failure on reference read and skip", async () => {
+    await expect(sweepStaleOrphanObjects()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.SUCCESS,
+      deleted: 1,
+    });
+
+    mockListObjects.mockRejectedValueOnce(new Error("r2 list failed"));
+
+    await expect(sweepStaleOrphanObjects()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: "r2 list failed", name: "Error" },
+    });
+
+    __tableState.drive_items.error = {
+      message: "drive read failed",
+      name: "DbError",
+    };
+
+    await expect(sweepStaleOrphanObjects()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.FAILURE,
+      reason: "referenced_keys_unavailable",
+    });
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "retention.r2_orphan.failed",
+        source: "drive_items",
+      })
+    );
+
+    const savedKey = env.r2AccessKeyId;
+    env.r2AccessKeyId = "";
+    try {
+      await expect(sweepStaleOrphanObjects()).resolves.toEqual({
+        outcome: JOB_OUTCOMES.SKIPPED,
+        reason: "r2_not_configured",
+      });
+    } finally {
+      env.r2AccessKeyId = savedKey;
+    }
+  });
+
+  test("sweepExpiredInvitations reports success and failure", async () => {
+    await expect(sweepExpiredInvitations()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.SUCCESS,
+      deleted: 1,
+    });
+
+    __failDelete("partnerships", { message: "invite delete failed", name: "DbError" });
+
+    await expect(sweepExpiredInvitations()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: "invite delete failed", name: "DbError" },
+    });
+    expect(logError).toHaveBeenLastCalledWith(
+      expect.objectContaining({ event: "retention.invitations.failed" })
+    );
+  });
+
+  test("sweepSentNotifications reports success and failure", async () => {
+    await expect(sweepSentNotifications()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.SUCCESS,
+      deleted: 1,
+    });
+
+    __failDelete("notification_outbox", {
+      message: "outbox delete failed",
+      name: "DbError",
+    });
+
+    await expect(sweepSentNotifications()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: "outbox delete failed", name: "DbError" },
+    });
+    expect(logError).toHaveBeenLastCalledWith(
+      expect.objectContaining({ event: "retention.notification_outbox.failed" })
+    );
+  });
+
+  test("sweepExpiredCancellations reports success and failure", async () => {
+    await expect(sweepExpiredCancellations()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.SUCCESS,
+      reverted: 0,
+    });
+
+    adminSupabase.rpc.mockResolvedValue({
+      data: null,
+      error: { message: "rpc failed", name: "RpcError" },
+    });
+
+    await expect(sweepExpiredCancellations()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: "rpc failed", name: "RpcError" },
+    });
+    expect(logError).toHaveBeenLastCalledWith(
+      expect.objectContaining({ event: "retention.cancellations.failed" })
+    );
+  });
+
+  test("sweepExpiredDriveTombstones reports success, partial failure, failure and skip", async () => {
+    mockListObjects.mockResolvedValue([]);
+    mockDeleteObjects.mockResolvedValue(1);
+    __tableState.drive_items.rows = [
+      {
+        id: 1,
+        partnership_id: 7,
+        name: "uploads/7/old.jpg",
+        metadata: null,
+        deleted_at: daysAgo(100),
+      },
+    ];
+
+    await expect(sweepExpiredDriveTombstones()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.SUCCESS,
+      purged: 1,
+      failed: 0,
+    });
+
+    mockDeleteObjects.mockImplementation(async (keys) =>
+      keys[0] === "uploads/7/bad.jpg" ? 0 : keys.length
+    );
+    __tableState.drive_items.rows = [
+      {
+        id: 2,
+        partnership_id: 7,
+        name: "uploads/7/bad.jpg",
+        metadata: null,
+        deleted_at: daysAgo(100),
+      },
+      {
+        id: 3,
+        partnership_id: 7,
+        name: "uploads/7/good.jpg",
+        metadata: null,
+        deleted_at: daysAgo(100),
+      },
+    ];
+
+    await expect(sweepExpiredDriveTombstones()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.PARTIAL_FAILURE,
+      purged: 1,
+      failed: 1,
+    });
+
+    __tableState.drive_items.error = {
+      message: "tombstone read failed",
+      name: "DbError",
+    };
+
+    await expect(sweepExpiredDriveTombstones()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.FAILURE,
+      error: { message: "tombstone read failed", name: "AppError" },
+      source: "drive_items",
+    });
+
+    mockIsConfigured.mockReturnValue(false);
+
+    await expect(sweepExpiredDriveTombstones()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.SKIPPED,
+      reason: "r2_not_configured",
+    });
   });
 });
 
