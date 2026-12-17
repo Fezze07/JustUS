@@ -131,6 +131,14 @@ Notes on the columns that constrain the record shape:
 
 [`test/sentry.test.js`](file:///f:/JustUS/Backend/test/sentry.test.js) covers the DSN/options including the configured `justus-backend@<FULL_COMMIT_SHA>` release, middleware placement in `createApp()`, one capture for 5xx, none for 4xx, the stripped request data, fail-fast on an unhandled rejection (child process), and startup without a DSN, without `SENTRY_RELEASE`, or after an SDK initialization failure.
 
+### Backend Sentry release workflow
+
+[`sentry-backend-release.yml`](file:///f:/JustUS/.github/workflows/sentry-backend-release.yml) is a dedicated workflow independent of `validate.yml` that runs on every push to `main`. It checks out the exact `github.sha` commit with full history (`fetch-depth: 0`), validates that SHA as a 40-character lowercase hexadecimal value through [`scripts/release/sentry-backend-release.js`](file:///f:/JustUS/scripts/release/sentry-backend-release.js), and generates the release identifier `justus-backend@<FULL_COMMIT_SHA>`. It installs the pinned `@sentry/cli@4.8.0` package and authenticates with the GitHub secret `SENTRY_AUTH_TOKEN`, the GitHub variable `SENTRY_ORG`, and the GitHub variable `SENTRY_BACKEND_PROJECT` (exported to the Sentry CLI as `SENTRY_PROJECT`); the Flutter release uses the separate `SENTRY_FLUTTER_PROJECT` variable.
+
+The workflow creates the release in the Backend Sentry project (reusing it if the same commit is retried), associates commits with `sentry release set-commits <org>/<release> --auto`, finalizes the release, and registers a `production` deploy with `sentry release deploy <org>/<release> production`. Commit association uses the GitHub integration in the Sentry organization; verify the repository is connected under Sentry's GitHub integration (or via `npx --yes @sentry/cli@4.8.0 repo list <org>/` with `SENTRY_AUTH_TOKEN` set). If automatic association fails, the workflow explicitly falls back to `sentry release set-commits <org>/<release> --local`, using the full git history from the checkout. The workflow has `contents: read` permission and only updates Sentry metadata; it never deploys, restarts, or modifies the Backend server.
+
+Recording the `production` deploy assumes that a push to `main` corresponds to the Backend version actually running in production, and that production sets the runtime `SENTRY_RELEASE` to the same `justus-backend@<FULL_COMMIT_SHA>` (see [Crash reporting (Sentry)](#crash-reporting-sentry)). If production deployments are not tied to `main` pushes, gate the deploy step to the real deployment workflow or remove it; the release itself still identifies the commit.
+
 ---
 
 ## Discovered Vulnerabilities, Inconsistencies & Defective Patterns

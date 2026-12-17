@@ -1,0 +1,71 @@
+name: Sentry Backend Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentry-backend-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Create Sentry backend release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate backend Sentry release identifier
+        id: release
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        run: node scripts/release/sentry-backend-release.js release-id
+      - name: Install pinned Sentry CLI
+        run: npm install --global @sentry/cli@4.8.0
+      - name: Create and finalize backend Sentry release
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_BACKEND_PROJECT }}
+          RELEASE: ${{ steps.release.outputs.release }}
+          COMMIT_SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for name in SENTRY_AUTH_TOKEN SENTRY_ORG SENTRY_PROJECT RELEASE COMMIT_SHA REPOSITORY; do
+            if [ -z "${!name:-}" ]; then
+              echo "Missing required value: $name" >&2
+              exit 1
+            fi
+          done
+
+          release_ref="$SENTRY_ORG/$RELEASE"
+          release_url="https://github.com/$REPOSITORY/commit/$COMMIT_SHA"
+
+          if sentry release view "$release_ref" >/dev/null 2>&1; then
+            echo "Sentry release $RELEASE already exists; reusing it."
+          else
+            sentry release create "$release_ref" \
+              --project "$SENTRY_PROJECT" \
+              --ref main \
+              --url "$release_url"
+          fi
+
+          if ! sentry release set-commits "$release_ref" --auto; then
+            echo "Automatic commit association unavailable; using local git history." >&2
+            sentry release set-commits "$release_ref" --local
+          fi
+
+          sentry release finalize "$release_ref"
+          sentry release deploy "$release_ref" production
