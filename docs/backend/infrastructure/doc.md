@@ -53,7 +53,25 @@ Request data is reduced to the method and URL (query string stripped): request h
 
 ## Background Maintenance & Retention Jobs
 
-Background retention tasks are managed by [`retentionJob.js`](file:///f:/JustUS/Backend/core/jobs/retentionJob.js) and spawned when `startRetentionJobs()` is called at server startup. The shared Sentry Cron Monitoring wrapper lives in [`cronMonitor.js`](file:///f:/JustUS/Backend/core/jobs/cronMonitor.js) (`runMonitoredJob`, `JOB_OUTCOMES`); its contract, outcome mapping and check-in failure behavior are documented in [Cron monitoring wrapper](file:///f:/JustUS/docs/backend/error-handling/doc.md#cron-monitoring-wrapper). All nine jobs return an explicit outcome object using `JOB_OUTCOMES`: `success`, `failure`, `partial_failure` or `skipped`. Failures and partial failures keep the original error (`error: { message, name }`) or failure counters for callers, and the existing `logError()` records are unchanged. The retention scheduler does not wrap the jobs with `runMonitoredJob()` yet, so retention sweeps currently emit no Sentry check-ins.
+Background retention tasks are managed by [`retentionJob.js`](file:///f:/JustUS/Backend/core/jobs/retentionJob.js) and spawned when `startRetentionJobs()` is called at server startup. The shared Sentry Cron Monitoring wrapper lives in [`cronMonitor.js`](file:///f:/JustUS/Backend/core/jobs/cronMonitor.js) (`runMonitoredJob`, `JOB_OUTCOMES`); its contract, outcome mapping and check-in failure behavior are documented in [Cron monitoring wrapper](file:///f:/JustUS/docs/backend/error-handling/doc.md#cron-monitoring-wrapper). All nine jobs return an explicit outcome object using `JOB_OUTCOMES`: `success`, `failure`, `partial_failure` or `skipped`. Failures and partial failures keep the original error (`error: { message, name }`) or failure counters for callers, and the existing `logError()` records are unchanged. `startRetentionJobs()` wraps each of the nine jobs with `runMonitoredJob()` using the stable monitor definitions below, so both the immediate startup sweep and every `setInterval()` tick send Sentry Cron Monitoring check-ins. Sentry maps `success`/`skipped` to `ok` and `failure`/`partial_failure` to `error`; `stopRetentionJobs()` clears the nine timers as before.
+
+### Sentry Cron Monitors
+
+Each job is started through `runMonitoredJob({ monitorSlug, monitorConfig, job })`. The `in_progress` check-in carries `monitorConfig`, so Sentry upserts one monitor per slug on the first execution. Schedules use Sentry's `interval` schedule type to match the elapsed-time `setInterval()` model (not crontab expressions); `timezone` is recorded as `UTC` for consistency although interval schedules are timezone-independent. `checkinMargin` and `maxRuntime` are minutes: the margin tolerates late check-ins, and the maximum runtime bounds how long an `in_progress` check-in may remain open before Sentry marks it failed. The tolerances below are conservative bounds for the current DB/R2 sweeps and can be tightened from observed Sentry execution durations.
+
+| Job | Monitor slug | Schedule | Timezone | checkinMargin | maxRuntime |
+| --- | --- | --- | --- | --- | --- |
+| `sweepExpiredNonces` | `retention-expired-nonces` | interval 6 hour | UTC | 5 | 10 |
+| `sweepOldLogs` | `retention-old-logs` | interval 24 hour | UTC | 10 | 30 |
+| `sweepStaleUserDevices` | `retention-stale-user-devices` | interval 24 hour | UTC | 10 | 15 |
+| `sweepStaleMultipartUploads` | `retention-stale-multipart-uploads` | interval 6 hour | UTC | 5 | 15 |
+| `sweepStaleOrphanObjects` | `retention-stale-orphan-objects` | interval 6 hour | UTC | 5 | 30 |
+| `sweepExpiredInvitations` | `retention-expired-invitations` | interval 6 hour | UTC | 5 | 10 |
+| `sweepSentNotifications` | `retention-sent-notifications` | interval 24 hour | UTC | 10 | 15 |
+| `sweepExpiredCancellations` | `retention-expired-cancellations` | interval 6 hour | UTC | 5 | 10 |
+| `sweepExpiredDriveTombstones` | `retention-expired-drive-tombstones` | interval 24 hour | UTC | 15 | 60 |
+
+Every startup execution and every periodic timer execution is monitored with an `in_progress` check-in followed by the final `ok`/`error` check-in. Sentry check-in failures are non-fatal to the sweep, and R2 configuration skips still report an `ok` final check-in because `skipped` is a legitimate outcome.
 
 ### 1. Nonce Sweep (`sweepExpiredNonces`)
 - **Target Table**: `public.request_nonces`.

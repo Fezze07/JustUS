@@ -33,7 +33,7 @@ const {
   logError,
   logInfo,
 } = require("../../all_imports");
-const { JOB_OUTCOMES } = require("./cronMonitor");
+const { JOB_OUTCOMES, runMonitoredJob } = require("./cronMonitor");
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -523,7 +523,117 @@ async function sweepExpiredDriveTombstones() {
 
 // ── Startup & Lifecycle ───────────────────────────────────────────────────────
 
+const RETENTION_JOB_DEFINITIONS = [
+  {
+    job: sweepExpiredNonces,
+    monitorSlug: "retention-expired-nonces",
+    monitorConfig: {
+      schedule: { type: "interval", value: 6, unit: "hour" },
+      checkinMargin: 5,
+      maxRuntime: 10,
+      timezone: "UTC",
+    },
+    intervalMs: NONCE_SWEEP_INTERVAL_MS,
+  },
+  {
+    job: sweepOldLogs,
+    monitorSlug: "retention-old-logs",
+    monitorConfig: {
+      schedule: { type: "interval", value: 24, unit: "hour" },
+      checkinMargin: 10,
+      maxRuntime: 30,
+      timezone: "UTC",
+    },
+    intervalMs: LOG_SWEEP_INTERVAL_MS,
+  },
+  {
+    job: sweepStaleUserDevices,
+    monitorSlug: "retention-stale-user-devices",
+    monitorConfig: {
+      schedule: { type: "interval", value: 24, unit: "hour" },
+      checkinMargin: 10,
+      maxRuntime: 15,
+      timezone: "UTC",
+    },
+    intervalMs: USER_DEVICE_SWEEP_INTERVAL_MS,
+  },
+  {
+    job: sweepStaleMultipartUploads,
+    monitorSlug: "retention-stale-multipart-uploads",
+    monitorConfig: {
+      schedule: { type: "interval", value: 6, unit: "hour" },
+      checkinMargin: 5,
+      maxRuntime: 15,
+      timezone: "UTC",
+    },
+    intervalMs: MULTIPART_SWEEP_INTERVAL_MS,
+  },
+  {
+    job: sweepStaleOrphanObjects,
+    monitorSlug: "retention-stale-orphan-objects",
+    monitorConfig: {
+      schedule: { type: "interval", value: 6, unit: "hour" },
+      checkinMargin: 5,
+      maxRuntime: 30,
+      timezone: "UTC",
+    },
+    intervalMs: ORPHAN_SWEEP_INTERVAL_MS,
+  },
+  {
+    job: sweepExpiredInvitations,
+    monitorSlug: "retention-expired-invitations",
+    monitorConfig: {
+      schedule: { type: "interval", value: 6, unit: "hour" },
+      checkinMargin: 5,
+      maxRuntime: 10,
+      timezone: "UTC",
+    },
+    intervalMs: INVITATION_SWEEP_INTERVAL_MS,
+  },
+  {
+    job: sweepSentNotifications,
+    monitorSlug: "retention-sent-notifications",
+    monitorConfig: {
+      schedule: { type: "interval", value: 24, unit: "hour" },
+      checkinMargin: 10,
+      maxRuntime: 15,
+      timezone: "UTC",
+    },
+    intervalMs: NOTIFICATION_OUTBOX_SWEEP_INTERVAL_MS,
+  },
+  {
+    job: sweepExpiredCancellations,
+    monitorSlug: "retention-expired-cancellations",
+    monitorConfig: {
+      schedule: { type: "interval", value: 6, unit: "hour" },
+      checkinMargin: 5,
+      maxRuntime: 10,
+      timezone: "UTC",
+    },
+    intervalMs: CANCEL_SWEEP_INTERVAL_MS,
+  },
+  {
+    job: sweepExpiredDriveTombstones,
+    monitorSlug: "retention-expired-drive-tombstones",
+    monitorConfig: {
+      schedule: { type: "interval", value: 24, unit: "hour" },
+      checkinMargin: 15,
+      maxRuntime: 60,
+      timezone: "UTC",
+    },
+    intervalMs: DRIVE_TOMBSTONE_SWEEP_INTERVAL_MS,
+  },
+];
+
 let intervalIds = [];
+
+function runDefinedJob(definition) {
+  return runMonitoredJob({
+    monitorSlug: definition.monitorSlug,
+    monitorConfig: definition.monitorConfig,
+    job: definition.job,
+  });
+}
 
 function stopRetentionJobs() {
   for (const id of intervalIds) {
@@ -536,29 +646,11 @@ async function startRetentionJobs() {
   stopRetentionJobs();
 
   // Run immediately on startup, then on schedule
-  const initialSweeps = Promise.all([
-    sweepExpiredNonces(),
-    sweepOldLogs(),
-    sweepStaleUserDevices(),
-    sweepStaleMultipartUploads(),
-    sweepStaleOrphanObjects(),
-    sweepExpiredInvitations(),
-    sweepSentNotifications(),
-    sweepExpiredCancellations(),
-    sweepExpiredDriveTombstones(),
-  ]);
+  const initialSweeps = Promise.all(RETENTION_JOB_DEFINITIONS.map(runDefinedJob));
 
-  intervalIds = [
-    setInterval(sweepExpiredNonces, NONCE_SWEEP_INTERVAL_MS),
-    setInterval(sweepOldLogs, LOG_SWEEP_INTERVAL_MS),
-    setInterval(sweepStaleUserDevices, USER_DEVICE_SWEEP_INTERVAL_MS),
-    setInterval(sweepStaleMultipartUploads, MULTIPART_SWEEP_INTERVAL_MS),
-    setInterval(sweepStaleOrphanObjects, ORPHAN_SWEEP_INTERVAL_MS),
-    setInterval(sweepExpiredInvitations, INVITATION_SWEEP_INTERVAL_MS),
-    setInterval(sweepSentNotifications, NOTIFICATION_OUTBOX_SWEEP_INTERVAL_MS),
-    setInterval(sweepExpiredCancellations, CANCEL_SWEEP_INTERVAL_MS),
-    setInterval(sweepExpiredDriveTombstones, DRIVE_TOMBSTONE_SWEEP_INTERVAL_MS),
-  ];
+  intervalIds = RETENTION_JOB_DEFINITIONS.map((definition) =>
+    setInterval(() => runDefinedJob(definition), definition.intervalMs)
+  );
 
   logInfo("retention.started", {
     logRetentionDays: LOG_RETENTION_DAYS,

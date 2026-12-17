@@ -11,6 +11,11 @@ const defaultMultipartSend = async (command) => {
   return {};
 };
 const mockS3Send = jest.fn(defaultMultipartSend);
+const mockCaptureCheckIn = jest.fn(() => "check-in-1");
+
+jest.mock("@sentry/node", () => ({
+  captureCheckIn: mockCaptureCheckIn,
+}));
 
 jest.mock("@aws-sdk/client-s3", () => ({
   S3Client: jest.fn(() => ({ send: mockS3Send })),
@@ -1222,6 +1227,175 @@ describe("retentionJob - explicit outcomes", () => {
       outcome: JOB_OUTCOMES.SKIPPED,
       reason: "r2_not_configured",
     });
+  });
+});
+
+describe("retentionJob - Sentry cron monitoring", () => {
+  const sixHour = { type: "interval", value: 6, unit: "hour" };
+  const twentyFourHour = { type: "interval", value: 24, unit: "hour" };
+  const expectedMonitors = {
+    "retention-expired-nonces": {
+      schedule: sixHour,
+      checkinMargin: 5,
+      maxRuntime: 10,
+      timezone: "UTC",
+    },
+    "retention-old-logs": {
+      schedule: twentyFourHour,
+      checkinMargin: 10,
+      maxRuntime: 30,
+      timezone: "UTC",
+    },
+    "retention-stale-user-devices": {
+      schedule: twentyFourHour,
+      checkinMargin: 10,
+      maxRuntime: 15,
+      timezone: "UTC",
+    },
+    "retention-stale-multipart-uploads": {
+      schedule: sixHour,
+      checkinMargin: 5,
+      maxRuntime: 15,
+      timezone: "UTC",
+    },
+    "retention-stale-orphan-objects": {
+      schedule: sixHour,
+      checkinMargin: 5,
+      maxRuntime: 30,
+      timezone: "UTC",
+    },
+    "retention-expired-invitations": {
+      schedule: sixHour,
+      checkinMargin: 5,
+      maxRuntime: 10,
+      timezone: "UTC",
+    },
+    "retention-sent-notifications": {
+      schedule: twentyFourHour,
+      checkinMargin: 10,
+      maxRuntime: 15,
+      timezone: "UTC",
+    },
+    "retention-expired-cancellations": {
+      schedule: sixHour,
+      checkinMargin: 5,
+      maxRuntime: 10,
+      timezone: "UTC",
+    },
+    "retention-expired-drive-tombstones": {
+      schedule: twentyFourHour,
+      checkinMargin: 15,
+      maxRuntime: 60,
+      timezone: "UTC",
+    },
+  };
+  const sixHoursMs = 6 * 60 * 60 * 1000;
+  const twentyFourHoursMs = 24 * 60 * 60 * 1000;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockS3Send.mockImplementation(defaultMultipartSend);
+    mockListObjects.mockImplementation(mockDefaultListObjects);
+    mockDeleteObjects.mockResolvedValue(1);
+    mockIsConfigured.mockReturnValue(true);
+    adminSupabase.rpc.mockResolvedValue({ data: 0, error: null });
+    __resetTables();
+  });
+
+  afterEach(() => {
+    stopRetentionJobs();
+  });
+
+  test("wraps all nine startup jobs with their monitor slug and schedule", async () => {
+    await startRetentionJobs();
+
+    expect(mockCaptureCheckIn).toHaveBeenCalledTimes(18);
+    for (const [slug, monitorConfig] of Object.entries(expectedMonitors)) {
+      const calls = mockCaptureCheckIn.mock.calls.filter(
+        ([checkIn]) => checkIn.monitorSlug === slug
+      );
+      expect(calls).toHaveLength(2);
+      expect(calls[0][0]).toEqual({
+        monitorSlug: slug,
+        status: "in_progress",
+      });
+      expect(calls[0][1]).toEqual(monitorConfig);
+      expect(calls[1][0]).toEqual(
+        expect.objectContaining({
+          monitorSlug: slug,
+          status: "ok",
+          checkInId: "check-in-1",
+          duration: expect.any(Number),
+        })
+      );
+      expect(calls[1][1]).toBeUndefined();
+    }
+  });
+
+  test("keeps the existing intervals and monitors each periodic execution", async () => {
+    const scheduled = [];
+    jest.spyOn(global, "setInterval").mockImplementation((fn, ms) => {
+      scheduled.push({ fn, ms });
+      return scheduled.length;
+    });
+    const clearIntervalSpy = jest
+      .spyOn(global, "clearInterval")
+      .mockImplementation(() => {});
+
+    await startRetentionJobs();
+
+    expect(scheduled.map(({ ms }) => ms)).toEqual([
+      sixHoursMs,
+      twentyFourHoursMs,
+      twentyFourHoursMs,
+      sixHoursMs,
+      sixHoursMs,
+      sixHoursMs,
+      twentyFourHoursMs,
+      sixHoursMs,
+      twentyFourHoursMs,
+    ]);
+
+    mockCaptureCheckIn.mockClear();
+    await Promise.all(scheduled.map(({ fn }) => fn()));
+
+    expect(mockCaptureCheckIn).toHaveBeenCalledTimes(18);
+    for (const slug of Object.keys(expectedMonitors)) {
+      const statuses = mockCaptureCheckIn.mock.calls
+        .filter(([checkIn]) => checkIn.monitorSlug === slug)
+        .map(([checkIn]) => checkIn.status);
+      expect(statuses).toEqual(["in_progress", "ok"]);
+    }
+
+    stopRetentionJobs();
+    expect(clearIntervalSpy.mock.calls.map(([id]) => id)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9,
+    ]);
+  });
+
+  test("reports a failed periodic execution as an error check-in", async () => {
+    const scheduled = [];
+    jest.spyOn(global, "setInterval").mockImplementation((fn, ms) => {
+      scheduled.push({ fn, ms });
+      return scheduled.length;
+    });
+    jest.spyOn(global, "clearInterval").mockImplementation(() => {});
+
+    await startRetentionJobs();
+    mockCaptureCheckIn.mockClear();
+    __failDelete("request_nonces", { message: "delete failed", name: "DbError" });
+
+    await scheduled[0].fn();
+
+    expect(
+      mockCaptureCheckIn.mock.calls.map(([checkIn]) => [
+        checkIn.monitorSlug,
+        checkIn.status,
+      ])
+    ).toEqual([
+      ["retention-expired-nonces", "in_progress"],
+      ["retention-expired-nonces", "error"],
+    ]);
   });
 });
 
