@@ -548,6 +548,7 @@ void main() {
     );
     await _settleProgressiveLoad(tester, app.state);
 
+    expect(app.repository.pageCalls, 2);
     expect(app.repository.ranges, [(30, 30), (30, 30)]);
     expect(app.repository.maxActiveCalls, 1);
     expect(app.state.driveItems, hasLength(60));

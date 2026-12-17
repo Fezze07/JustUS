@@ -13,6 +13,7 @@ class DriveTimelinePaginationListener extends ChangeNotifier {
     this.isBlocked,
     this.onPageStarting,
     this.onPageSettled,
+    this.shouldContinueAfterPage,
   })  : assert(threshold > 0),
         _scrollController = scrollController,
         _state = state,
@@ -26,6 +27,7 @@ class DriveTimelinePaginationListener extends ChangeNotifier {
   final bool Function()? isBlocked;
   final void Function()? onPageStarting;
   final void Function()? onPageSettled;
+  final bool Function()? shouldContinueAfterPage;
   final ScrollController _scrollController;
   final DriveState _state;
   final bool Function() _isMounted;
@@ -85,9 +87,6 @@ class DriveTimelinePaginationListener extends ChangeNotifier {
 
     _requesting = true;
     final loadedCount = _state.driveItems.length;
-    final maxExtent = _scrollController.hasClients
-        ? _scrollController.position.maxScrollExtent
-        : null;
 
     DrivePaginationOutcome outcome = DrivePaginationOutcome.skipped;
     try {
@@ -109,7 +108,9 @@ class DriveTimelinePaginationListener extends ChangeNotifier {
     }
     if (_state.driveItems.length <= loadedCount) return;
     onPageSettled?.call();
-    _scheduleAfterLoad(loadedCount, maxExtent);
+    if (shouldContinueAfterPage?.call() ?? true) {
+      reevaluateAfterLayout();
+    }
   }
 
   Future<void> retry() async {
@@ -120,9 +121,6 @@ class DriveTimelinePaginationListener extends ChangeNotifier {
     _requesting = true;
     _setFailed(false);
     final loadedCount = _state.driveItems.length;
-    final maxExtent = _scrollController.hasClients
-        ? _scrollController.position.maxScrollExtent
-        : null;
 
     DrivePaginationOutcome outcome = DrivePaginationOutcome.skipped;
     try {
@@ -144,19 +142,18 @@ class DriveTimelinePaginationListener extends ChangeNotifier {
     }
     if (_state.driveItems.length <= loadedCount) return;
     onPageSettled?.call();
-    _scheduleAfterLoad(loadedCount, maxExtent);
+    if (shouldContinueAfterPage?.call() ?? true) {
+      reevaluateAfterLayout();
+    }
   }
 
-  void _scheduleAfterLoad(int loadedCount, double? maxExtent) {
+  void reevaluateAfterLayout() {
+    if (_disposed || !_isMounted()) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_disposed || !_isMounted()) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_disposed || !_isMounted()) return;
         if (!_scrollController.hasClients) return;
-        if (maxExtent != null &&
-            _scrollController.position.maxScrollExtent <= maxExtent) {
-          return;
-        }
         _maybeLoadMore();
       });
       WidgetsBinding.instance.ensureVisualUpdate();

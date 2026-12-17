@@ -15,6 +15,7 @@ class _TestDriveState extends DriveState {
   bool appendItemOnLoad = true;
   DrivePaginationOutcome outcomeToReturn = DrivePaginationOutcome.loaded;
   Completer<void>? loadGate;
+  int? disableHasMoreAfterCall;
   int loadMoreCalls = 0;
   final List<DriveItem> items = [];
 
@@ -37,6 +38,9 @@ class _TestDriveState extends DriveState {
     }
     if (appendItemOnLoad) {
       items.add(_item(1000 + loadMoreCalls));
+    }
+    if (disableHasMoreAfterCall == loadMoreCalls) {
+      hasMoreValue = false;
     }
     loadingMoreValue = false;
     return outcomeToReturn;
@@ -74,6 +78,8 @@ Future<_Harness> _pumpHarness(
   bool hasMore = true,
   bool isLoadingMore = false,
   double threshold = DriveTimelinePaginationListener.defaultThreshold,
+  int itemCount = 80,
+  bool Function()? shouldContinueAfterPage,
 }) async {
   final controller = ScrollController();
   final state = _TestDriveState()
@@ -85,6 +91,7 @@ Future<_Harness> _pumpHarness(
     state: state,
     isMounted: () => mounted,
     threshold: threshold,
+    shouldContinueAfterPage: shouldContinueAfterPage,
   );
 
   addTearDown(() async {
@@ -99,7 +106,7 @@ Future<_Harness> _pumpHarness(
         body: ListView.builder(
           controller: controller,
           itemExtent: 40,
-          itemCount: 80,
+          itemCount: itemCount,
           itemBuilder: (_, index) => Text('item $index'),
         ),
       ),
@@ -193,6 +200,7 @@ void main() {
   testWidgets('the listener can request another page after completion',
       (tester) async {
     final harness = await _pumpHarness(tester);
+    harness.state.appendItemOnLoad = false;
     final gate = Completer<void>();
     harness.state.loadGate = gate;
     final maxExtent = harness.controller.position.maxScrollExtent;
@@ -210,6 +218,130 @@ void main() {
     await tester.pump();
 
     expect(harness.state.loadMoreCalls, 2);
+  });
+
+  testWidgets('reevaluateAfterLayout loads underfilled content without scroll',
+      (tester) async {
+    final harness = await _pumpHarness(tester, itemCount: 5);
+    harness.state.disableHasMoreAfterCall = 1;
+
+    expect(harness.state.loadMoreCalls, 0);
+    harness.listener.reevaluateAfterLayout();
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.state.loadMoreCalls, 1);
+  });
+
+  testWidgets(
+      'successful pages keep reevaluating without layout growth until hasMore is false',
+      (tester) async {
+    final harness = await _pumpHarness(tester);
+    harness.state.disableHasMoreAfterCall = 3;
+    final maxExtent = harness.controller.position.maxScrollExtent;
+
+    harness.controller.jumpTo(maxExtent - 100);
+    for (var index = 0; index < 12; index++) {
+      await tester.pump();
+    }
+
+    expect(harness.controller.position.maxScrollExtent, maxExtent);
+    expect(harness.state.loadMoreCalls, 3);
+    expect(harness.state.hasMore, isFalse);
+  });
+
+  testWidgets('reevaluateAfterLayout respects the remaining-extent threshold',
+      (tester) async {
+    final harness = await _pumpHarness(tester);
+
+    harness.listener.reevaluateAfterLayout();
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.state.loadMoreCalls, 0);
+  });
+
+  testWidgets('shouldContinueAfterPage false stops automatic post-page loading',
+      (tester) async {
+    var continueAfterPage = false;
+    final harness = await _pumpHarness(
+      tester,
+      itemCount: 5,
+      shouldContinueAfterPage: () => continueAfterPage,
+    );
+    harness.state.disableHasMoreAfterCall = 2;
+
+    harness.listener.reevaluateAfterLayout();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.state.loadMoreCalls, 1);
+    expect(harness.state.hasMore, isTrue);
+
+    continueAfterPage = true;
+    harness.listener.reevaluateAfterLayout();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.state.loadMoreCalls, 2);
+    expect(harness.state.hasMore, isFalse);
+  });
+
+  testWidgets(
+      'multiple reevaluateAfterLayout calls during one request produce one request',
+      (tester) async {
+    final harness = await _pumpHarness(tester, itemCount: 5);
+    harness.state.disableHasMoreAfterCall = 1;
+    final gate = Completer<void>();
+    harness.state.loadGate = gate;
+
+    harness.listener.reevaluateAfterLayout();
+    harness.listener.reevaluateAfterLayout();
+    harness.listener.reevaluateAfterLayout();
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.state.loadMoreCalls, 1);
+
+    gate.complete();
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.state.loadMoreCalls, 1);
+  });
+
+  testWidgets('a disposed listener cancels a pending reevaluation',
+      (tester) async {
+    final harness = await _pumpHarness(tester, itemCount: 5);
+
+    harness.listener.reevaluateAfterLayout();
+    harness.listener.dispose();
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.state.loadMoreCalls, 0);
+  });
+
+  testWidgets('reevaluateAfterLayout does not automatically retry a failure',
+      (tester) async {
+    final harness = await _pumpHarness(tester, itemCount: 5);
+    harness.state.appendItemOnLoad = false;
+    harness.state.outcomeToReturn = DrivePaginationOutcome.failed;
+
+    harness.listener.reevaluateAfterLayout();
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.state.loadMoreCalls, 1);
+    expect(harness.listener.hasFailed, isTrue);
+
+    harness.listener.reevaluateAfterLayout();
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.state.loadMoreCalls, 1);
   });
 
   testWidgets('the listener detaches safely when disposed', (tester) async {

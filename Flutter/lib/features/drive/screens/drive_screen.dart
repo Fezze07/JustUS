@@ -33,6 +33,7 @@ class DriveScreenState extends State<DriveScreen>
   late final DriveTimelinePaginationListener _paginationListener;
   DriveState? _driveState;
   String _driveCollectionSignature = '';
+  bool _driveHasMore = false;
   int _handledRealtimeRefreshRevision = 0;
   int _viewportCaptureToken = 0;
   int _anchorRecoveryGeneration = 0;
@@ -56,6 +57,7 @@ class DriveScreenState extends State<DriveScreen>
     final state = context.read<DriveState>();
     _driveState = state;
     _driveCollectionSignature = _collectionSignature(state.driveItems);
+    _driveHasMore = state.hasMore;
     _handledRealtimeRefreshRevision = state.realtimeRefreshRevision;
     state.addListener(_onDriveStateChanged);
     timelineController.addListener(_onTimelineLevelChanged);
@@ -72,10 +74,12 @@ class DriveScreenState extends State<DriveScreen>
           _contextManager.isJumping,
       onPageStarting: _capturePaginationTarget,
       onPageSettled: _continuePaginationTarget,
+      shouldContinueAfterPage: _shouldContinueAutomaticPagination,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _contextManager.recordViewport(viewportKey: _timelineViewportKey);
+      _paginationListener.reevaluateAfterLayout();
     });
   }
 
@@ -134,8 +138,15 @@ class DriveScreenState extends State<DriveScreen>
     if (!mounted || state == null) return;
 
     final signature = _collectionSignature(state.driveItems);
-    if (signature == _driveCollectionSignature) return;
+    if (signature == _driveCollectionSignature) {
+      if (state.hasMore != _driveHasMore) {
+        _driveHasMore = state.hasMore;
+        _schedulePaginationReevaluation();
+      }
+      return;
+    }
     _driveCollectionSignature = signature;
+    _driveHasMore = state.hasMore;
     _viewportCaptureToken++;
 
     _contextManager.notifyCollectionChanged();
@@ -174,6 +185,7 @@ class DriveScreenState extends State<DriveScreen>
       _scheduleContextRestore();
       if (_contextManager.anchor == null) _scheduleViewportCapture();
     }
+    _schedulePaginationReevaluation();
   }
 
   bool _handleScrollNotification(ScrollNotification notification) {
@@ -233,6 +245,34 @@ class DriveScreenState extends State<DriveScreen>
       viewportKey: _timelineViewportKey,
       orderedItemIds: _orderedItemIds,
     );
+  }
+
+  void _schedulePaginationReevaluation() {
+    if (!mounted || !_shouldContinueAutomaticPagination()) return;
+    unawaited(_reevaluatePaginationAfterRestoration());
+  }
+
+  bool _shouldContinueAutomaticPagination() {
+    if (timelineController.level != DriveTimelineLevel.photos) return true;
+    final state = _driveState;
+    if (state == null) return true;
+    final projection = _filteredProjection(state);
+    final day = _contextManager.dayGroupFor(projection.dailyGroups);
+    if (day == null) return true;
+    final completion = DriveTimelineGroupCompletion.evaluate(
+      level: DriveTimelineLevel.photos,
+      filteredProjection: projection,
+      allItems: state.driveItems,
+      selectedDayKey: day.key,
+      hasMore: state.hasMore,
+    );
+    return !completion.isComplete;
+  }
+
+  Future<void> _reevaluatePaginationAfterRestoration() async {
+    await _contextManager.waitForRestoration();
+    if (!mounted) return;
+    _paginationListener.reevaluateAfterLayout();
   }
 
   void _startAnchorRecovery() {
@@ -310,9 +350,11 @@ class DriveScreenState extends State<DriveScreen>
     _viewportCaptureToken++;
     if (_contextManager.anchor == null) {
       _scheduleViewportCapture();
+      _schedulePaginationReevaluation();
       return;
     }
     _scheduleContextRestore();
+    _schedulePaginationReevaluation();
   }
 
   void _recordViewportAfterLayout(int generation) {
@@ -518,6 +560,8 @@ class DriveScreenState extends State<DriveScreen>
           !_timelineTransitioning) {
         _completeAfterTransition = false;
         _requestGroupCompletion(context.read<DriveState>());
+      } else if (mounted) {
+        _schedulePaginationReevaluation();
       }
     }
   }
@@ -618,6 +662,7 @@ class DriveScreenState extends State<DriveScreen>
       _scheduleContextRestore();
       if (_contextManager.anchor == null) _scheduleViewportCapture();
     }
+    _schedulePaginationReevaluation();
   }
 
   bool _matchesFilter(DriveItem item) {
@@ -758,11 +803,13 @@ class DriveScreenState extends State<DriveScreen>
                         ),
                       ),
 
-                      Selector<DriveState, (bool, List<DriveItem>)>(
-                        selector: (_, s) => (s.isLoading, s.driveItems),
+                      Selector<DriveState, (bool, List<DriveItem>, bool)>(
+                        selector: (_, s) =>
+                            (s.isLoading, s.driveItems, s.hasMore),
                         builder: (context, driveData, _) {
                           final isLoading = driveData.$1;
                           final allItems = driveData.$2;
+                          final hasMore = driveData.$3;
                           final items = allItems.where(_matchesFilter).toList();
 
                           if (isLoading && allItems.isEmpty) {
@@ -771,6 +818,11 @@ class DriveScreenState extends State<DriveScreen>
                                   child: CircularProgressIndicator(
                                       color: context.palette.accentPurple)),
                             );
+                          }
+
+                          if (items.isEmpty && hasMore) {
+                            return const SliverToBoxAdapter(
+                                child: SizedBox.shrink());
                           }
 
                           if (items.isEmpty) {

@@ -99,6 +99,7 @@ class _StubDriveState extends DriveState {
   bool loadingMoreValue = false;
   DrivePaginationOutcome outcome = DrivePaginationOutcome.loaded;
   bool appendItemOnLoad = true;
+  int? disableHasMoreAfterCall;
   Completer<void>? loadGate;
   int loadMoreCalls = 0;
   final List<DriveItem> items = [];
@@ -124,6 +125,9 @@ class _StubDriveState extends DriveState {
     final result = outcome;
     if (result == DrivePaginationOutcome.loaded && appendItemOnLoad) {
       items.add(_item(1000 + loadMoreCalls, DateTime(2026, 3, 10, 23)));
+    }
+    if (disableHasMoreAfterCall == loadMoreCalls) {
+      hasMoreValue = false;
     }
     return result;
   }
@@ -374,6 +378,7 @@ void main() {
     final gate = Completer<void>();
     harness.state.loadGate = gate;
     harness.state.outcome = DrivePaginationOutcome.loaded;
+    harness.state.disableHasMoreAfterCall = 2;
 
     final retryFuture = harness.listener.retry();
     await tester.pump();
@@ -422,6 +427,7 @@ void main() {
     expect(harness.state.loadMoreCalls, 2);
 
     harness.state.outcome = DrivePaginationOutcome.loaded;
+    harness.state.disableHasMoreAfterCall = 3;
     await harness.listener.retry();
     await _flush(tester);
     expect(harness.state.loadMoreCalls, 3);

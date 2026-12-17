@@ -14,6 +14,8 @@ const String _checkpoint = '2026-01-31T00:00:00.000Z';
 const Size _viewport = Size(800, 700);
 const ValueKey<String> _paginationIndicatorKey =
     ValueKey<String>('drive-timeline-pagination-indicator');
+const ValueKey<String> _paginationRetryKey =
+    ValueKey<String>('drive-timeline-pagination-retry');
 
 class _PagedFakeDriveRepository extends DriveRepository {
   _PagedFakeDriveRepository(this.items);
@@ -22,6 +24,8 @@ class _PagedFakeDriveRepository extends DriveRepository {
   List<DriveItem> incrementalItems = const [];
   int probeCalls = 0;
   int pageCalls = 0;
+  int _activeCalls = 0;
+  int maxActiveCalls = 0;
   bool failNextPage = false;
   Completer<void>? pageGate;
   final List<(int, int)> ranges = [];
@@ -42,16 +46,22 @@ class _PagedFakeDriveRepository extends DriveRepository {
   }) async {
     pageCalls++;
     ranges.add((offset, limit));
-    final gate = pageGate;
-    if (gate != null) {
-      pageGate = null;
-      await gate.future;
+    _activeCalls++;
+    if (_activeCalls > maxActiveCalls) maxActiveCalls = _activeCalls;
+    try {
+      final gate = pageGate;
+      if (gate != null) {
+        pageGate = null;
+        await gate.future;
+      }
+      if (failNextPage) {
+        failNextPage = false;
+        return const GenericError<List<DriveItem>>(message: 'page failed');
+      }
+      return Success(items.skip(offset).take(limit).toList());
+    } finally {
+      _activeCalls--;
     }
-    if (failNextPage) {
-      failNextPage = false;
-      return const GenericError<List<DriveItem>>(message: 'page failed');
-    }
-    return Success(items.skip(offset).take(limit).toList());
   }
 
   @override
@@ -118,27 +128,87 @@ List<DriveItem> _sparseLikesFixture() {
   ];
 }
 
+List<DriveItem> _singleDayFixture({int count = 90}) {
+  final base = DateTime(2026, 3, 15, 23);
+  return [
+    for (var index = 0; index < count; index++)
+      _item(
+        index + 1,
+        'image',
+        base.subtract(Duration(minutes: index)),
+      ),
+  ];
+}
+
+List<DriveItem> _likedOnPageThreeFixture() {
+  final base = DateTime(2026, 3, 15, 23);
+  const likedIndices = {84, 85, 86, 87, 88, 89};
+
+  return [
+    for (var index = 0; index < 90; index++)
+      _item(
+        index + 1,
+        'image',
+        base.subtract(Duration(minutes: index)),
+        isFavorite: likedIndices.contains(index) ? 1 : 0,
+      ),
+  ];
+}
+
+List<DriveItem> _daySpacedFixture({int count = 60}) {
+  final base = DateTime(2026, 3, 15, 23);
+  return [
+    for (var index = 0; index < count; index++)
+      _item(
+        index + 1,
+        'image',
+        base.subtract(Duration(days: index)),
+      ),
+  ];
+}
+
+List<DriveItem> _typedPageFixture() {
+  final base = DateTime(2026, 3, 15, 23);
+  const types = ['image', 'video', 'audio'];
+  return [
+    for (var index = 0; index < 90; index++)
+      _item(
+        index + 1,
+        types[index ~/ 30],
+        base.subtract(Duration(hours: index * 8)),
+      ),
+  ];
+}
+
 Future<({DriveState state, _PagedFakeDriveRepository repository})> _pumpDrive(
   WidgetTester tester,
   List<DriveItem> items, {
   int cachedCount = DriveRepository.drivePageSize,
+  Size viewport = _viewport,
+  bool loadBeforePump = true,
+  bool saveCache = true,
+  bool settle = true,
 }) async {
   final repository = _PagedFakeDriveRepository(items);
   final state = DriveState(repository: repository);
 
-  tester.view.physicalSize = _viewport;
+  tester.view.physicalSize = viewport;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
   await tester.runAsync(() async {
-    await StorageService.saveDriveItems(items.take(cachedCount).toList());
-    await CacheService.saveCheckpoint(CacheService.kDriveItems, _checkpoint);
-    await CacheService.saveCheckpoint(
-      CacheService.kDriveLastSuccessfulSync,
-      DateTime.now().toUtc().toIso8601String(),
-    );
-    await state.initialLoad();
-    await settleMicrotasks();
+    if (saveCache) {
+      await StorageService.saveDriveItems(items.take(cachedCount).toList());
+      await CacheService.saveCheckpoint(CacheService.kDriveItems, _checkpoint);
+      await CacheService.saveCheckpoint(
+        CacheService.kDriveLastSuccessfulSync,
+        DateTime.now().toUtc().toIso8601String(),
+      );
+    }
+    if (loadBeforePump) {
+      await state.initialLoad();
+      await settleMicrotasks();
+    }
   });
 
   await tester.pumpWidget(
@@ -153,7 +223,7 @@ Future<({DriveState state, _PagedFakeDriveRepository repository})> _pumpDrive(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) await tester.pumpAndSettle();
   return (state: state, repository: repository);
 }
 
@@ -292,6 +362,121 @@ void main() {
     expect(find.text('Mostra altri'), findsNothing);
   });
 
+  testWidgets('initially underfilled Timeline loads pages without user scroll',
+      (tester) async {
+    final app = await _pumpDrive(
+      tester,
+      _singleDayFixture(count: 60),
+      viewport: const Size(800, 3000),
+      settle: false,
+    );
+    expect(app.repository.pageCalls, 0);
+
+    await _pumpUntil(
+      tester,
+      () =>
+          app.repository.pageCalls == 1 &&
+          app.state.driveItems.length == 60 &&
+          !app.state.isLoadingMore,
+    );
+    await tester.pumpAndSettle();
+
+    expect(app.repository.ranges, [(30, 30)]);
+    expect(app.repository.maxActiveCalls, 1);
+    expect(app.state.hasMore, isFalse);
+    expect(_scroll(tester).offset, 0);
+  });
+
+  testWidgets('cache hydration after mount reevaluates pagination',
+      (tester) async {
+    final app = await _pumpDrive(
+      tester,
+      _singleDayFixture(count: 60),
+      viewport: const Size(800, 3000),
+      loadBeforePump: false,
+      settle: false,
+    );
+    expect(app.state.driveItems, isEmpty);
+    expect(app.repository.pageCalls, 0);
+
+    await tester.runAsync(() async {
+      await app.state.initialLoad();
+    });
+    await _pumpUntil(
+      tester,
+      () =>
+          app.repository.pageCalls == 1 &&
+          app.state.driveItems.length == 60 &&
+          !app.state.isLoadingMore,
+    );
+    await tester.pumpAndSettle();
+
+    expect(app.repository.ranges, [(30, 30)]);
+    expect(app.state.hasMore, isFalse);
+  });
+
+  testWidgets(
+      'initial network collection populated after mount reevaluates pagination',
+      (tester) async {
+    final app = await _pumpDrive(
+      tester,
+      _singleDayFixture(count: 60),
+      viewport: const Size(800, 3000),
+      loadBeforePump: false,
+      saveCache: false,
+      settle: false,
+    );
+    expect(app.state.driveItems, isEmpty);
+
+    await tester.runAsync(() async {
+      await app.state.initialLoad();
+    });
+    await _pumpUntil(
+      tester,
+      () =>
+          app.repository.pageCalls == 2 &&
+          app.state.driveItems.length == 60 &&
+          !app.state.isLoadingMore,
+    );
+    await tester.pumpAndSettle();
+
+    expect(app.repository.ranges, [(0, 30), (30, 30)]);
+    expect(app.state.hasMore, isFalse);
+  });
+
+  testWidgets(
+      'replaced collection after realtime refresh reevaluates pagination',
+      (tester) async {
+    final app = await _pumpDrive(
+      tester,
+      _daySpacedFixture(),
+      viewport: const Size(800, 3000),
+    );
+    expect(app.repository.pageCalls, 0);
+    expect(app.state.driveItems, hasLength(30));
+    expect(app.state.hasMore, isTrue);
+
+    app.repository.items
+      ..clear()
+      ..addAll(_singleDayFixture(count: 60));
+    var refreshDone = false;
+    unawaited(
+      app.state.refreshFromRealtime().whenComplete(() => refreshDone = true),
+    );
+    await _pumpUntil(tester, () => refreshDone);
+    await _pumpUntil(
+      tester,
+      () =>
+          app.repository.pageCalls == 2 &&
+          app.state.driveItems.length == 60 &&
+          !app.state.isLoadingMore,
+    );
+    await tester.pumpAndSettle();
+
+    expect(app.repository.ranges, [(0, 30), (30, 30)]);
+    expect(app.state.hasMore, isFalse);
+  });
+
   testWidgets('subsequent pages load in new cycles and stop at the final page',
       (tester) async {
     final app = await _pumpDrive(tester, _fixture(count: 75));
@@ -321,15 +506,13 @@ void main() {
     expect(app.repository.pageCalls, callsAtEnd);
   });
 
-  testWidgets('a page still near the bottom triggers another loading cycle',
+  testWidgets('filter change automatically loads until the threshold is met',
       (tester) async {
     final app = await _pumpDrive(tester, _sparseLikesFixture());
 
     await tester.tap(find.text('LIKE'));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(_chipActive(tester, 'LIKE'), isTrue);
-
-    await _scrollToBottom(tester);
     await _pumpUntil(
       tester,
       () =>
@@ -341,6 +524,192 @@ void main() {
 
     expect(app.state.hasMore, isFalse);
     expect(app.repository.ranges, [(30, 30), (60, 30)]);
+    expect(app.repository.maxActiveCalls, 1);
+  });
+
+  testWidgets('each filter change reevaluates and loads matching later pages',
+      (tester) async {
+    final app = await _pumpDrive(tester, _typedPageFixture());
+    expect(app.state.driveItems, hasLength(30));
+    expect(app.repository.pageCalls, 0);
+
+    await tester.tap(find.text('VIDEO'));
+    await tester.pump();
+    await _pumpUntil(
+      tester,
+      () =>
+          app.repository.pageCalls == 1 &&
+          !app.state.isLoadingMore &&
+          app.state.driveItems.length == 60,
+    );
+    await _settleProgressiveLoad(tester, app.state);
+    await tester.pump();
+    expect(app.state.hasMore, isTrue);
+    expect(app.repository.ranges, [(30, 30)]);
+
+    await tester.tap(find.text('AUDIO'));
+    await tester.pump();
+    await _pumpUntil(
+      tester,
+      () =>
+          app.repository.pageCalls == 2 &&
+          !app.state.isLoadingMore &&
+          app.state.driveItems.length == 90,
+    );
+    await tester.pumpAndSettle();
+
+    expect(app.state.hasMore, isFalse);
+    expect(app.repository.ranges, [(30, 30), (60, 30)]);
+  });
+
+  testWidgets(
+      'pages without filter matches load until a matching page arrives',
+      (tester) async {
+    final app = await _pumpDrive(tester, _likedOnPageThreeFixture());
+    expect(app.state.driveItems, hasLength(30));
+    expect(app.repository.pageCalls, 0);
+
+    await tester.tap(find.text('LIKE'));
+    await tester.pump();
+    await _pumpUntil(
+      tester,
+      () =>
+          app.repository.pageCalls == 2 &&
+          app.state.driveItems.length == 90 &&
+          !app.state.isLoadingMore,
+    );
+    await tester.pumpAndSettle();
+
+    expect(app.state.hasMore, isFalse);
+    expect(app.repository.ranges, [(30, 30), (60, 30)]);
+    expect(app.repository.maxActiveCalls, 1);
+    expect(find.text('Nessun elemento corrisponde a questo filtro'), findsNothing);
+
+    await _scrollToBottom(tester);
+    await tester.pumpAndSettle();
+    final visible = _visibleCellIds(tester);
+    expect(visible, isNotEmpty);
+    expect(visible.every((id) => id >= 85 && id <= 90), isTrue);
+  });
+
+  testWidgets('empty filter result appears only after all pages are exhausted',
+      (tester) async {
+    final app = await _pumpDrive(tester, _singleDayFixture());
+    final gate = Completer<void>();
+    app.repository.pageGate = gate;
+
+    await tester.tap(find.text('LIKE'));
+    await tester.pump();
+    await _pumpUntil(
+      tester,
+      () => app.repository.pageCalls == 1 && app.state.isLoadingMore,
+    );
+    await tester.pump();
+    expect(
+      find.text('Nessun elemento corrisponde a questo filtro'),
+      findsNothing,
+    );
+
+    gate.complete();
+    await _pumpUntil(
+      tester,
+      () =>
+          app.repository.pageCalls == 2 &&
+          app.state.driveItems.length == 90 &&
+          !app.state.isLoadingMore,
+    );
+    await tester.pumpAndSettle();
+
+    expect(app.state.hasMore, isFalse);
+    expect(app.repository.ranges, [(30, 30), (60, 30)]);
+    expect(app.repository.maxActiveCalls, 1);
+    expect(
+      find.text('Nessun elemento corrisponde a questo filtro'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'filter-triggered failure stops continuation and explicit retry resumes',
+      (tester) async {
+    final app = await _pumpDrive(tester, _likedOnPageThreeFixture());
+    app.repository.failNextPage = true;
+
+    await tester.tap(find.text('LIKE'));
+    await tester.pump();
+    await _pumpUntil(
+      tester,
+      () => app.repository.pageCalls == 1 && !app.state.isLoadingMore,
+    );
+    await tester.pump();
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await tester.pump();
+
+    expect(app.repository.pageCalls, 1);
+    expect(app.repository.maxActiveCalls, 1);
+    expect(app.state.driveItems, hasLength(30));
+    expect(app.state.hasMore, isTrue);
+    expect(find.byKey(_paginationRetryKey), findsOneWidget);
+    expect(
+      find.text('Nessun elemento corrisponde a questo filtro'),
+      findsNothing,
+    );
+
+    await tester.ensureVisible(find.byKey(_paginationRetryKey));
+    await tester.pump();
+    await tester.tap(find.byKey(_paginationRetryKey));
+    await tester.pump();
+    await _pumpUntil(
+      tester,
+      () =>
+          app.repository.pageCalls == 3 &&
+          app.state.driveItems.length == 90 &&
+          !app.state.isLoadingMore,
+    );
+    await tester.pumpAndSettle();
+
+    expect(app.repository.ranges, [(30, 30), (30, 30), (60, 30)]);
+    expect(app.repository.maxActiveCalls, 1);
+    expect(app.state.hasMore, isFalse);
+    expect(find.byKey(_paginationRetryKey), findsNothing);
+    expect(
+      find.text('Nessun elemento corrisponde a questo filtro'),
+      findsNothing,
+    );
+    await _scrollToBottom(tester);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(DriveTimelineContextManager.cellKeyFor(90)),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a disposed screen stops automatic pagination continuation',
+      (tester) async {
+    final app = await _pumpDrive(tester, _likedOnPageThreeFixture());
+    final gate = Completer<void>();
+    app.repository.pageGate = gate;
+
+    await tester.tap(find.text('LIKE'));
+    await tester.pump();
+    await _pumpUntil(
+      tester,
+      () => app.repository.pageCalls == 1 && app.state.isLoadingMore,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    gate.complete();
+    await _pumpUntil(
+      tester,
+      () => app.state.driveItems.length == 60 && !app.state.isLoadingMore,
+    );
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await tester.pump();
+
+    expect(app.repository.pageCalls, 1);
+    expect(app.state.hasMore, isTrue);
   });
 
   testWidgets('shows a non-interactive bottom indicator while loading',

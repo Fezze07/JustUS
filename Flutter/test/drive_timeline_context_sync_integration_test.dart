@@ -378,9 +378,10 @@ void main() {
       await app.state.syncDriveItems();
       await settleMicrotasks();
     });
+    await _settleDrive(tester, app.state);
     await tester.pumpAndSettle();
 
-    expect(app.state.driveItems, hasLength(30));
+    expect(app.state.driveItems, hasLength(60));
     expect(_leadingCell(tester).id, anchor.id);
     expect(_cellTop(tester, anchor.id), closeTo(anchor.top, 1));
   });
