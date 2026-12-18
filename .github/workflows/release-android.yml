@@ -186,9 +186,10 @@ jobs:
           test -n "$expected"
           test "$actual" = "$expected"
           badging="$("$aapt" dump badging "$apk" | head -n1)"
+          echo "$badging" | grep -q "package: name='com.fezze.justus'"
           echo "$badging" | grep -q "versionCode='$BUILD_NUMBER'"
           echo "$badging" | grep -q "versionName='$VERSION_NAME'"
-          echo "Verified release APK: version=$VERSION_NAME build=$BUILD_NUMBER"
+          echo "Verified release APK: package=com.fezze.justus version=$VERSION_NAME build=$BUILD_NUMBER"
       - name: Compute APK SHA-256
         run: |
           set -euo pipefail
