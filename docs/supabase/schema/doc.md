@@ -172,7 +172,7 @@ All five log tables carry a btree index on `created_at`, and `request_nonces` ca
 ### 1. `v_active_partnership`
 - **SQL Source:** `supabase/schemas/public/views/v_active_partnership.sql`
 - **Security:** `WITH (security_invoker = true)`.
-- **Query:** Joins `partnerships` and `user_profiles` to expose active partner details for `user_current_id()`, including the shared `couple_emojis` value. The partner's `users` row is not read; `partner_id` is derived from `user_id_1`/`user_id_2`.
+- **Query:** Joins `partnerships` and `user_profiles` to expose active partner details for `user_current_id()`, including the shared `couple_emojis` value and both individual couple onboarding timestamps (`couple_onboarding_user_1_completed_at`, `couple_onboarding_user_2_completed_at`). The partner's `users` row is not read; `partner_id` is derived from `user_id_1`/`user_id_2`.
 - **Grants:** read-only for clients (39.6, see `docs/fixing-phase-log.md` § Item index) — `anon`/`authenticated` hold `SELECT` only.
 
 ### 2. `v_drive_active_items`

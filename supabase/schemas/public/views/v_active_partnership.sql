@@ -12,7 +12,9 @@ CREATE VIEW "public"."v_active_partnership" WITH (security_invoker=true) AS
     up.display_name AS partner_display_name,
     up.profile_pic_url AS partner_profile_pic_url,
     p.user_id_1 AS user_id_a,
-    p.user_id_2 AS user_id_b
+    p.user_id_2 AS user_id_b,
+    p.couple_onboarding_user_1_completed_at,
+    p.couple_onboarding_user_2_completed_at
    FROM public.partnerships p
      JOIN public.user_profiles up ON up.user_id = (
        CASE

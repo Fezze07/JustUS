@@ -55,9 +55,9 @@
 - **Acceptance**: both columns exist with correct defaults; new partnership has both NULL; restore preserves values; row deletion removes them; no third shared timestamp exists; existing SQL tests still pass.
 
 ### 45.3 Extend `v_active_partnership` with both couple onboarding timestamps (🟠 HIGH)
-- [ ] **Status: OPEN**
+- [x] **Status: ✅ FIXED (2026-12-18, on `dev`)** — Appended `p.couple_onboarding_user_1_completed_at` and `p.couple_onboarding_user_2_completed_at` to `v_active_partnership` (`supabase/schemas/public/views/v_active_partnership.sql:16-17`), preserving all existing columns in their original order, `security_invoker=true` and the existing revoke/grant setup. Updated documentation in `docs/supabase/schema/doc.md:175`, `docs/supabase/database-logic/doc.md:13,17` and `docs/features/partnership/doc.md:61,64,131`. Applied to the linked remote Supabase project (`lkzkeczogxttloflskex`) with `CREATE OR REPLACE VIEW` via `npx -y supabase@3.6.0 db query --remote --yes --file ...` · **Verification**: remote `information_schema.columns` query returned 11 columns in order: 9 existing fields plus both onboarding timestamps as `timestamp with time zone` at positions 10 and 11; `node scripts/db/generate_pgdelta_manifest.js --check` → `pgdelta manifest is up to date` · **Residual**: view behavioral live-member query and authorization/RLS assertions are covered by 45.9; no other onboarding columns were added.
 - **Sources**: `onboarding_implementations.md` §2.3, §12 (item 45.1).
-- **Files**: `supabase/schemas/public/views/v_active_partnership.sql:1-28`.
+- **Files**: `supabase/schemas/public/views/v_active_partnership.sql:1-30`.
 - **Dependencies**: 45.2.
 - **Defect**: the view exposes `partnership_id`, `status`, `anniversary_date`, `couple_emojis`, partner fields and `user_id_a`/`user_id_b` but not the two onboarding timestamps; Flutter cannot determine the current user's or partner's timestamp from one fetch.
 - **Fix**:
