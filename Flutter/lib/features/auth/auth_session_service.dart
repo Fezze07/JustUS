@@ -23,12 +23,10 @@ class AuthenticatedSession {
 /// messages and orchestration; this class never touches them.
 class AuthSessionService {
   AuthSessionService({
-    required AuthRepository authRepo,
-    required UserRepository userRepo,
-    Future<String?> Function()? captchaTokenProvider,
-  })  : _authRepo = authRepo,
-        _userRepo = userRepo,
-        _captchaTokenProvider = captchaTokenProvider;
+    required this._authRepo,
+    required this._userRepo,
+    this._captchaTokenProvider,
+  });
 
   final AuthRepository _authRepo;
   final UserRepository _userRepo;

@@ -247,7 +247,7 @@ class _BucketListScreenState extends State<BucketListScreen>
                       padding: const EdgeInsets.symmetric(
                           horizontal: 24, vertical: 8),
                       itemCount: filteredItems.length + (hasMore ? 1 : 0),
-                      separatorBuilder: (_, __) => const SizedBox(height: 16),
+                      separatorBuilder: (_, _) => const SizedBox(height: 16),
                       itemBuilder: (context, index) {
                         if (index >= filteredItems.length) {
                           return _buildShowMoreButton(context, isLoadingMore);

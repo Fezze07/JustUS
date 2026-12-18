@@ -9,8 +9,8 @@ import 'package:justus/all_imports.dart';
 class GameRealtimeHandler extends RealtimeHandler {
   GameRealtimeHandler({
     required super.session,
-    required GameState gameState,
-  }) : _gameState = gameState;
+    required this._gameState,
+  });
 
   final GameState _gameState;
 

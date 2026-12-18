@@ -130,7 +130,7 @@ class MediaService {
       // 6. One batch presign request for the original and its thumbnail
       begin('presign');
       final presignResult = await _api.createMediaUploadUrls({
-        if (customFolder != null) 'folder': customFolder,
+        'folder': ?customFolder,
         'uploads': [
           {
             'id': _originalUploadId,
@@ -162,7 +162,7 @@ class MediaService {
         fields: {
           'descriptors': thumbnail == null ? 1 : 2,
           'originalBytes': finalSize,
-          if (thumbnailSize != null) 'thumbnailBytes': thumbnailSize,
+          'thumbnailBytes': ?thumbnailSize,
         },
       );
 
@@ -240,8 +240,8 @@ class MediaService {
         'uploadId': uploadId,
         'metadata': {
           'compressed': type == MediaType.image || type == MediaType.video,
-          if (thumbnailKey != null) 'thumbnail': thumbnailKey,
-          if (partnerId != null) 'partner_id': partnerId,
+          'thumbnail': ?thumbnailKey,
+          'partner_id': ?partnerId,
         },
       });
 
@@ -259,7 +259,7 @@ class MediaService {
         fields: {
           'kind': skipRegistration ? 'profile' : 'drive',
           'sizeBytes': finalSize,
-          if (itemId != null) 'itemId': itemId,
+          'itemId': ?itemId,
         },
       );
 
@@ -298,7 +298,7 @@ class MediaService {
         fields: {
           'totalDurationMs': total.elapsedMilliseconds,
           'type': type.name,
-          if (originalSize != null) 'originalBytes': originalSize,
+          'originalBytes': ?originalSize,
         },
         error: e,
         stackTrace: stack,

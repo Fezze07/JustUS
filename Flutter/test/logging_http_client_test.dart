@@ -156,7 +156,7 @@ void main() {
         response = await client.send(request);
       },
       zoneSpecification: ZoneSpecification(
-        print: (_, __, ___, line) => logs.add(line),
+        print: (_, _, _, line) => logs.add(line),
       ),
     );
     await waitForSpans(1);
@@ -274,7 +274,7 @@ void main() {
         );
       },
       zoneSpecification: ZoneSpecification(
-        print: (_, __, ___, line) => logs.add(line),
+        print: (_, _, _, line) => logs.add(line),
       ),
     );
     await waitForSpans(1);

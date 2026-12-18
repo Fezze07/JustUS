@@ -82,7 +82,7 @@ class _PhotoCropScreenState extends State<PhotoCropScreen> {
         if (!mounted) return;
         setState(() => _aspectRatio = info.image.width / info.image.height);
       },
-      onError: (_, __) => stream.removeListener(listener),
+      onError: (_, _) => stream.removeListener(listener),
     );
     stream.addListener(listener);
   }
@@ -191,7 +191,7 @@ class _PhotoCropScreenState extends State<PhotoCropScreen> {
                                       }
                                       return child;
                                     },
-                                    errorBuilder: (_, __, ___) => Center(
+                                    errorBuilder: (_, _, _) => Center(
                                       child: Icon(Icons.broken_image,
                                           color: palette.contentTertiary,
                                           size: 48),

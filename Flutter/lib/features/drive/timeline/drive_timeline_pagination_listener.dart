@@ -6,18 +6,15 @@ import 'package:justus/all_imports.dart';
 
 class DriveTimelinePaginationListener extends ChangeNotifier {
   DriveTimelinePaginationListener({
-    required ScrollController scrollController,
-    required DriveState state,
-    required bool Function() isMounted,
+    required this._scrollController,
+    required this._state,
+    required this._isMounted,
     this.threshold = defaultThreshold,
     this.isBlocked,
     this.onPageStarting,
     this.onPageSettled,
     this.shouldContinueAfterPage,
-  })  : assert(threshold > 0),
-        _scrollController = scrollController,
-        _state = state,
-        _isMounted = isMounted {
+  })  : assert(threshold > 0) {
     _scrollController.addListener(_handleScroll);
   }
 

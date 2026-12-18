@@ -62,7 +62,7 @@ void main() {
     await runZoned(
       () => repository.notifyPartnerOnce(notificationKey: 'driveItemAdded'),
       zoneSpecification: ZoneSpecification(
-        print: (_, __, ___, line) => logs.add(line),
+        print: (_, _, _, line) => logs.add(line),
       ),
     );
     return logs.where((line) => line.contains('notifyPartnerOnce')).toList();

@@ -10,14 +10,11 @@ import 'package:justus/all_imports.dart';
 /// messages, and remains the public facade.
 class PartnershipCoordinator {
   PartnershipCoordinator({
-    required PartnershipRepository repo,
-    required bool Function() isLoggedIn,
-    required bool Function() isLoggingOut,
-    required void Function() onInvitationsChanged,
-  })  : _repo = repo,
-        _isLoggedIn = isLoggedIn,
-        _isLoggingOut = isLoggingOut,
-        _onInvitationsChanged = onInvitationsChanged;
+    required this._repo,
+    required this._isLoggedIn,
+    required this._isLoggingOut,
+    required this._onInvitationsChanged,
+  });
 
   final PartnershipRepository _repo;
   final bool Function() _isLoggedIn;

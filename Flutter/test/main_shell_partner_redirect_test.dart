@@ -136,7 +136,7 @@ Widget _app(AuthState auth, {Widget? home, NavigatorObserver? observer}) {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       locale: const Locale('it'),
-      navigatorObservers: [if (observer != null) observer],
+      navigatorObservers: [?observer],
       home: home,
       initialRoute: home == null ? AppRoutes.mainShell : null,
       routes: {

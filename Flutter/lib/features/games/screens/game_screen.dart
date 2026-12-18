@@ -71,7 +71,7 @@ class _GameScreenState extends State<GameScreen>
                           s.noQuestionAvailable,
                           s.allQuestionsCompleted,
                         ),
-                        builder: (context, _, __) =>
+                        builder: (context, _, _) =>
                             _buildDailyGameCard(context.read<GameState>()),
                       ),
 

@@ -113,7 +113,7 @@ class MoodRepository extends BaseRepository {
       table: 'moods',
       field: 'created_at',
       filterColumn: 'user_id',
-      filterValues: [uid, if (partnerId != null) partnerId],
+      filterValues: [uid, ?partnerId],
       cacheKey: CacheService.kMoods,
     );
   }

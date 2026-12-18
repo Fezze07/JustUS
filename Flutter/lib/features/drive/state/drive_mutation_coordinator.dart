@@ -8,16 +8,12 @@ import 'package:justus/all_imports.dart';
 /// notifications.
 class DriveMutationCoordinator {
   DriveMutationCoordinator({
-    required DriveRepository repo,
-    required DriveSyncCoordinator sync,
-    required DriveFavoritesCoordinator favorites,
-    required void Function() onChanged,
-    required Future<void> Function(ResultWrapper<dynamic> result) onResultError,
-  })  : _repo = repo,
-        _sync = sync,
-        _favorites = favorites,
-        _onChanged = onChanged,
-        _onResultError = onResultError;
+    required this._repo,
+    required this._sync,
+    required this._favorites,
+    required this._onChanged,
+    required this._onResultError,
+  });
 
   final DriveRepository _repo;
   final DriveSyncCoordinator _sync;

@@ -13,22 +13,15 @@ enum DrivePaginationOutcome { loaded, failed, skipped }
 /// follow-up through the three favorite callbacks.
 class DriveSyncCoordinator with CheckpointMixin {
   DriveSyncCoordinator({
-    required DriveRepository repo,
-    required CacheWriteQueue cacheWriteQueue,
-    required void Function() onChanged,
-    required Future<void> Function(ResultWrapper<dynamic> result) onResultError,
-    required void Function(Iterable<DriveItem>) onApplyFavoriteChanges,
-    required Future<bool> Function(Iterable<int> ids) onRemoveFavoriteItems,
-    required Future<void> Function() onPersistFavorites,
-    required void Function() onInvalidateFavoriteProbe,
-  })  : _repo = repo,
-        _cacheWriteQueue = cacheWriteQueue,
-        _onChanged = onChanged,
-        _onResultError = onResultError,
-        _onApplyFavoriteChanges = onApplyFavoriteChanges,
-        _onRemoveFavoriteItems = onRemoveFavoriteItems,
-        _onPersistFavorites = onPersistFavorites,
-        _onInvalidateFavoriteProbe = onInvalidateFavoriteProbe;
+    required this._repo,
+    required this._cacheWriteQueue,
+    required this._onChanged,
+    required this._onResultError,
+    required this._onApplyFavoriteChanges,
+    required this._onRemoveFavoriteItems,
+    required this._onPersistFavorites,
+    required this._onInvalidateFavoriteProbe,
+  });
 
   /// The probe is one RPC instead of the previous `updated_at` GET + `count()`
   /// HEAD pair, and it is memoized for [probeTtl] because re-entering the

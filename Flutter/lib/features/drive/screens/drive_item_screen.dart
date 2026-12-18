@@ -512,7 +512,7 @@ class _DriveItemScreenState extends State<DriveItemScreen>
                 const Center(child: CircularProgressIndicator()),
             pageLoaderBuilder: (_) =>
                 const Center(child: CircularProgressIndicator()),
-            errorBuilder: (_, __) =>
+            errorBuilder: (_, _) =>
                 _buildErrorWidget(context.loc.drive_pdfInvalid),
           ),
         );

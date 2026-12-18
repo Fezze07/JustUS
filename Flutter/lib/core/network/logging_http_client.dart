@@ -54,9 +54,8 @@ class LoggingHttpClient extends http.BaseClient {
   final String _tag;
   final HttpTelemetry _telemetry;
 
-  LoggingHttpClient(this._inner, {required String tag, HttpTelemetry? telemetry})
-      : _tag = tag,
-        _telemetry = telemetry ?? const _SentryHttpTelemetry();
+  LoggingHttpClient(this._inner, {required this._tag, HttpTelemetry? telemetry})
+      : _telemetry = telemetry ?? const _SentryHttpTelemetry();
 
   static final _supabaseSegment = RegExp(r'^[a-z][a-z0-9_]{0,39}$');
   static final _methodPattern = RegExp(r'^[A-Z]{1,10}$');

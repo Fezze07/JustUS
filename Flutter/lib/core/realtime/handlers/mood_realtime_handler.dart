@@ -8,8 +8,8 @@ import 'package:justus/all_imports.dart';
 class MoodRealtimeHandler extends RealtimeHandler {
   MoodRealtimeHandler({
     required super.session,
-    required MoodState moodState,
-  }) : _moodState = moodState;
+    required this._moodState,
+  });
 
   final MoodState _moodState;
 

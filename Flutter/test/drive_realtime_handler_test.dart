@@ -25,7 +25,7 @@ sb.PostgresChangePayload _softDelete(
       'partnership_id': 9001,
       'name': name ?? 'uploads/$id.png',
       'deleted_at': '2026-02-01T00:00:00.000Z',
-      if (metadata != null) 'metadata': metadata,
+      'metadata': ?metadata,
     },
     oldRecord: {'id': id, 'partnership_id': 9001},
     commitTimestamp: at ?? DateTime.utc(2026, 1, id),
@@ -71,8 +71,8 @@ sb.PostgresChangePayload _delete(
     eventType: sb.PostgresChangeEvent.delete,
     oldRecord: {
       'id': id,
-      if (name != null) 'name': name,
-      if (metadata != null) 'metadata': metadata,
+      'name': ?name,
+      'metadata': ?metadata,
     },
     commitTimestamp: at ?? DateTime.utc(2026, 4),
   );

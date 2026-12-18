@@ -64,9 +64,9 @@ class _ProtectedNetworkImageState extends State<ProtectedNetworkImage> {
       height: widget.height,
       cacheManager: MediaCacheService().manager,
       placeholder: widget.placeholder ??
-          (_, __) => const Center(child: CircularProgressIndicator()),
+          (_, _) => const Center(child: CircularProgressIndicator()),
       errorWidget: widget.errorWidget ??
-          (_, __, ___) =>
+          (_, _, _) =>
               const Center(child: Icon(Icons.broken_image, size: 64)),
     );
   }

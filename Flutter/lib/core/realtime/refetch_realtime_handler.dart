@@ -19,13 +19,11 @@ class RefetchRealtimeHandler extends RealtimeHandler
     with TrailingEdgeDebounce {
   RefetchRealtimeHandler({
     required super.session,
-    required bool Function(sb.PostgresChangePayload payload) isRelevant,
-    required Future<void> Function() refetch,
-    void Function(sb.PostgresChangePayload payload)? onEvent,
+    required this._isRelevant,
+    required this._refetch,
+    this._onEvent,
     this.debounce = const Duration(milliseconds: 150),
-  })  : _isRelevant = isRelevant,
-        _refetch = refetch,
-        _onEvent = onEvent;
+  });
 
   final bool Function(sb.PostgresChangePayload) _isRelevant;
   final Future<void> Function() _refetch;

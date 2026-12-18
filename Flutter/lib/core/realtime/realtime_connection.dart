@@ -12,14 +12,11 @@ import 'package:justus/all_imports.dart';
 /// processing-suppression flags.
 class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
   RealtimeSyncConnection({
-    required sb.SupabaseClient client,
-    required RealtimeSyncSession session,
-    required List<RealtimeTableBinding> Function() bindingsForMode,
-    required Future<void> Function() refreshAll,
-  })  : _client = client,
-        _session = session,
-        _bindingsForMode = bindingsForMode,
-        _refreshAll = refreshAll;
+    required this._client,
+    required this._session,
+    required this._bindingsForMode,
+    required this._refreshAll,
+  });
 
   final sb.SupabaseClient _client;
   final RealtimeSyncSession _session;

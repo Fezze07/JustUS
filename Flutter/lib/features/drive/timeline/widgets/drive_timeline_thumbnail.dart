@@ -34,14 +34,14 @@ class DriveTimelineThumbnail extends StatelessWidget {
         return ProtectedNetworkImage(
           url: thumbnail,
           fit: BoxFit.cover,
-          placeholder: (_, __) => Container(
+          placeholder: (_, _) => Container(
             color: context.palette.neutralMuted,
             child: Center(
               child:
                   CircularProgressIndicator(color: context.palette.accentBlue),
             ),
           ),
-          errorWidget: (_, __, ___) => Container(
+          errorWidget: (_, _, _) => Container(
             color: context.palette.neutralMuted,
             child: Icon(Icons.broken_image,
                 color: context.palette.contentTertiary),

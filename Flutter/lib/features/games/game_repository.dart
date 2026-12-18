@@ -310,7 +310,7 @@ class GameRepository extends BaseRepository {
           .from('game_questions')
           .select(
               'id, question_code, created_at, game_answers(selected_option, user_id)')
-          .inFilter('user_id_a', [uid, if (partnerId != null) partnerId])
+          .inFilter('user_id_a', [uid, ?partnerId])
           .order('created_at', ascending: false)
           .range(offset, offset + limit - 1);
 

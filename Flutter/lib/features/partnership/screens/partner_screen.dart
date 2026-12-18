@@ -476,7 +476,7 @@ class _PartnerScreenState extends State<PartnerScreen>
           physics: const NeverScrollableScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           itemCount: invitations.length,
-          separatorBuilder: (_, __) =>
+          separatorBuilder: (_, _) =>
               const SizedBox(height: AppSpacing.sm + AppSpacing.xs),
           itemBuilder: (_, index) {
             final invite = invitations[index];

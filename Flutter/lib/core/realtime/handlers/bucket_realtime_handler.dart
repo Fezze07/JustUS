@@ -8,8 +8,8 @@ import 'package:justus/all_imports.dart';
 class BucketRealtimeHandler extends RealtimeHandler {
   BucketRealtimeHandler({
     required super.session,
-    required BucketState bucketState,
-  }) : _bucketState = bucketState;
+    required this._bucketState,
+  });
 
   final BucketState _bucketState;
 

@@ -13,24 +13,16 @@ import 'package:justus/all_imports.dart';
 /// so the table -> handler wiring stays in one place.
 class RealtimeSyncService {
   RealtimeSyncService({
-    required AuthState authState,
-    required MoodState moodState,
-    required HomepageState homepageState,
-    required PartnerState partnerState,
-    required BucketState bucketState,
-    required GameState gameState,
-    required DriveState driveState,
-    required ProfileState profileState,
+    required this._authState,
+    required this._moodState,
+    required this._homepageState,
+    required this._partnerState,
+    required this._bucketState,
+    required this._gameState,
+    required this._driveState,
+    required this._profileState,
     sb.SupabaseClient? client,
-  })  : _authState = authState,
-        _moodState = moodState,
-        _homepageState = homepageState,
-        _partnerState = partnerState,
-        _bucketState = bucketState,
-        _gameState = gameState,
-        _driveState = driveState,
-        _profileState = profileState,
-        _client = client ?? SupabaseService().client {
+  })  : _client = client ?? SupabaseService().client {
     _session = RealtimeSyncSession();
     _moodHandler =
         MoodRealtimeHandler(session: _session, moodState: _moodState);

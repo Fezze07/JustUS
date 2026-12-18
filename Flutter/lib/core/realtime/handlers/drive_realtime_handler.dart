@@ -12,8 +12,8 @@ import 'package:justus/all_imports.dart';
 class DriveRealtimeHandler extends RealtimeHandler {
   DriveRealtimeHandler({
     required super.session,
-    required DriveState driveState,
-  }) : _driveState = driveState;
+    required this._driveState,
+  });
 
   final DriveState _driveState;
 

@@ -113,7 +113,7 @@ class _MoodScreenState extends State<MoodScreen>
                         padding: const EdgeInsets.symmetric(horizontal: 24),
                         scrollDirection: Axis.horizontal,
                         itemCount: recentEmojis.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 16),
+                        separatorBuilder: (_, _) => const SizedBox(width: 16),
                         itemBuilder: (context, index) =>
                             _buildRecentItem(recentEmojis[index], index == 0),
                       ),

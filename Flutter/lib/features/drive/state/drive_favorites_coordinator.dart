@@ -9,14 +9,11 @@ import 'package:justus/all_imports.dart';
 /// drive items, UI messages or listeners directly.
 class DriveFavoritesCoordinator {
   DriveFavoritesCoordinator({
-    required DriveRepository repo,
-    required CacheWriteQueue cacheWriteQueue,
-    required void Function() onChanged,
-    required Future<void> Function(ResultWrapper<dynamic> result) onResultError,
-  })  : _repo = repo,
-        _cacheWriteQueue = cacheWriteQueue,
-        _onChanged = onChanged,
-        _onResultError = onResultError;
+    required this._repo,
+    required this._cacheWriteQueue,
+    required this._onChanged,
+    required this._onResultError,
+  });
 
   final DriveRepository _repo;
   final CacheWriteQueue _cacheWriteQueue;

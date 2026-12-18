@@ -9,23 +9,18 @@ import 'package:justus/all_imports.dart';
 /// public facade; this class never touches the UI-facing auth fields.
 class InstallationRegistrar with TrailingEdgeDebounce {
   InstallationRegistrar({
-    required AuthRepository authRepo,
-    required bool Function() isLoggedIn,
-    required bool Function() isLoggingOut,
+    required this._authRepo,
+    required this._isLoggedIn,
+    required this._isLoggingOut,
     Future<String> Function()? installationIdProvider,
     Future<String> Function()? localeProvider,
     bool Function()? supportsFcm,
-    Duration deviceRevokeTimeout = const Duration(seconds: 5),
-    Duration sessionRevokeTimeout = const Duration(seconds: 5),
-  })  : _authRepo = authRepo,
-        _isLoggedIn = isLoggedIn,
-        _isLoggingOut = isLoggingOut,
-        _installationId =
+    this._deviceRevokeTimeout = const Duration(seconds: 5),
+    this._sessionRevokeTimeout = const Duration(seconds: 5),
+  })  : _installationId =
             installationIdProvider ?? InstallationIdService.getInstallationId,
         _locale = localeProvider ?? LanguageHelper.currentLocaleCode,
-        _supportsFcm = supportsFcm ?? (() => InstallationIdService.supportsFcm),
-        _deviceRevokeTimeout = deviceRevokeTimeout,
-        _sessionRevokeTimeout = sessionRevokeTimeout;
+        _supportsFcm = supportsFcm ?? (() => InstallationIdService.supportsFcm);
 
   @override
   Duration get debounce => const Duration(milliseconds: 500);
@@ -97,7 +92,7 @@ class InstallationRegistrar with TrailingEdgeDebounce {
         installationId,
         locale: resolvedLocale,
       );
-      final settled = request.then<void>((_) {}, onError: (_, __) {});
+      final settled = request.then<void>((_) {}, onError: (_, _) {});
       _registrationsInFlight.add(settled);
       unawaited(settled.whenComplete(() {
         _registrationsInFlight.remove(settled);

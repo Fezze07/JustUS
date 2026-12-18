@@ -705,7 +705,7 @@ class VPAuthLayout extends StatelessWidget {
                         const SizedBox(height: AppSpacing.xl),
                         ...children,
                         const Spacer(),
-                        if (footer != null) footer!,
+                        ?footer,
                         // Keeps the footer tappable above the system nav area.
                         SizedBox(
                           height: AppSpacing.xl +

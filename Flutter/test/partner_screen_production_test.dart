@@ -123,7 +123,7 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           locale: const Locale('it'),
           navigatorKey: ErrorHandler.navigatorKey,
-          navigatorObservers: [if (observer != null) observer],
+          navigatorObservers: [?observer],
           home: const PartnerScreen(),
           routes: {
             AppRoutes.mainShell: (_) =>

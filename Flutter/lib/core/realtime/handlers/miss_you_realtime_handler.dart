@@ -8,8 +8,8 @@ import 'package:justus/all_imports.dart';
 class MissYouRealtimeHandler extends RealtimeHandler {
   MissYouRealtimeHandler({
     required super.session,
-    required HomepageState homepageState,
-  }) : _homepageState = homepageState;
+    required this._homepageState,
+  });
 
   final HomepageState _homepageState;
 
