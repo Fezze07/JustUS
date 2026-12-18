@@ -43,7 +43,7 @@ Profile Screen → Identity Group → Tap Profile photo → Camera/Gallery Picke
 ```
 Profile Screen → Identity Group → Tap Display name → Edit Dialog (TextField)
   → Save → ProfileState.updateDisplayName
-  → UserRepository.updateDisplayName → UPDATE user_profiles SET display_name
+  → UserRepository.updateDisplayName → RPC profile_update_display_name(p_display_name)
   → ProfileState updates in-memory model + StorageService caches (user_profile, username)
   → Realtime: user_profiles UPDATE → RefetchRealtimeHandler (lib/core/realtime/refetch_realtime_handler.dart)
       → clearPartnershipCache + ProfileState.loadProfile(force: true)
@@ -125,7 +125,8 @@ The Profile & Settings subsystem crosses all architectural layers:
 - [`user_repository.dart`](file:///f:/JustUS/Flutter/lib/features/settings/user_repository.dart): Contains API calls:
   - `fetchProfileByAuthId(authId)`: Queries `users` joined with `user_profiles` (`display_name`, `profile_pic_url`, `partnership_code`, `profile_onboarding_completed_at`) and maps the nullable onboarding timestamp into `User.profileOnboardingCompletedAt`.
   - `fetchProfile()`: Queries `users` for the current authenticated user with the same `user_profiles(...)` fields and maps `profileOnboardingCompletedAt` (null when unset).
-  - `updateDisplayName(displayName)`: Updates `user_profiles.display_name`.
+  - `updateDisplayName(displayName)`: Calls RPC `profile_update_display_name` with `p_display_name` (updates the authenticated caller's `user_profiles.display_name`).
+  - `completeProfileOnboarding(displayName)`: Calls RPC `profile_complete_onboarding` with `p_display_name` (updates the display name and stamps `profile_onboarding_completed_at` once on the authenticated caller's row).
   - `uploadProfilePicture(file)`: Delegates upload to `MediaService`.
   - `debugWipeData()`: Invokes `ApiService.wipeUserData()`.
 - [`language_provider.dart`](file:///f:/JustUS/Flutter/lib/core/localization/language_provider.dart): Manages current `Locale`, reads/writes `app_language_code` in `SharedPreferences`, updates `LanguageHelper.setAppLocale()`.
@@ -150,8 +151,8 @@ The Profile & Settings subsystem crosses all architectural layers:
 - `public.user_profiles`: Holds profile attributes (`user_id`, `display_name`, `profile_pic_url`, `partnership_code`, `profile_onboarding_completed_at`, `created_at`, `updated_at`).
 
 ### Stored Procedures & RPCs
-- `profile_update_display_name(p_display_name text)`: `SECURITY INVOKER` RPC that updates only the authenticated caller's `user_profiles.display_name` (no-op if the profile row is missing; raises `API-VALIDATION-003` / SQLSTATE `42501` when the caller cannot be resolved). Revoked from `PUBLIC`/`anon`; granted to `authenticated`, `postgres`, `service_role`. The Flutter repository still writes `user_profiles` directly.
-- `profile_complete_onboarding(p_display_name text)`: `SECURITY INVOKER` RPC that calls `profile_update_display_name(p_display_name)` and then sets `user_profiles.profile_onboarding_completed_at = COALESCE(profile_onboarding_completed_at, now())` on the caller's row in the same transaction, so failures leave no partial completion and repeated calls preserve the original timestamp. Revoked from `PUBLIC`/`anon`; granted to `authenticated`, `postgres`, `service_role`. Not called by Flutter yet.
+- `profile_update_display_name(p_display_name text)`: `SECURITY INVOKER` RPC that updates only the authenticated caller's `user_profiles.display_name` (no-op if the profile row is missing; raises `API-VALIDATION-003` / SQLSTATE `42501` when the caller cannot be resolved). Revoked from `PUBLIC`/`anon`; granted to `authenticated`, `postgres`, `service_role`. Called by `UserRepository.updateDisplayName`.
+- `profile_complete_onboarding(p_display_name text)`: `SECURITY INVOKER` RPC that calls `profile_update_display_name(p_display_name)` and then sets `user_profiles.profile_onboarding_completed_at = COALESCE(profile_onboarding_completed_at, now())` on the caller's row in the same transaction, so failures leave no partial completion and repeated calls preserve the original timestamp. Revoked from `PUBLIC`/`anon`; granted to `authenticated`, `postgres`, `service_role`. Called by `UserRepository.completeProfileOnboarding`.
 - `debug_wipe_couple_data(p_user_id integer)`: Debug-only administrative stored procedure executing the per-couple data reset. It resolves the caller's `accepted` partnership, deletes that couple's shared rows and both members' user-scoped rows, and keeps the `partnerships` row; a caller with no accepted partnership clears only their own user-scoped rows. Pending/cancelled invitations are not a couple and are left untouched. Configured with `SECURITY DEFINER` and restricted execution rights (revoked from `PUBLIC`/`anon`/`authenticated`, granted to `postgres`/`service_role` only, invoked by the backend via `adminSupabase`).
 
 ---
@@ -281,10 +282,10 @@ The Profile & Settings subsystem crosses all architectural layers:
 - [`profile_state.dart`](file:///f:/JustUS/Flutter/lib/features/settings/profile_state.dart)
   - `loadProfile()`: Throttled fetch of user and partner profile data; `clear()` invalidates any load still in flight so its late result is discarded.
   - `uploadProfilePhoto()`: Uploads image file, updates local profile version (`saveProfilePicVersion`) and evicts the previous picture from the media cache (`MediaCacheService().invalidate`).
-  - `updateDisplayName()`: Updates `user_profiles.display_name`, refreshes in-memory model + `user_profile`/`username` caches.
+  - `updateDisplayName()`: Calls the `profile_update_display_name` RPC via `UserRepository.updateDisplayName`, refreshes in-memory model + `user_profile`/`username` caches.
   - `wipeAppData()`: Triggers backend wipe API, then clears local app cache + checkpoints + media file caches (`clearAppCache`, `CacheService.clearAll`, `MediaCacheService().clear`).
 - [`user_repository.dart`](file:///f:/JustUS/Flutter/lib/features/settings/user_repository.dart)
-  - `fetchProfile()`, `updateDisplayName()`, `uploadProfilePicture()`, `debugWipeData()`.
+  - `fetchProfile()`, `updateDisplayName()`, `completeProfileOnboarding()`, `uploadProfilePicture()`, `debugWipeData()`.
 - [`language_provider.dart`](file:///f:/JustUS/Flutter/lib/core/localization/language_provider.dart)
   - `loadSavedLocale()`, `setLanguageCode()`, `setLocale()`.
 - [`language_helper.dart`](file:///f:/JustUS/Flutter/lib/core/localization/language_helper.dart)

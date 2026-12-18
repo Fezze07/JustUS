@@ -15,6 +15,25 @@ class _MockFilter extends Mock
 
 class _MockMediaService extends Mock implements MediaService {}
 
+class _FakeRpc extends Mock implements sb.PostgrestFilterBuilder<dynamic> {
+  _FakeRpc(this.result);
+
+  final Object? result;
+
+  @override
+  Future<R> then<R>(
+    Function(Object? value) onValue, {
+    Function? onError,
+  }) async {
+    try {
+      return await onValue(result) as R;
+    } catch (error, stackTrace) {
+      if (onError == null) rethrow;
+      return onError(error, stackTrace) as R;
+    }
+  }
+}
+
 class _MockMaybeSingle extends Mock
     implements sb.PostgrestTransformBuilder<sb.PostgrestMap?> {
   _MockMaybeSingle(this.row);
@@ -167,4 +186,106 @@ void main() {
       'profile_pic_url, partnership_code, profile_onboarding_completed_at)',
     );
   });
+
+  test('updateDisplayName calls profile_update_display_name RPC', () async {
+    final client = _MockClient();
+    when(
+      () => client.rpc(
+        'profile_update_display_name',
+        params: {'p_display_name': 'Alexis'},
+      ),
+    ).thenAnswer((_) => _FakeRpc(null));
+
+    final result = await UserRepository(
+      sbClient: client,
+      mediaService: _MockMediaService(),
+    ).updateDisplayName('Alexis');
+
+    expect(result, isA<Success<void>>());
+    verify(
+      () => client.rpc(
+        'profile_update_display_name',
+        params: {'p_display_name': 'Alexis'},
+      ),
+    ).called(1);
+    verifyNever(() => client.from(any()));
+  });
+
+  test(
+    'completeProfileOnboarding calls profile_complete_onboarding RPC',
+    () async {
+      final client = _MockClient();
+      when(
+        () => client.rpc(
+          'profile_complete_onboarding',
+          params: {'p_display_name': 'Alexis'},
+        ),
+      ).thenAnswer((_) => _FakeRpc(null));
+
+      final result = await UserRepository(
+        sbClient: client,
+        mediaService: _MockMediaService(),
+      ).completeProfileOnboarding('Alexis');
+
+      expect(result, isA<Success<void>>());
+      verify(
+        () => client.rpc(
+          'profile_complete_onboarding',
+          params: {'p_display_name': 'Alexis'},
+        ),
+      ).called(1);
+      verifyNever(() => client.from(any()));
+    },
+  );
+
+  test('updateDisplayName surfaces RPC failures without success', () async {
+    final client = _MockClient();
+    when(
+      () => client.rpc(
+        'profile_update_display_name',
+        params: {'p_display_name': 'Alexis'},
+      ),
+    ).thenThrow(
+      const sb.PostgrestException(
+        message: 'API-VALIDATION-003: User not authenticated or invalid ID',
+        code: '42501',
+      ),
+    );
+
+    final result = await UserRepository(
+      sbClient: client,
+      mediaService: _MockMediaService(),
+    ).updateDisplayName('Alexis');
+
+    expect(result, isA<GenericError<void>>());
+    expect(result.isSuccess, isFalse);
+    verifyNever(() => client.from(any()));
+  });
+
+  test(
+    'completeProfileOnboarding surfaces RPC failures without success',
+    () async {
+      final client = _MockClient();
+      when(
+        () => client.rpc(
+          'profile_complete_onboarding',
+          params: {'p_display_name': 'Alexis'},
+        ),
+      ).thenThrow(
+        const sb.PostgrestException(
+          message: 'API-VALIDATION-003: User not authenticated or invalid ID',
+          code: '42501',
+        ),
+      );
+
+      final result = await UserRepository(
+        sbClient: client,
+        mediaService: _MockMediaService(),
+      ).completeProfileOnboarding('Alexis');
+
+      expect(result, isA<GenericError<void>>());
+      expect(result.isSuccess, isFalse);
+      verifyNever(() => client.from(any()));
+    },
+  );
 }

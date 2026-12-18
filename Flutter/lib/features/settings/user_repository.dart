@@ -50,11 +50,21 @@ class UserRepository extends BaseRepository {
   }
 
   Future<ResultWrapper<void>> updateDisplayName(String displayName) async {
-    return withUser((uid) async {
-      await sbClient
-          .from('user_profiles')
-          .update({'display_name': displayName})
-          .eq('user_id', uid);
+    return withUser((_) async {
+      await sbClient.rpc(
+        'profile_update_display_name',
+        params: {'p_display_name': displayName},
+      );
+    });
+  }
+
+  Future<ResultWrapper<void>> completeProfileOnboarding(
+      String displayName) async {
+    return withUser((_) async {
+      await sbClient.rpc(
+        'profile_complete_onboarding',
+        params: {'p_display_name': displayName},
+      );
     });
   }
 
