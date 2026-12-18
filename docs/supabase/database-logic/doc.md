@@ -161,6 +161,20 @@ This document provides a technical specification and analysis of all **Supabase-
 
 ---
 
+### `partnership_update_couple_emojis(p_partnership_id integer, p_couple_emojis text)`
+* **SQL Source:** `supabase/schemas/public/functions/partnership_update_couple_emojis.sql`
+* **Purpose:** Updates only the shared `couple_emojis` of an accepted partnership the caller belongs to.
+* **Security Context:** `SECURITY INVOKER`, `SET search_path TO 'public'`; RLS keeps the `UPDATE` scoped to the two members.
+  - **Execution Grants:** Revoked from `PUBLIC`, `anon`. Granted to `authenticated`, `postgres`, `service_role`.
+* **Inputs:** `p_partnership_id` (`integer`), `p_couple_emojis` (`text`).
+* **Outputs:** `void`.
+* **Tables Touched:** `public.partnerships` (UPDATE).
+* **Execution Conditions:** Resolves the caller with `public.user_current_id()`; a null id raises `API-VALIDATION-003` / SQLSTATE `42501`. Updates `couple_emojis` where `id = p_partnership_id`, `status = 'accepted'`, and the caller is `user_id_1` or `user_id_2`; zero matching rows raise `API-VALIDATION-007` / SQLSTATE `42501`. Membership, status, cancellation fields, dates and onboarding timestamps are not written (the table's `set_public_partnerships_updated_at` trigger still stamps `updated_at`).
+* **Caller:** none yet; granted to `authenticated` for shared couple-emoji updates.
+* **Side Effects:** Emits a `partnerships` UPDATE consumed by realtime handlers.
+
+---
+
 ### `debug_wipe_couple_data(p_user_id integer)`
 * **SQL Source:** `supabase/schemas/public/functions/debug_wipe_couple_data.sql`
 * **Purpose:** Developer-only per-couple cleanup procedure, invoked from the debug-build profile screen to reset test data. It resolves the caller's `accepted` partnership and permanently deletes that couple's shared content plus both members' user-scoped data; the `partnerships` row is kept, so the pair stays linked. A caller with no accepted partnership clears only their own user-scoped rows, and `pending`/`cancelled` invitations are left untouched. The `debug_` name prefix is deliberate — this is not a production account-deletion feature (10.17, see `docs/fixing-phase-log.md` § Item index).

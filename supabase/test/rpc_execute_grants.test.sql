@@ -76,7 +76,8 @@ DECLARE
     'public.mood_set(text)',
     'public.emoji_get_or_create(text)',
     'public.profile_update_display_name(text)',
-    'public.profile_complete_onboarding(text)'
+    'public.profile_complete_onboarding(text)',
+    'public.partnership_update_couple_emojis(integer, text)'
   ];
   v_sig text;
   v_denied text := '';
@@ -108,7 +109,8 @@ DECLARE
     'public.mood_set(text)',
     'public.emoji_get_or_create(text)',
     'public.profile_update_display_name(text)',
-    'public.profile_complete_onboarding(text)'
+    'public.profile_complete_onboarding(text)',
+    'public.partnership_update_couple_emojis(integer, text)'
   ];
   v_sig text;
   v_offend text := '';
