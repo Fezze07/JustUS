@@ -74,7 +74,8 @@ DECLARE
     'public.game_get_or_create_question(integer, text[])',
     'public.missyou_send()',
     'public.mood_set(text)',
-    'public.emoji_get_or_create(text)'
+    'public.emoji_get_or_create(text)',
+    'public.profile_update_display_name(text)'
   ];
   v_sig text;
   v_denied text := '';
@@ -104,7 +105,8 @@ DECLARE
     'public.game_get_or_create_question(integer, text[])',
     'public.missyou_send()',
     'public.mood_set(text)',
-    'public.emoji_get_or_create(text)'
+    'public.emoji_get_or_create(text)',
+    'public.profile_update_display_name(text)'
   ];
   v_sig text;
   v_offend text := '';

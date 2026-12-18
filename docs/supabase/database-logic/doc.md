@@ -215,6 +215,20 @@ This document provides a technical specification and analysis of all **Supabase-
 
 ---
 
+### `profile_update_display_name(p_display_name text)`
+* **SQL Source:** `supabase/schemas/public/functions/profile_update_display_name.sql`
+* **Purpose:** Updates only the authenticated caller's `user_profiles.display_name`.
+* **Security Context:** `SECURITY INVOKER`, `SET search_path TO 'public'`; the existing `profiles_update_self` RLS policy keeps the update scoped to the caller's row.
+  - **Execution Grants:** Revoked from `PUBLIC`, `anon`. Granted to `authenticated`, `postgres`, `service_role`.
+* **Inputs:** `p_display_name` (`text`).
+* **Outputs:** `void`.
+* **Tables Touched:** `public.user_profiles` (UPDATE).
+* **Execution Conditions:** Resolves the caller with `public.user_current_id()`; a null id raises `API-VALIDATION-003` / SQLSTATE `42501`. Updates `display_name` where `user_id = caller` only; missing profile row is a no-op. No other profile attribute is written by the function (the table's `set_public_user_profiles_updated_at` trigger still stamps `updated_at`).
+* **Caller:** none yet; granted to `authenticated` for client display-name updates.
+* **Side Effects:** Emits a `user_profiles` UPDATE consumed by realtime handlers.
+
+---
+
 ### `game_pick_question(p_partnership_id integer, p_locales text[])`
 * **SQL Source:** `supabase/schemas/public/functions/game_pick_question.sql`
 * **Purpose:** Returns one random `game_question_bank` row for a couple whose `question_code` the couple has not played yet. The one-row result replaces the old client-side "fetch the whole locale catalogue, then filter played codes" path, so the catalogue can grow past the PostgREST 1,000-row cap without hiding questions.
