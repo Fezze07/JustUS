@@ -90,6 +90,7 @@
     "public/functions/profile_complete_onboarding.sql",
     "public/functions/partnership_update_couple_emojis.sql",
     "public/functions/partnership_update_anniversary_date.sql",
+    "public/functions/partnership_complete_onboarding.sql",
     "_cluster/publications.sql"
   ],
   "profile": "supabase",
@@ -123,6 +124,7 @@
     "public/functions/partnership_accept.sql",
     "public/functions/partnership_cancel_accept.sql",
     "public/functions/partnership_cancel_revert.sql",
+    "public/functions/partnership_complete_onboarding.sql",
     "public/functions/partnership_expire_cancellations.sql",
     "public/functions/partnership_generate_code.sql",
     "public/functions/partnership_get_accepted_partner.sql",
