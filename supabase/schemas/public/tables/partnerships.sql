@@ -10,6 +10,8 @@ CREATE TABLE "public"."partnerships" (
   "cancel_requested_by" integer,
   "cancel_expires_at"   timestamp with time zone,
   "cancel_declined_at"  timestamp with time zone,
+  "couple_onboarding_user_1_completed_at" timestamp with time zone DEFAULT NULL,
+  "couple_onboarding_user_2_completed_at" timestamp with time zone DEFAULT NULL,
   CONSTRAINT "partnerships_pkey" PRIMARY KEY (id),
   CONSTRAINT "partnerships_user1_id_user2_id_key" UNIQUE (user_id_1, user_id_2),
   CONSTRAINT "partnerships_user_id_1_fkey" FOREIGN KEY (user_id_1) REFERENCES public.users(id) ON DELETE CASCADE,

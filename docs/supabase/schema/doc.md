@@ -74,6 +74,8 @@ This document presents the reverse-engineering analysis of the **Supabase Postgr
   - `cancel_requested_by`: `integer` (FK -> `users.id` ON DELETE CASCADE) — member who requested cancellation
   - `cancel_expires_at`: `timestamp with time zone` — request deadline; the row reverts to `accepted` when it passes
   - `cancel_declined_at`: `timestamp with time zone` — last partner decline, drives the 24h re-request cooldown
+  - `couple_onboarding_user_1_completed_at`: `timestamp with time zone` DEFAULT `NULL` — individual couple onboarding confirmation for `user_id_1`; preserved with the partnership row, NULL for new partnerships
+  - `couple_onboarding_user_2_completed_at`: `timestamp with time zone` DEFAULT `NULL` — individual couple onboarding confirmation for `user_id_2`; preserved with the partnership row, NULL for new partnerships
 - **Constraints:**
   - `partnerships_pkey` (PRIMARY KEY: `id`)
   - `partnerships_user_id_1_fkey` (FOREIGN KEY: `user_id_1` REFERENCES `users(id)` ON DELETE CASCADE)

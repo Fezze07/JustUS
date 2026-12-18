@@ -43,9 +43,9 @@
 - **Acceptance**: new column exists as nullable timestamptz with default NULL; changing/removing a partnership does not reset it; existing SQL tests still pass; remote schema matches the local schema file.
 
 ### 45.2 Add individual couple onboarding timestamps to `partnerships` (🟠 HIGH)
-- [ ] **Status: OPEN**
+- [x] **Status: ✅ FIXED (2026-12-18, on `dev`)** — Added `couple_onboarding_user_1_completed_at` and `couple_onboarding_user_2_completed_at` (`timestamp with time zone DEFAULT NULL`) to `public.partnerships` (`supabase/schemas/public/tables/partnerships.sql:13-14`), mapped to `user_id_1`/`user_id_2`, with no shared timestamp and no backfill. Documented in `docs/supabase/schema/doc.md:77-78` and `docs/features/partnership/doc.md:61`. Applied to the linked remote Supabase project (`lkzkeczogxttloflskex`) with `npx -y supabase@3.6.0 db query --remote --yes --file ...` · **Verification**: remote `information_schema.columns` query returned both columns as nullable `timestamp with time zone` with `column_default=null` and returned no third shared timestamp; `node scripts/db/generate_pgdelta_manifest.js --check` → `pgdelta manifest is up to date` · **Residual**: no backfill intentionally (no real users); existing SQL test suite not executed locally, behavioral/default/restore/delete assertions tracked in 45.9.
 - **Sources**: `onboarding_implementations.md` §2.2, §12 (item 45.1).
-- **Files**: `supabase/schemas/public/tables/partnerships.sql:1-20`.
+- **Files**: `supabase/schemas/public/tables/partnerships.sql:1-22`.
 - **Defect**: `partnerships` has no per-partner onboarding completion timestamps, so the system cannot identify which partner confirmed the shared values.
 - **Fix**:
   1. Add `couple_onboarding_user_1_completed_at TIMESTAMPTZ NULL DEFAULT NULL` and `couple_onboarding_user_2_completed_at TIMESTAMPTZ NULL DEFAULT NULL`.
