@@ -421,3 +421,142 @@
   2. Run `flutter analyze`, all focused tests and the full `flutter test` suite.
   3. Run/verify end-to-end: A completes personal + couple onboarding on day 1; B offline logs in next day, completes personal if needed, sees prefilled shared values and the partner-completed message, confirms, sees Success; A online receives realtime updates; logout/login does not repeat completed stages; restored partnership keeps timestamps; new partnership starts NULL; direct route entry cannot skip onboarding; Success buttons open Drive/Mood/Homepage tabs. Label live device/Supabase verification `Unverified — needs linked Supabase credentials and a device/emulator` until executed.
 - **Acceptance**: schema applied remotely and SQL tests pass; `flutter analyze` clean; full `flutter test` passes; recorded manual/automated E2E results confirm every scenario above (or the unverified items are explicitly listed with the missing prerequisite).
+
+---
+
+# Phase 46 — Pre-launch APK Auto-Update (launch gate)
+
+> Source plan: `update_implementations.md` §§1–5 and "Architettura finale desiderata". Phase 45 already tracks onboarding; this phase is the pre-launch release and in-app update work from that plan.
+>
+> Suggested order: release metadata and workflow (46.1–46.2) → startup check (46.3) → download/SHA-256/installer (46.4–46.6) → mandatory gate and dedupe (46.7) → Flutter tests (46.8) → real-device E2E (46.9–46.10) → docs (46.11). Items 46.9–46.10 are launch gates and must run on a physical Android device, not only in CI.
+>
+> Already verified in current tree (keep, do not re-raise): build-number comparison already exists (`update_service.dart:27-28,52-62`); the release workflow already verifies the signer certificate, versionCode and versionName (`release-android.yml:162-191`), publishes `justus.apk` and checks the release asset before updating metadata (`release-android.yml:273-310`), validates `min_build <= build` and the `dev` branch (`scripts/release/release-android.js:10-14,31-48`), and writes `app_version.json` atomically with read-back (`scripts/release/update-app-version-remote.js:102-130`).
+
+### 46.1 Include APK SHA-256 in release metadata, server API and Flutter model (🟠 HIGH)
+- [x] **Status: ✅ FIXED (2026-12-18, on `dev`)** — Final release metadata now requires a lowercase 64-hex `sha256` (`scripts/release/release-android.js:74-79,126-183`, `scripts/release/update-app-version-remote.js:4-14,75-80`); the workflow hashes `dist/justus.apk`, uploads the digest artifact, merges it into metadata before publication, and verifies the uploaded release asset digest before the remote metadata update (`.github/workflows/release-android.yml:192-196,217-221,247-257,302-310`); the backend rejects missing/malformed hashes and exposes `sha256` (`Backend/services/versionService.js:9-17,58-67`), and `AppVersionResponse` parses it (`Flutter/lib/core/version/version_models.dart:12-32`). The pre-build `validate` artifact stays six-field and is completed in `publish`; Flutter still only parses the hash until 46.5 enforces it before install. · **Verification**: `node --test scripts/release/release-android.test.js scripts/release/sentry-backend-release.test.js` (25 pass), `cd Backend && npm test` (461 pass; lint 0 errors / 4 pre-existing warnings), `flutter analyze` (clean), `flutter test` (989 pass), workflow YAML parsed. · **Residual**: the real GitHub release/asset/SSH metadata write remains `Unverified — needs GitHub repo secrets/variables, release keystore, SSH host and reachable server` until 46.2; checksum verification before install is tracked in 46.5; docs update remains in 46.11.
+- **Sources**: `update_implementations.md:26,32-37,58-86` (§3 integrity, §4, architecture).
+- **Files**: `.github/workflows/release-android.yml:155-191,245-310`; `scripts/release/release-android.js:91-107`; `scripts/release/update-app-version-remote.js:4-11,66-71`; `scripts/release/release-android.test.js`; `Backend/services/versionService.js:34-55`; `Flutter/lib/core/version/version_models.dart:5-31`.
+- **Defect**: release metadata has only version/build/min_build/force_update/apk_url/changelog; no `sha256` exists in `buildMetadata` (`release-android.js:91-107`), the remote writer whitelist (`update-app-version-remote.js:4-11`), the backend response (`versionService.js:48-55`) or the Flutter model (`version_models.dart:5-31`). The app cannot verify downloaded APK integrity.
+- **Fix**:
+  1. In the build job compute the lowercase SHA-256 of `dist/justus.apk` and upload it as an artifact. Because `validate` runs before the APK exists, inject/merge `sha256` into `release-metadata/app_version.json` in `publish` after the APK is built, then re-verify the uploaded release asset hash before updating the server.
+  2. Require `sha256` (`^[0-9a-f]{64}$`) in `update-app-version-remote.js` REQUIRED_KEYS/validation, in `release-android.js` metadata validation, and in `Backend/services/versionService.js`; reject old metadata without it.
+  3. Add `sha256` to `AppVersionResponse` (`fromJson`); missing/malformed values fail closed in the Flutter update flow before any install (46.5).
+  4. Extend `scripts/release/release-android.test.js` and backend tests for valid/missing/malformed `sha256`.
+- **Acceptance**: release metadata contains `sha256` equal to `sha256sum dist/justus.apk` and the uploaded asset digest; `GET /api/v1/app-version` exposes it; remote metadata update rejects missing/malformed hash; Flutter parses it; release and backend tests pass. `Unverified — needs GitHub release run and server` for the real workflow/remote step until 46.2/46.9 run.
+
+### 46.2 Harden and execute the release workflow preflight (🟠 HIGH)
+- [ ] **Status: OPEN**
+- **Sources**: `update_implementations.md:7-11,86` (§1 and final consideration).
+- **Files**: `.github/workflows/release-android.yml:3-17,44-63,155-191,245-310`; `scripts/release/release-android.js`; `scripts/release/validate-release-signing.sh`; `README.md:178-185`.
+- **Defect**: the workflow verifies signer certificate, versionCode and versionName (`release-android.yml:177-190`) but never asserts the APK package/applicationId is `com.fezze.justus`; repository evidence does not prove the required signing/SSH secrets and variables are configured or that the published APK installs (the workflow is manual `workflow_dispatch`, `:3-17`). A wrong package or missing secret could break updates after a green build.
+- **Fix**:
+  1. Extend `Verify release APK signing and identity` to assert `aapt dump badging` reports package `com.fezze.justus` in addition to the existing signer digest, versionCode and versionName checks; fail on mismatch. Keep `Flutter/android/app/build.gradle.kts:21,26,29-30` as the identity/version source.
+  2. Verify required secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `SENTRY_AUTH_TOKEN`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, `SSH_HOST`, `SSH_PORT`, `SSH_USER`, `JUSTUS_DATA_DIR`) and variables (`SENTRY_ORG`, `SENTRY_FLUTTER_PROJECT`, `SENTRY_BACKEND_PROJECT`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `TURNSTILE_PUB_SITE_KEY`) with `gh secret list`/`gh variable list` (names only, never values), matching `README.md:185`.
+  3. Run `workflow_dispatch` from `dev` with the updated workflow (after 46.1) and confirm release creation, asset verification, SHA-256 check and remote metadata write in order; keep existing `min_build`/branch/idempotent-tag/atomic-write safeguards.
+- **Acceptance**: workflow run from `dev` passes validate/checks/build/publish; `aapt dump badging justus.apk` shows package `com.fezze.justus`, expected versionCode/versionName and the configured keystore certificate; missing/invalid secret fails before publication; remote metadata updates only after release asset URL and SHA-256 checks pass; `node --test scripts/release/release-android.test.js` passes. `Unverified — needs GitHub repo secrets/variables, release keystore, SSH host and a real Android device`.
+
+### 46.3 Move the automatic update check into the app startup flow (🔴 CRITICAL)
+- [ ] **Status: OPEN**
+- **Sources**: `update_implementations.md:13-20,74-76` (§2 and architecture).
+- **Files**: `Flutter/lib/features/auth/screens/splash_screen.dart:18-51`; `Flutter/lib/features/home/screens/homepage_screen.dart:26-27,42-51`; `Flutter/lib/core/version/update_service.dart:22-67`; `Flutter/lib/features/settings/screens/profile_screen.dart:45-53`; `Flutter/test/version_update_test.dart:663-700`.
+- **Defect**: the only automatic check runs in `HomepageScreen.initState` (`homepage_screen.dart:45-50`) once per Homepage lifecycle; users routed to login, partner/invite, onboarding or other non-home surfaces never check for updates. Checking must happen on every cold start before post-auth navigation, not depend on reaching Homepage. Current build-number comparison (`packageInfo.buildNumber` vs `versionInfo.build`, `update_service.dart:27-28,52-62`) and silent return on network failure (`:37-43`) must be preserved.
+- **Fix**:
+  1. Run one startup update check from the splash/bootstrap path before `AuthNavigationUtils.determinePostAuthRouteName`/`pushReplacementNamed` (`splash_screen.dart:35-51`) for every cold launch and every post-auth destination. Remove the automatic check from `HomepageScreen` (`homepage_screen.dart:26-27,42-51`).
+  2. Use one app-scoped update coordinator for startup and manual checks, guarding repeated startup calls/rebuilds; keep `showNoUpdateToast` semantics for the manual Profile trigger. Do not block indefinitely while fetching; on timeout/network error/invalid metadata continue to the normal auth route without crash and without showing a mandatory gate, reporting an error only for manual checks.
+  3. Keep build-number comparison (`localBuild` vs `serverBuild`, `min_build`), never compare version strings as the decision, and keep the `kIsWeb` no-op.
+- **Acceptance**: cold start on login/partner/onboarding/main paths calls `GET /api/v1/app-version` once before navigation; every new app launch checks again; server offline/5xx/invalid JSON does not crash, hang or force onboarding; newer build with equal/greater textual version is detected by build number; manual Profile check still reports "up to date"/network error; focused tests cover startup timing and failures (update source-scan assertions at `version_update_test.dart:663-700`).
+
+### 46.4 Download APK inside the app with progress and retry (🔴 CRITICAL)
+- [ ] **Status: OPEN**
+- **Sources**: `update_implementations.md:22-25,74-84` (§3 and architecture).
+- **Files**: `Flutter/lib/core/version/update_service.dart:111-137`; new downloader/service under `Flutter/lib/core/version/` and download UI; `Flutter/lib/core/localization/intl_en.arb:290-297`, `Flutter/lib/core/localization/intl_it.arb:320-327`; `Flutter/pubspec.yaml:24,39` (`http`, `path_provider` already present).
+- **Defect**: "Update now" calls `_launchUpdateUrl`, which opens `apk_url` in the external browser via `url_launcher` (`update_service.dart:111-137`); there is no in-app HTTP download, progress (percent/received/total), temporary-file lifecycle or retryable error UI.
+- **Fix**:
+  1. Implement in-app streaming download using existing `http` + `path_provider` into a private temporary/cache file; handle HTTP errors, unknown content length (indeterminate progress), timeouts, cancellation/disposal and partial-file cleanup; reject non-HTTPS or malformed URLs.
+  2. Replace the external-browser action with a single-instance download flow showing percent plus downloaded/total bytes, disabling duplicate taps, and showing a localized error with Retry on failure. Do not open a browser for the APK; keep the update dialog/gate alive during download/install.
+  3. Add localized strings to both ARB files and regenerate localizations.
+- **Acceptance**: tapping Update now downloads `justus.apk` inside the app; UI shows percent/received/total bytes progressively; HTTP/network failure shows a retryable error without crash or browser launch; no APK download path calls `launchUrl`/external application; fake-`http.Client` tests cover progress, unknown length, failure and retry.
+
+### 46.5 Verify downloaded APK SHA-256 before allowing installation (🔴 CRITICAL)
+- [ ] **Status: OPEN**
+- **Sources**: `update_implementations.md:26,72,78-84` (§3 integrity and architecture).
+- **Files**: `Flutter/lib/core/version/version_models.dart:5-31`; `Flutter/lib/core/version/update_service.dart`; downloader from 46.4; `Flutter/pubspec.yaml:49` (`crypto` already present).
+- **Dependencies**: 46.1, 46.4.
+- **Defect**: `AppVersionResponse` has no checksum field and the update flow never hashes the downloaded file; it launches the URL directly (`update_service.dart:111-137`). A corrupted or tampered APK would be offered to the installer.
+- **Fix**:
+  1. Parse `sha256` into `AppVersionResponse` from 46.1 and fail closed when metadata has no valid 64-hex hash (show retryable error, never invoke installer).
+  2. After download, compute the file's SHA-256 (chunked hashing via existing `crypto`/`dart:io`) and compare lowercase hex with metadata before any install call; on mismatch delete the file, do not install and show a clear retryable error.
+  3. Ensure the installer bridge (46.6) only accepts paths that passed verification.
+- **Acceptance**: unit tests prove matching hash reaches the installer boundary; mismatched hash or missing/malformed metadata hash aborts, deletes/blocks the file and shows an error; corrupted-APK device test in 46.10 blocks install visibly; normal download installs only after hash match.
+
+### 46.6 Integrate Android package installer and unknown-sources permission flow (🔴 CRITICAL)
+- [ ] **Status: OPEN**
+- **Sources**: `update_implementations.md:27-30,78-84` (§3 installation and architecture).
+- **Files**: `Flutter/android/app/src/main/AndroidManifest.xml:1-9`; `Flutter/android/app/src/main/kotlin/com/fezze/justus/MainActivity.kt:1-5`; new `Flutter/android/app/src/main/res/xml/apk_file_paths.xml`; new Flutter platform-channel installer service; `Flutter/lib/core/version/update_service.dart` and download UI from 46.4.
+- **Dependencies**: 46.4, 46.5.
+- **Defect**: the manifest declares only `INTERNET`/`POST_NOTIFICATIONS` (`AndroidManifest.xml:1-4`) with no `REQUEST_INSTALL_PACKAGES`, `FileProvider` or install intent; `MainActivity` is a bare `FlutterActivity` (`MainActivity.kt:1-5`). Android cannot install the downloaded APK, and there is no unknown-sources permission or installer-failure handling.
+- **Fix**:
+  1. Add `REQUEST_INSTALL_PACKAGES` to the manifest and configure `androidx.core.content.FileProvider` with an authority unique to `com.fezze.justus` and `apk_file_paths.xml` exposing only the download directory.
+  2. Add a platform channel in `MainActivity.kt` to check install permission, open unknown-sources settings for JustUS, and launch the system package installer with a FileProvider URI (`ACTION_VIEW`, type `application/vnd.android.package-archive`, `FLAG_GRANT_READ_URI_PERMISSION`, or a PackageInstaller session). Handle API 24–25 global unknown sources and Android 8+ `canRequestPackageInstalls`/`ACTION_MANAGE_UNKNOWN_APP_SOURCES`, re-checking permission when returning to the app.
+  3. If permission is missing, explain why and open settings, proceeding to install once granted. On denied permission, user cancel, invalid APK or installer failure, keep the app usable with a localized error and retry. Keep applicationId `com.fezze.justus` and the same signing certificate (`build.gradle.kts:21,26`) so updates preserve data; do not clear session/tokens on update.
+- **Acceptance**: on a real device (46.10) a verified APK triggers unknown-sources flow when needed then the system installer; granting installs the update; denying/cancel/failure returns a clear retryable error; mocked platform-channel tests cover permission granted/denied and install failure; relaunch keeps the existing logged-in session/data.
+
+### 46.7 Enforce mandatory updates app-wide and suppress duplicate prompts (🔴 CRITICAL)
+- [ ] **Status: OPEN**
+- **Sources**: `update_implementations.md:32-37,80-84` (§4 and architecture).
+- **Files**: `Flutter/lib/core/version/update_service.dart:20-25,54-66,69-128`; `Flutter/lib/features/home/screens/homepage_screen.dart:26-27,42-51`; `Flutter/lib/features/settings/screens/profile_screen.dart:45-53,363-380`; startup coordinator from 46.3.
+- **Dependencies**: 46.3, 46.4, 46.5, 46.6.
+- **Defect**: `mandatory = forceUpdate || localBuild < minBuild` exists (`update_service.dart:61-62`), but its dialog is only shown from HomepageScreen after initialization (`homepage_screen.dart:42-51`) and overlays only that route; login/partner/onboarding routes remain usable without seeing it. `_isDialogShowing` is per-instance (`update_service.dart:20,74`) and never resets for mandatory dialogs (`:125-127`), while `ProfileScreen._checkUpdate` creates a fresh `UpdateService()` each time (`profile_screen.dart:49,379`), so startup and manual checks can nest/duplicate prompts.
+- **Fix**:
+  1. Move prompt state into the single app-root update coordinator from 46.3: one in-flight check and at most one dialog/gate at a time across startup, navigation and Profile manual checks; use the coordinator in `ProfileScreen` instead of new `UpdateService()` instances (adjust source-scan tests).
+  2. For `force_update == true` or `localBuild < min_build` when a newer build exists, show a root-level non-dismissible gate that blocks every route (login, partner, onboarding, main, deep links) with only the update action: no Later, no back/barrier dismissal, no route bypass on relaunch while required. For optional updates keep Later, which closes the prompt and lets the user continue.
+  3. Preserve decision semantics: no prompt when `localBuild >= serverBuild`; mandatory when `forceUpdate` or `localBuild < minBuild`; compare build numbers only. Prevent concurrent manual checks or route replacement from bypassing the gate.
+- **Acceptance**: widget tests with forced metadata block every entry route and ignore back/barrier; optional update can be dismissed with Later and the app continues; `min_build` blocks old builds and not new ones; startup + Profile manual check together shows exactly one dialog; no duplicate dialog remains after Retry/close; update existing `version_update_test.dart` expectations for the shared coordinator.
+
+### 46.8 Add/update Flutter tests for the complete update flow (🟠 HIGH)
+- [ ] **Status: OPEN**
+- **Sources**: `update_implementations.md:17-20,34-37,74-86`.
+- **Files**: `Flutter/test/version_update_test.dart:69-160,284-410,439-700`; new/extended tests for downloader, installer channel and startup/gate coordinator.
+- **Dependencies**: 46.3–46.7.
+- **Defect**: current tests cover payload parsing, the mandatory truth table, dialog dismissal and old `url_launcher` external-link behavior (`version_update_test.dart:521-551`), but there is no coverage for startup ordering, network-failure non-blocking across routes, app-wide mandatory gate/dedupe, streaming download progress/retry, SHA-256 failure or Android permission/installer branches; old source-scan tests assert Homepage/Profile call sites (`:663-700`) and will break after moving to the coordinator.
+- **Fix**:
+  1. Add startup tests proving one check per cold launch before navigation for login/partner/onboarding/main destinations, and offline/error paths complete navigation without crash or gate.
+  2. Add single-coordinator/dedupe, forced vs optional and `min_build` tests across routes; update old external-launch expectations to verified download/install behavior.
+  3. Add fake-HTTP download tests (progress, unknown length, failure, retry, partial cleanup), SHA-256 match/mismatch/missing tests, and mocked MethodChannel tests for permission granted/denied, installer success/failure/cancel.
+- **Acceptance**: `flutter test` passes including all new tests; no test expects `url_launcher`/external browser for APK download; tests fail if startup check returns to Homepage, mandatory gate becomes dismissible/bypassable, checksum verification is skipped or duplicate prompts return.
+
+### 46.9 Real-device E2E: startup check, optional/forced updates and offline behavior (🔴 CRITICAL — launch gate)
+- [ ] **Status: OPEN**
+- **Sources**: `update_implementations.md:39-56` (§5 rows: Prima installazione, Nessuna nuova versione, Nuova versione disponibile, Aggiornamento facoltativo, Aggiornamento obbligatorio, Server temporaneamente offline).
+- **Files**: signed release artifacts from 46.2/46.4–46.7; `app_version.json` on the live server; physical Android device.
+- **Dependencies**: 46.2, 46.3, 46.7.
+- **Defect**: there is no executed proof that a newly installed signed release APK follows the startup/update decision matrix on a real device; CI/tests cannot prove device, installer and network behavior.
+- **Fix**:
+  1. Install the signed release APK (build N) as a first installation on a physical Android device and verify normal login/main access when `app_version.json` advertises no newer build.
+  2. Publish metadata for N+1 with `force_update=false`, `min_build<=N`: verify the update dialog appears before normal navigation and Later allows continued use. Publish `force_update=true` (and separately `min_build=N+1`): verify every route is blocked and no skip/back bypass exists.
+  3. Put the device offline/stop the test server and launch: verify no crash, no hang, normal login/home access and no false mandatory update. Restore server and verify the next launch checks again.
+  4. Record device/model, Android version, installed build, metadata values and observed outcomes in this item's status line.
+- **Acceptance**: every listed row passes on the physical device with recorded evidence; first installation installs correctly, optional can be skipped, mandatory/min_build cannot be bypassed, offline causes no crash. `Unverified — needs a real Android device, signed release APK, GitHub release and reachable server/SSH` until executed.
+
+### 46.10 Real-device E2E: in-app download, checksum rejection, upgrade and session/data retention (🔴 CRITICAL — launch gate)
+- [ ] **Status: OPEN**
+- **Sources**: `update_implementations.md:45-56,86` (§5 rows: Download APK, APK con checksum errato, Installazione nuova versione, Riavvio applicazione; §3 and final consideration).
+- **Files**: release APK builds N and N+1 signed with the same keystore/applicationId `com.fezze.justus`; `app_version.json` with `sha256`; physical Android device.
+- **Dependencies**: 46.1, 46.2, 46.4, 46.5, 46.6, 46.9.
+- **Defect**: there is no executed proof that the app downloads internally, verifies SHA-256, invokes Android's installer and upgrades an existing installation without losing session/data; corrupt-APK and installer-failure paths are unverified on device.
+- **Fix**:
+  1. From build N installed and logged in, publish build N+1 metadata with matching `sha256`; tap Update now; verify in-app progress (percent/bytes), SHA-256 verification, unknown-sources flow if applicable, system installer completion and relaunch on build N+1 with session/local data intact.
+  2. Test rejection: serve a tampered/corrupted APK or wrong `sha256`; verify the app refuses to install with a clear error and retry. Test installer cancel/failure on device and verify clear error/retry.
+  3. Verify both APKs have package `com.fezze.justus`, the same signing certificate digest and expected versionCode/versionName; verify first install from the published APK also works. Record results in the status line.
+- **Acceptance**: all listed rows pass on the physical device: first install works, in-app download completes with progress, bad checksum blocks installation, upgrade installs N+1, relaunch preserves login/session/local data, failure paths show retryable messages. `Unverified — needs a real Android device, two signed release builds with the same keystore, GitHub release and reachable server/SSH` until executed.
+
+### 46.11 Update user/architecture/release docs for the APK update behavior (🟢 LOW)
+- [ ] **Status: OPEN**
+- **Sources**: `update_implementations.md:58-86`.
+- **Files**: `README.md:178-185`; `docs/features/miss-you/doc.md:230-237,264-265`; `docs/features/profile-settings/doc.md:133,340-341`; `docs/app/architecture/doc.md:175,419-422,563`; `docs/backend/api-architecture/doc.md:171-172` (only files whose behavior changed).
+- **Dependencies**: 46.1–46.10.
+- **Defect**: docs describe the pre-launch implementation: automatic check only on `HomepageScreen` with `_updateChecked`, Update now launching the APK URL via `url_launcher`, and `app_version.json` without SHA-256; these become false once 46.1–46.7 land.
+- **Fix**:
+  1. Update docs to describe current behavior: startup check before navigation, app-wide mandatory/optional gate, in-app download progress, SHA-256 verification, Android installer/permissions/session retention, and release metadata `sha256` plus package-name verification.
+  2. Remove stale statements about Homepage-only checking and external-browser APK launch; do not add history/status notes.
+- **Acceptance**: grep for old claims (Homepage automatic check, `url_launcher` APK launch, metadata field list without `sha256`) returns no stale matches; docs match live code and links/sections remain valid.

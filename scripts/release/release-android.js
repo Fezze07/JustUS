@@ -6,6 +6,16 @@ const { spawnSync } = require("child_process");
 const ROOT_DIR = path.resolve(__dirname, "..", "..");
 const VERSION_PATTERN = /^([0-9]+)\.([0-9]+)\.([0-9]+)\+([0-9]+)$/;
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const METADATA_KEYS = [
+  "version",
+  "build",
+  "min_build",
+  "force_update",
+  "apk_url",
+  "changelog",
+  "sha256",
+];
 
 function validateBranch(ref) {
   if (ref !== "refs/heads/dev" && ref !== "dev") {
@@ -61,6 +71,13 @@ function validateChangelog(value) {
   return value;
 }
 
+function parseSha256(value) {
+  if (typeof value !== "string" || !SHA256_PATTERN.test(value)) {
+    throw new Error("sha256 must be a lowercase 64-character hexadecimal hash");
+  }
+  return value;
+}
+
 function validateInputs({ minBuild, forceUpdate, changelog, buildNumber }) {
   return {
     minBuild: parseMinBuild(minBuild, buildNumber),
@@ -104,6 +121,65 @@ function buildMetadata({
     apk_url: apkUrl,
     changelog,
   };
+}
+
+function validateMetadata(metadata) {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+    throw new Error("metadata must be a JSON object");
+  }
+  const keys = Object.keys(metadata);
+  for (const key of METADATA_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(metadata, key)) {
+      throw new Error(`metadata missing field ${key}`);
+    }
+  }
+  const extra = keys.filter((key) => !METADATA_KEYS.includes(key));
+  if (extra.length > 0) {
+    throw new Error(`metadata has unexpected fields: ${extra.join(", ")}`);
+  }
+  if (typeof metadata.version !== "string" || metadata.version.trim() === "") {
+    throw new Error("version must be a non-empty string");
+  }
+  if (!Number.isSafeInteger(metadata.build) || metadata.build < 0) {
+    throw new Error("build must be a non-negative integer number");
+  }
+  if (
+    !Number.isSafeInteger(metadata.min_build) ||
+    metadata.min_build < 0 ||
+    metadata.min_build > metadata.build
+  ) {
+    throw new Error("min_build must be a non-negative integer not exceeding build");
+  }
+  if (typeof metadata.force_update !== "boolean") {
+    throw new Error("force_update must be a boolean");
+  }
+  if (typeof metadata.apk_url !== "string") {
+    throw new Error("apk_url must be a non-empty string");
+  }
+  let apkUrl;
+  try {
+    apkUrl = new URL(metadata.apk_url);
+  } catch (error) {
+    throw new Error("apk_url must be a valid URL");
+  }
+  if (apkUrl.protocol !== "https:" || !apkUrl.pathname.endsWith("/justus.apk")) {
+    throw new Error("apk_url must be an https URL ending in /justus.apk");
+  }
+  if (
+    typeof metadata.changelog !== "string" ||
+    metadata.changelog.trim() === ""
+  ) {
+    throw new Error("changelog must be a non-empty string");
+  }
+  parseSha256(metadata.sha256);
+  return metadata;
+}
+
+function attachSha256(metadata, sha256) {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+    throw new Error("metadata must be a JSON object");
+  }
+  return validateMetadata({ ...metadata, sha256: parseSha256(sha256) });
 }
 
 function validateRelease({
@@ -295,8 +371,20 @@ function runPayloadCli(args) {
   if (!dataDir) {
     throw new Error("JUSTUS_DATA_DIR is required");
   }
-  const metadata = JSON.parse(fs.readFileSync(metadataPath, "utf8"));
+  const metadata = validateMetadata(
+    JSON.parse(fs.readFileSync(metadataPath, "utf8")),
+  );
   process.stdout.write(JSON.stringify({ dataDir, metadata }));
+}
+
+function runAttachSha256Cli(args) {
+  const [metadataPath, sha256] = args;
+  if (!metadataPath) {
+    throw new Error("Missing metadata path");
+  }
+  const metadata = JSON.parse(fs.readFileSync(metadataPath, "utf8"));
+  const updated = attachSha256(metadata, sha256);
+  fs.writeFileSync(metadataPath, `${JSON.stringify(updated, null, 2)}\n`);
 }
 
 function main() {
@@ -304,6 +392,7 @@ function main() {
   if (command === "validate") return runValidateCli(args);
   if (command === "check-tag") return runCheckTagCli();
   if (command === "payload") return runPayloadCli(args);
+  if (command === "attach-sha256") return runAttachSha256Cli(args);
   throw new Error(`Unknown command '${command || ""}'`);
 }
 
@@ -322,12 +411,15 @@ module.exports = {
   parseMinBuild,
   parseForceUpdate,
   validateChangelog,
+  parseSha256,
   validateInputs,
   tagFor,
   sentryReleaseFor,
   sentryDistFor,
   apkUrlFor,
   buildMetadata,
+  validateMetadata,
+  attachSha256,
   validateRelease,
   evaluateExistingTag,
   checkTag,

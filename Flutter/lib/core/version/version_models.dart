@@ -9,6 +9,7 @@ class AppVersionResponse {
   final bool forceUpdate;
   final String apkUrl;
   final String changelog;
+  final String sha256;
 
   AppVersionResponse({
     required this.version,
@@ -17,6 +18,7 @@ class AppVersionResponse {
     required this.forceUpdate,
     required this.apkUrl,
     required this.changelog,
+    required this.sha256,
   });
 
   factory AppVersionResponse.fromJson(Map<String, dynamic> json) {
@@ -27,6 +29,7 @@ class AppVersionResponse {
       forceUpdate: json['force_update'] == true,
       apkUrl: (json['apk_url'] as String?) ?? '',
       changelog: (json['changelog'] as String?) ?? '',
+      sha256: (json['sha256'] as String?) ?? '',
     );
   }
 }

@@ -189,6 +189,11 @@ jobs:
           echo "$badging" | grep -q "versionCode='$BUILD_NUMBER'"
           echo "$badging" | grep -q "versionName='$VERSION_NAME'"
           echo "Verified release APK: version=$VERSION_NAME build=$BUILD_NUMBER"
+      - name: Compute APK SHA-256
+        run: |
+          set -euo pipefail
+          sha256sum dist/justus.apk | awk '{print $1}' > dist/justus.apk.sha256
+          cat dist/justus.apk.sha256
       - name: Upload Sentry Flutter release artifacts
         working-directory: Flutter
         env:
@@ -208,6 +213,11 @@ jobs:
         with:
           name: justus-apk
           path: dist/justus.apk
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: justus-apk-sha256
+          path: dist/justus.apk.sha256
           retention-days: 1
       - name: Clean temporary credentials
         if: always()
@@ -234,6 +244,17 @@ jobs:
         with:
           name: justus-apk
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: justus-apk-sha256
+          path: sha256
+      - name: Attach APK SHA-256 to release metadata
+        run: |
+          set -euo pipefail
+          expected="$(tr -d '[:space:]' < sha256/justus.apk.sha256)"
+          actual="$(sha256sum dist/justus.apk | awk '{print $1}')"
+          test "$expected" = "$actual"
+          node scripts/release/release-android.js attach-sha256 release-metadata/app_version.json "$expected"
       - name: Check tag and release idempotency
         id: tagcheck
         env:
@@ -278,8 +299,15 @@ jobs:
             */justus.apk) ;;
             *) exit 1 ;;
           esac
-          curl --fail --location --silent --show-error --range 0-0 --output /dev/null "$asset_url"
-          echo "Published justus.apk at $asset_url"
+          published="$RUNNER_TEMP/published-justus.apk"
+          trap 'rm -f "$published"' EXIT
+          curl --fail --location --silent --show-error --output "$published" "$asset_url"
+          published_sha256="$(sha256sum "$published" | awk '{print $1}')"
+          metadata_sha256="$(node -e 'const fs=require("fs"); process.stdout.write(JSON.parse(fs.readFileSync("release-metadata/app_version.json", "utf8")).sha256);')"
+          test "$published_sha256" = "$metadata_sha256"
+          rm -f "$published"
+          trap - EXIT
+          echo "Published justus.apk at $asset_url (sha256 $published_sha256)"
       - name: Atomically update server version metadata
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}

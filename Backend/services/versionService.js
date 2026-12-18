@@ -6,6 +6,16 @@ const { AppError, env } = require("../all_imports");
 const DATA_DIR = env.dataDir;
 const VERSION_FILE = path.join(DATA_DIR, "versions", "app_version.json");
 
+function requireSha256(value) {
+  if (typeof value !== "string" || !/^[0-9a-f]{64}$/.test(value)) {
+    throw new AppError({
+      errorKey: "DB_NOT_FOUND_001",
+      message: "Checksum versione app non valido",
+    });
+  }
+  return value;
+}
+
 async function getLatestAppVersion() {
   let rawData;
 
@@ -45,6 +55,8 @@ async function getLatestAppVersion() {
     });
   }
 
+  const sha256 = requireSha256(parsed.sha256);
+
   return {
     version: parsed.version,
     build: parsed.build,
@@ -52,6 +64,7 @@ async function getLatestAppVersion() {
     force_update: parsed.force_update === true,
     apk_url: parsed.apk_url,
     changelog: parsed.changelog || "",
+    sha256,
   };
 }
 

@@ -11,12 +11,15 @@ const {
   parseMinBuild,
   parseForceUpdate,
   validateChangelog,
+  parseSha256,
   validateInputs,
   tagFor,
   sentryReleaseFor,
   sentryDistFor,
   apkUrlFor,
   buildMetadata,
+  validateMetadata,
+  attachSha256,
   validateRelease,
   evaluateExistingTag,
   checkTag,
@@ -27,6 +30,7 @@ const RELEASE_SCRIPT = path.join(__dirname, "release-android.js");
 const REMOTE_SCRIPT = path.join(__dirname, "update-app-version-remote.js");
 const REPO = "Fezze07/JustUS";
 const PUBSPEC = "name: justus\nversion: 1.0.1+2\n";
+const SHA256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 function validInput(overrides = {}) {
   return {
@@ -48,6 +52,7 @@ function sampleMetadata(overrides = {}) {
     force_update: false,
     apk_url: `https://github.com/${REPO}/releases/download/v1.0.1/justus.apk`,
     changelog: "Fixed crash",
+    sha256: SHA256,
     ...overrides,
   };
 }
@@ -228,28 +233,32 @@ test("generated metadata matches schema and dispatch values exactly", () => {
       changelog,
     }),
   );
-  assert.deepEqual(Object.keys(result.metadata), [
+  const metadata = attachSha256(result.metadata, SHA256);
+  assert.deepEqual(Object.keys(metadata), [
     "version",
     "build",
     "min_build",
     "force_update",
     "apk_url",
     "changelog",
+    "sha256",
   ]);
-  assert.deepEqual(result.metadata, {
+  assert.deepEqual(metadata, {
     version: "1.0.1",
     build: 2,
     min_build: 1,
     force_update: true,
     apk_url: `https://github.com/${REPO}/releases/download/v1.0.1/justus.apk`,
     changelog,
+    sha256: SHA256,
   });
-  assert.equal(typeof result.metadata.version, "string");
-  assert.equal(typeof result.metadata.build, "number");
-  assert.equal(typeof result.metadata.min_build, "number");
-  assert.equal(typeof result.metadata.force_update, "boolean");
-  assert.equal(typeof result.metadata.apk_url, "string");
-  assert.equal(typeof result.metadata.changelog, "string");
+  assert.equal(typeof metadata.version, "string");
+  assert.equal(typeof metadata.build, "number");
+  assert.equal(typeof metadata.min_build, "number");
+  assert.equal(typeof metadata.force_update, "boolean");
+  assert.equal(typeof metadata.apk_url, "string");
+  assert.equal(typeof metadata.changelog, "string");
+  assert.equal(typeof metadata.sha256, "string");
 
   const falseResult = buildMetadata({
     versionName: "1.0.2",
@@ -548,4 +557,88 @@ test("validateInputs returns validated values without coercing types", () => {
     { minBuild: 1, forceUpdate: false, changelog: "Line" },
   );
   assert.throws(() => parseForceUpdate(undefined), /force_update/);
+});
+
+test("sha256 validation requires a lowercase 64-character hex digest", () => {
+  assert.equal(parseSha256(SHA256), SHA256);
+  for (const value of [
+    undefined,
+    null,
+    "",
+    "a".repeat(63),
+    "a".repeat(65),
+    "A".repeat(64),
+    "g".repeat(64),
+    ` ${SHA256}`,
+    123,
+  ]) {
+    assert.throws(() => parseSha256(value), /sha256/);
+  }
+
+  const { sha256: ignored, ...legacy } = sampleMetadata();
+  assert.throws(
+    () => validateMetadata(legacy),
+    /missing field sha256/,
+  );
+  assert.throws(
+    () => validateMetadata(sampleMetadata({ sha256: "A".repeat(64) })),
+    /sha256/,
+  );
+  assert.deepEqual(attachSha256(legacy, SHA256), sampleMetadata());
+  assert.throws(() => attachSha256(legacy, "bad"), /sha256/);
+});
+
+test("attach-sha256 merges the digest and payload rejects old or malformed metadata", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "justus-sha256-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const metadataPath = path.join(dir, "app_version.json");
+  const { sha256: ignored, ...base } = sampleMetadata();
+  fs.writeFileSync(metadataPath, JSON.stringify(base));
+
+  const missing = runReleaseCli(["payload", metadataPath], {
+    JUSTUS_DATA_DIR: dir,
+  });
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /sha256/);
+
+  const attached = runReleaseCli(["attach-sha256", metadataPath, SHA256]);
+  assert.equal(attached.status, 0, attached.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(metadataPath, "utf8")), sampleMetadata());
+
+  const payload = runReleaseCli(["payload", metadataPath], {
+    JUSTUS_DATA_DIR: dir,
+  });
+  assert.equal(payload.status, 0, payload.stderr);
+  assert.deepEqual(JSON.parse(payload.stdout), {
+    dataDir: dir,
+    metadata: sampleMetadata(),
+  });
+
+  const malformed = runReleaseCli(["attach-sha256", metadataPath, "bad"]);
+  assert.notEqual(malformed.status, 0);
+  assert.match(malformed.stderr, /sha256/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(metadataPath, "utf8")), sampleMetadata());
+});
+
+test("remote writer rejects missing or malformed sha256 and keeps old metadata", (t) => {
+  const { dir, versions, target } = makeDataDir(t);
+  const old = `${JSON.stringify(sampleMetadata({ sha256: undefined }), null, 2)}\n`;
+  fs.writeFileSync(target, old);
+  const oldBuffer = Buffer.from(old);
+  const { sha256: ignored, ...missing } = sampleMetadata();
+
+  for (const metadata of [
+    missing,
+    sampleMetadata({ sha256: undefined }),
+    sampleMetadata({ sha256: "A".repeat(64) }),
+    sampleMetadata({ sha256: "a".repeat(63) }),
+    sampleMetadata({ sha256: "g".repeat(64) }),
+    sampleMetadata({ sha256: 123 }),
+  ]) {
+    const result = runRemote({ dataDir: dir, metadata });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /sha256/);
+    assert.ok(fs.readFileSync(target).equals(oldBuffer));
+    assert.deepEqual(fs.readdirSync(versions), ["app_version.json"]);
+  }
 });

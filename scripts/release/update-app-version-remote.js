@@ -8,7 +8,10 @@ const REQUIRED_KEYS = [
   "force_update",
   "apk_url",
   "changelog",
+  "sha256",
 ];
+
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
 function validateMetadata(metadata) {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
@@ -68,6 +71,12 @@ function validateMetadata(metadata) {
     metadata.changelog.trim() === ""
   ) {
     throw new Error("changelog must be a non-empty string");
+  }
+  if (
+    typeof metadata.sha256 !== "string" ||
+    !SHA256_PATTERN.test(metadata.sha256)
+  ) {
+    throw new Error("sha256 must be a lowercase 64-character hexadecimal string");
   }
 }
 

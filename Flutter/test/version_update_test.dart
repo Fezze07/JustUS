@@ -52,6 +52,7 @@ AppVersionResponse _version({
   bool forceUpdate = false,
   String apkUrl = 'https://example.test/justus.apk',
   String changelog = 'Fixed the thing',
+  String sha256 = _sha256,
 }) {
   return AppVersionResponse(
     version: '2.0.0',
@@ -60,8 +61,12 @@ AppVersionResponse _version({
     forceUpdate: forceUpdate,
     apkUrl: apkUrl,
     changelog: changelog,
+    sha256: sha256,
   );
 }
+
+const String _sha256 =
+    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -166,6 +171,7 @@ void main() {
         'force_update': true,
         'apk_url': 'https://example.test/justus.apk',
         'changelog': 'Fixed the thing',
+        'sha256': _sha256,
       });
 
       expect(parsed.version, '2.0.0');
@@ -174,6 +180,7 @@ void main() {
       expect(parsed.forceUpdate, isTrue);
       expect(parsed.apkUrl, 'https://example.test/justus.apk');
       expect(parsed.changelog, 'Fixed the thing');
+      expect(parsed.sha256, _sha256);
     });
 
     test('absent fields fall back to the documented defaults', () {
@@ -185,6 +192,15 @@ void main() {
       expect(parsed.forceUpdate, isFalse);
       expect(parsed.apkUrl, isEmpty);
       expect(parsed.changelog, isEmpty);
+      expect(parsed.sha256, isEmpty);
+    });
+
+    test('a non-string sha256 is rejected instead of silently becoming empty',
+        () {
+      expect(
+        () => AppVersionResponse.fromJson({'sha256': 123}),
+        throwsA(isA<TypeError>()),
+      );
     });
 
     test('build and min_build are truncated from a JSON double', () {
@@ -247,6 +263,7 @@ void main() {
                   'force_update': false,
                   'apk_url': 'https://example.test/justus.apk',
                   'changelog': 'Fixed the thing',
+                  'sha256': _sha256,
                 }),
                 200,
               ));
@@ -266,6 +283,7 @@ void main() {
       expect(value.minBuild, 5);
       expect(value.apkUrl, 'https://example.test/justus.apk');
       expect(value.changelog, 'Fixed the thing');
+      expect(value.sha256, _sha256);
     });
 
     test('a transport failure surfaces as a result with no value', () async {
@@ -564,6 +582,7 @@ void main() {
             forceUpdate: false,
             apkUrl: 'https://example.test/justus.apk',
             changelog: '',
+            sha256: _sha256,
           ),
         ),
         localBuild: '10',
