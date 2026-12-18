@@ -5,6 +5,7 @@ CREATE TABLE "public"."user_profiles" (
   "created_at"       timestamp with time zone DEFAULT now(),
   "updated_at"       timestamp with time zone DEFAULT now(),
   "partnership_code" text,
+  "profile_onboarding_completed_at" timestamp with time zone DEFAULT NULL,
   CONSTRAINT "user_profiles_partnership_code_key" UNIQUE (partnership_code),
   CONSTRAINT "user_profiles_pkey" PRIMARY KEY (user_id),
   CONSTRAINT "user_profiles_user_id_fkey" FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE

@@ -47,6 +47,7 @@ This document presents the reverse-engineering analysis of the **Supabase Postgr
   - `display_name`: `text`
   - `profile_pic_url`: `text`
   - `partnership_code`: `text` UNIQUE
+  - `profile_onboarding_completed_at`: `timestamp with time zone` DEFAULT `NULL` — personal onboarding completion timestamp; nullable and not tied to partnership lifecycle
   - `created_at`: `timestamp with time zone` DEFAULT `now()`
   - `updated_at`: `timestamp with time zone` DEFAULT `now()`
 - **Constraints:**

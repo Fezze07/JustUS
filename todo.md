@@ -28,13 +28,12 @@
 # Phase 45 — Final Onboarding Implementation
 
 > Source plan: `onboarding_implementations.md` (sections cited per item). This phase expands the plan's proposed 45.1–45.14 into atomic, independently verifiable items. Work in dependency order; each DB item must also be applied to the linked remote Supabase project (`supabase/schemas/**` is the source of truth, no tracked migrations).
->
-> Suggested order: schema (45.1–45.3) → RPCs (45.4–45.8) → SQL tests (45.9) → models/repositories (45.10–45.16) → notifications (45.17–45.19) → screens (45.20–45.21) → realtime (45.22) → routing/navigation (45.23–45.27) → success screen (45.28) → Flutter tests/docs/E2E gate (45.29–45.33).
+
 
 ### 45.1 Add `profile_onboarding_completed_at` to `user_profiles` (🟠 HIGH)
-- [ ] **Status: OPEN**
+- [x] **Status: ✅ FIXED (2026-12-18, on `dev`)** — Added nullable `profile_onboarding_completed_at timestamp with time zone DEFAULT NULL` to `public.user_profiles` (`supabase/schemas/public/tables/user_profiles.sql:8`), leaving existing RLS policies/grants unchanged and adding no backfill. Updated the schema column list (`docs/supabase/schema/doc.md:50`) and profile-settings column lists (`docs/features/profile-settings/doc.md:150,306`). Applied to the linked remote Supabase project (`lkzkeczogxttloflskex`) with `npx -y supabase@3.6.0 db query --remote --yes --file ...` · **Verification**: remote `information_schema.columns` query returned `column_name=profile_onboarding_completed_at`, `data_type=timestamp with time zone`, `is_nullable=YES`, `column_default=null`; `node scripts/db/generate_pgdelta_manifest.js --check` → `pgdelta manifest is up to date` · **Residual**: no backfill added intentionally (no real users); existing SQL test suite was not executed locally, and runtime/behavioral coverage for the column is tracked in 45.9.
 - **Sources**: `onboarding_implementations.md` §2.1, §12 (item 45.1).
-- **Files**: `supabase/schemas/public/tables/user_profiles.sql:1-11`.
+- **Files**: `supabase/schemas/public/tables/user_profiles.sql:1-12`.
 - **Defect**: `user_profiles` stores `display_name` and `profile_pic_url` but no completion marker for personal onboarding; post-auth routing cannot distinguish a user who has never configured their profile.
 - **Fix**:
   1. Add `profile_onboarding_completed_at TIMESTAMPTZ NULL DEFAULT NULL` to `user_profiles`.

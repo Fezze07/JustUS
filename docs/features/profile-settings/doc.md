@@ -147,7 +147,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 
 ### Tables
 - `public.users`: Holds core account details (`id`, `email`, `auth_id`, `created_at`).
-- `public.user_profiles`: Holds profile attributes (`user_id`, `display_name`, `profile_pic_url`, `partnership_code`, `created_at`, `updated_at`).
+- `public.user_profiles`: Holds profile attributes (`user_id`, `display_name`, `profile_pic_url`, `partnership_code`, `profile_onboarding_completed_at`, `created_at`, `updated_at`).
 
 ### Stored Procedures & RPCs
 - `debug_wipe_couple_data(p_user_id integer)`: Debug-only administrative stored procedure executing the per-couple data reset. It resolves the caller's `accepted` partnership, deletes that couple's shared rows and both members' user-scoped rows, and keeps the `partnerships` row; a caller with no accepted partnership clears only their own user-scoped rows. Pending/cancelled invitations are not a couple and are left untouched. Configured with `SECURITY DEFINER` and restricted execution rights (revoked from `PUBLIC`/`anon`/`authenticated`, granted to `postgres`/`service_role` only, invoked by the backend via `adminSupabase`).
@@ -303,7 +303,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 ## Database Objects
 
 - `public.users`: User accounts table.
-- `public.user_profiles`: User profile metadata table (`user_id`, `display_name`, `profile_pic_url`, `partnership_code`).
+- `public.user_profiles`: User profile metadata table (`user_id`, `display_name`, `profile_pic_url`, `partnership_code`, `profile_onboarding_completed_at`).
 - `debug_wipe_couple_data`: Stored procedure purging user domain records.
 
 ---
