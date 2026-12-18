@@ -56,7 +56,9 @@ class FakePartnerRepository extends PartnershipRepository {
   ResultWrapper<PartnershipCancellation?> cancellationResult =
       const Success<PartnershipCancellation?>(null);
   ResultWrapper<void> coupleEmojiResult = const Success<void>(null);
+  ResultWrapper<void> anniversaryResult = const Success<void>(null);
   final List<String> coupleEmojiUpdates = [];
+  final List<DateTime> anniversaryUpdates = [];
 
   @override
   Future<ResultWrapper<PartnershipResponse>> getPartnership() async {
@@ -72,6 +74,12 @@ class FakePartnerRepository extends PartnershipRepository {
   Future<ResultWrapper<void>> updateCoupleEmojis(String emojis) async {
     coupleEmojiUpdates.add(emojis);
     return coupleEmojiResult;
+  }
+
+  @override
+  Future<ResultWrapper<void>> updateAnniversaryDate(DateTime date) async {
+    anniversaryUpdates.add(date);
+    return anniversaryResult;
   }
 }
 
@@ -524,6 +532,51 @@ void main() {
       state.clear();
 
       expect(state.coupleEmojis, '❤️');
+    });
+  });
+
+  group('anniversary date', () {
+    test('updateAnniversaryDate updates state after repository success',
+        () async {
+      final repo = FakePartnerRepository();
+      final state = ProfileState(
+        userRepo: FakeUserRepository(),
+        partnershipRepo: repo,
+      );
+      final date = DateTime(2026, 5, 20);
+
+      await state.updateAnniversaryDate(date);
+
+      expect(repo.anniversaryUpdates, [date]);
+      expect(state.anniversaryDate, date);
+      expect(state.message, LanguageHelper.appLoc.profile_saved);
+    });
+
+    test('a failed update keeps the previous date without saved message',
+        () async {
+      final repo = FakePartnerRepository()
+        ..partnershipResult = Success(PartnershipResponse(
+          success: true,
+          partnershipId: 5,
+          status: 'accepted',
+          partner: User(id: 7, displayName: 'Sam'),
+          anniversaryDate: DateTime(2024, 2, 14),
+        ));
+      final state = ProfileState(
+        userRepo: FakeUserRepository(),
+        partnershipRepo: repo,
+      );
+      await state.loadProfile(force: true);
+      repo.anniversaryResult =
+          const GenericError<void>(message: 'DB error', code: 500);
+      state.clearMessage();
+
+      final attempted = DateTime(2026, 5, 20);
+      await state.updateAnniversaryDate(attempted);
+
+      expect(repo.anniversaryUpdates, [attempted]);
+      expect(state.anniversaryDate, DateTime(2024, 2, 14));
+      expect(state.message, isNot(LanguageHelper.appLoc.profile_saved));
     });
   });
 }
