@@ -123,8 +123,8 @@ The Profile & Settings subsystem crosses all architectural layers:
 - [`profile_state.dart`](file:///f:/JustUS/Flutter/lib/features/settings/profile_state.dart): Manages `_userProfile`, `_partnerProfile`, `_isUploading`, `_anniversaryDate`, `_coupleEmojis`, throttling server profile fetches (1-minute window), uploading profile photos, updating the display name, the anniversary date and the couple emoji, and calling `wipeAppData()`.
 - `PartnerState` / `PartnershipRepository` (partnership feature): the cancellation call `requestCancellation(partnershipId)` runs the RPC and fires the `cancellationRequested` push; the screen then refreshes both states and navigates to `PartnerScreen`.
 - [`user_repository.dart`](file:///f:/JustUS/Flutter/lib/features/settings/user_repository.dart): Contains API calls:
-  - `fetchProfileByAuthId(authId)`: Queries `users` joined with `user_profiles`.
-  - `fetchProfile()`: Queries `users` for current authenticated user.
+  - `fetchProfileByAuthId(authId)`: Queries `users` joined with `user_profiles` (`display_name`, `profile_pic_url`, `partnership_code`, `profile_onboarding_completed_at`) and maps the nullable onboarding timestamp into `User.profileOnboardingCompletedAt`.
+  - `fetchProfile()`: Queries `users` for the current authenticated user with the same `user_profiles(...)` fields and maps `profileOnboardingCompletedAt` (null when unset).
   - `updateDisplayName(displayName)`: Updates `user_profiles.display_name`.
   - `uploadProfilePicture(file)`: Delegates upload to `MediaService`.
   - `debugWipeData()`: Invokes `ApiService.wipeUserData()`.

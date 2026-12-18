@@ -12,7 +12,9 @@ class UserRepository extends BaseRepository {
     return tryCall(() async {
       final profile = await sbClient
           .from('users')
-          .select('id, email, auth_id, created_at, user_profiles(display_name, profile_pic_url, partnership_code)')
+          .select(
+            'id, email, auth_id, created_at, user_profiles(display_name, profile_pic_url, partnership_code, profile_onboarding_completed_at)',
+          )
           .eq('auth_id', authId)
           .maybeSingle();
 
@@ -31,7 +33,9 @@ class UserRepository extends BaseRepository {
     return withUser((uid) async {
       final data = await sbClient
           .from('users')
-          .select('id, email, auth_id, created_at, user_profiles(display_name, profile_pic_url, partnership_code)')
+          .select(
+            'id, email, auth_id, created_at, user_profiles(display_name, profile_pic_url, partnership_code, profile_onboarding_completed_at)',
+          )
           .eq('id', uid)
           .maybeSingle();
       if (data == null) {
