@@ -54,6 +54,8 @@
 | 40 | Persistent game reminder cooldown | 40.1–40.5 | All fixed. Database-serialized cooldown, API metadata and synchronization, user-scoped persistence, and a lifecycle-synchronized countdown |
 | 41 | Soft deletion for media | 41.1–41.11 | All fixed. `deleted_at` and active/deleted views, backend tombstones, incremental/realtime reconciliation, 90-day purge, and offline cache recovery |
 | 42 | Drive Timeline Grid | 42.1–42.19 | All fixed. Date projection and localized labels, three-level controller and widgets, context preservation, pinch navigation, progressive pagination, retry handling and synchronized filtering |
+| 43 | Fix Flutter/Backend Release Pipeline and Version Publishing | 43.1–43.4 | All fixed. Signed Android releases and atomic metadata updates; Runtime and Backend Sentry releases |
+| 44 | Add Sentry HTTP Performance Monitoring and Cron Monitoring | 44.1–44.4 | All fixed. Privacy-safe HTTP spans; explicit retention outcomes; monitored Cron check-ins |
 
 ---
 
@@ -421,6 +423,14 @@
 | 42.17 | Replace the Timeline level slider with a minimal control | Fixed (compact zoom rail) | 2026-12-16 |
 | 42.18 | Require a non-null Drive item creation timestamp | Fixed (`created_at NOT NULL DEFAULT now()`) | 2026-12-17 |
 | 42.19 | Trigger pagination after initial layout and filter changes | Fixed (layout/filter reevaluation listener) | 2026-12-17 |
+| 43.1 | Configure and validate GitHub Actions release inputs | Fixed (credential checks and secret/variable separation) | 2026-12-16 |
+| 43.2 | Build, publish and atomically register a signed Android release | Fixed (signed APK publication and atomic metadata replacement) | 2026-12-16 |
+| 43.3 | Configure the Runtime Sentry Release | Fixed (explicit runtime release; suppress SDK auto-detection) | 2026-12-17 |
+| 43.4 | Create the GitHub Actions Release Workflow | Fixed (main-only Backend Sentry release workflow) | 2026-12-17 |
+| 44.1 | Instrument existing HTTP requests with privacy-safe Sentry performance spans | Fixed (privacy-safe time-to-response-header spans) | 2026-12-17 |
+| 44.2 | Implement the Shared Cron Monitoring Wrapper | Fixed (outcome-aware Cron Monitoring check-ins) | 2026-12-17 |
+| 44.3 | Make All Nine Retention Jobs Report Their Actual Outcomes | Fixed (explicit outcomes for all nine retention jobs) | 2026-12-17 |
+| 44.4 | Integrate Cron Monitoring and Configure the Nine Sentry Monitors | Fixed (monitored startup and interval executions) | 2026-12-17 |
 
 ---
 
@@ -491,6 +501,12 @@ Non-obvious constraints that still bind the code. Each one now lives in its owni
 61. **A reaction write is a drive item change.** The parent `drive_items.updated_at` must move on every reaction insert, update and delete, because the incremental cursor keys on `drive_items` and would otherwise miss a reaction made while the app was closed. → `docs/features/shared-drive/doc.md` § Revalidation Probe.
 62. **The shared emoji cache survives a reversible cancellation.** Clear it only after the partnership is gone and no pending cancellation exists, so a reversible cancellation does not lose the shared setting. → `docs/app/storage-and-caching/doc.md` § SharedPreferences — Feature Caches.
 63. **Treat `supabase_admin` default privileges as a platform baseline, not application-owned configuration.** Hosted Supabase does not permit the project to alter that role's defaults; keep application-created objects under `postgres` defaults and extensions out of `public`. → `docs/supabase/rls/doc.md` § Default Privileges.
+64. **SSH release connection details stay in GitHub Secrets, not repository variables.** Variables are unmasked and can be exposed to workflows triggered from forks of this public repository. → `docs/audits/secrets.md` § 5. GitHub Actions Release Configuration.
+65. **Backend Sentry must not block startup when release identity or SDK initialization is unavailable.** Telemetry remains optional so a Sentry configuration failure cannot take down the application. → `docs/backend/infrastructure/doc.md` § Application Startup & Initialization Sequence.
+66. **The Backend Sentry release workflow does not deploy the Backend.** The existing webhook owns production deployment; this workflow only manages Sentry release metadata. → `docs/backend/error-handling/doc.md` § Backend Sentry release workflow.
+67. **Flutter release and runtime events use `justus-flutter@<version>+<build>` with the build as dist.** Keeping the runtime identifier aligned with the release workflow associates events with the uploaded artifacts. → `docs/app/architecture/doc.md` § Entry Point & Bootstrap Sequence.
+68. **A legitimate skipped job maps to Sentry `ok`, while an unknown outcome maps to `error`.** Sentry has no skipped check-in status, and an unrecognized result must not make an unsuccessful run look successful. → `docs/backend/error-handling/doc.md` § Cron monitoring wrapper.
+69. **Sentry Cron schedules use `interval` to mirror the jobs' `setInterval()` execution.** This avoids representing elapsed-time timers as calendar-based schedules; the recorded timezone is informational. → `docs/backend/infrastructure/doc.md` § Sentry Cron Monitors.
 
 ## Test isolation boundaries
 - **Direct PartnerState method tests** — calling `fetchPartnership()` or `refreshFromRealtime()` directly is valid in state-unit tests that explicitly exercise those methods. Integration tests covering application bootstrap, navigation or screen startup must use the corresponding production entry points (see items 32.1–32.7).

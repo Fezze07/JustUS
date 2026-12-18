@@ -74,6 +74,10 @@ This audit evaluates the JustUS repository for accidentally committed secrets, h
 * **Tracked by Git**: **YES**.
 * **Exposure Impact**: Server domain names only, fixed per Flutter build mode in `api_config.dart`; they are not credentials and are not configurable at build time or through `.env`.
 
+### 5. GitHub Actions Release Configuration
+
+The Android release workflow stores signing credentials, Sentry authentication and SSH connection details (including the deployment path) as repository secrets. Public client configuration and Sentry project slugs are repository variables. Keep the SSH values in secrets because repository variables are unmasked and can be exposed to workflows triggered from forks of this public repository; never print any configured values.
+
 ---
 
 ## Gitignore Rules Audit
