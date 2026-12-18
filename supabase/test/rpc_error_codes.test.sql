@@ -21,6 +21,9 @@
 --   partnership_update_couple_emojis
 --                              API-VALIDATION-003  caller id not resolvable
 --                              API-VALIDATION-007  no accepted partnership for the caller
+--   partnership_update_anniversary_date
+--                              API-VALIDATION-003  caller id not resolvable
+--                              API-VALIDATION-007  no accepted partnership for the caller
 --   partnership_request_cancel API-VALIDATION-010  no accepted partnership for the caller
 --                              API-VALIDATION-013  a decline is inside the 24h cooldown
 --   partnership_cancel_revert  API-VALIDATION-011  no cancelled partnership for the caller
@@ -137,6 +140,12 @@ SELECT pg_temp.expect_raise(
   $q$SELECT public.partnership_update_couple_emojis(9163, '🔥')$q$
 );
 
+-- 003: partnership_update_anniversary_date with no auth context.
+SELECT pg_temp.expect_raise(
+  'API-VALIDATION-003',
+  $q$SELECT public.partnership_update_anniversary_date(9163, DATE '2025-05-05')$q$
+);
+
 -- 010: 9160 has no accepted partnership, so the cancel request finds no row.
 SELECT set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-000000009160"}', true);
@@ -149,6 +158,12 @@ SELECT pg_temp.expect_raise(
 SELECT pg_temp.expect_raise(
   'API-VALIDATION-007',
   $q$SELECT public.partnership_update_couple_emojis(9163, '🔥')$q$
+);
+
+-- 007: 9160 is not a member of accepted partnership 9163.
+SELECT pg_temp.expect_raise(
+  'API-VALIDATION-007',
+  $q$SELECT public.partnership_update_anniversary_date(9163, DATE '2025-05-05')$q$
 );
 
 -- 013: 9161 is a member of accepted 9163, declined moments ago.
