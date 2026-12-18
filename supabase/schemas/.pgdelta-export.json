@@ -87,6 +87,7 @@
     "private/functions/partnership_active_conflict.sql",
     "public/functions/emoji_is_valid.sql",
     "public/functions/profile_update_display_name.sql",
+    "public/functions/profile_complete_onboarding.sql",
     "_cluster/publications.sql"
   ],
   "profile": "supabase",
@@ -132,6 +133,7 @@
     "public/functions/partnership_reject.sql",
     "public/functions/partnership_request.sql",
     "public/functions/partnership_request_cancel.sql",
+    "public/functions/profile_complete_onboarding.sql",
     "public/functions/profile_update_display_name.sql",
     "public/functions/session_is_live.sql",
     "public/functions/touch_drive_item_from_reaction.sql",
