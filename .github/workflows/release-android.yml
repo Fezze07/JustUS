@@ -181,13 +181,18 @@ jobs:
             -keystore "$RUNNER_TEMP/release-signing/release.keystore" \
             -storepass "$ANDROID_KEYSTORE_PASSWORD" \
             -alias "$ANDROID_KEY_ALIAS" \
-            | sed -n 's/.*SHA256: //p' | head -n1 | tr -d ':\r ' | tr '[:upper:]' '[:lower:]')"
+            | sed -n 's/.*SHA256: //p' \
+            | tr -d ':\r ' | tr '[:upper:]' '[:lower:]' \
+            | sed -n '1p')"
           actual="$("$apksigner" verify --print-certs "$apk" \
             | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' \
-            | head -n1 | tr -d ':\r ' | tr '[:upper:]' '[:lower:]')"
+            | tr -d ':\r ' | tr '[:upper:]' '[:lower:]' \
+            | sed -n '1p')"
           test -n "$expected"
+          test -n "$actual"
           test "$actual" = "$expected"
-          badging="$("$aapt" dump badging "$apk" | head -n1)"
+          badging="$("$aapt" dump badging "$apk" | sed -n '1p')"
+          echo "$badging"
           echo "$badging" | grep -q "package: name='com.fezze.justus'"
           echo "$badging" | grep -q "versionCode='$BUILD_NUMBER'"
           echo "$badging" | grep -q "versionName='$VERSION_NAME'"
