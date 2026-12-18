@@ -12,7 +12,9 @@ class UserRepository extends BaseRepository {
     return tryCall(() async {
       final profile = await sbClient
           .from('users')
-          .select('id, email, auth_id, created_at, user_profiles(display_name, profile_pic_url, partnership_code)')
+          .select(
+            'id, email, auth_id, created_at, user_profiles(display_name, profile_pic_url, partnership_code, profile_onboarding_completed_at)',
+          )
           .eq('auth_id', authId)
           .maybeSingle();
 
@@ -31,7 +33,9 @@ class UserRepository extends BaseRepository {
     return withUser((uid) async {
       final data = await sbClient
           .from('users')
-          .select('id, email, auth_id, created_at, user_profiles(display_name, profile_pic_url, partnership_code)')
+          .select(
+            'id, email, auth_id, created_at, user_profiles(display_name, profile_pic_url, partnership_code, profile_onboarding_completed_at)',
+          )
           .eq('id', uid)
           .maybeSingle();
       if (data == null) {
@@ -46,11 +50,21 @@ class UserRepository extends BaseRepository {
   }
 
   Future<ResultWrapper<void>> updateDisplayName(String displayName) async {
-    return withUser((uid) async {
-      await sbClient
-          .from('user_profiles')
-          .update({'display_name': displayName})
-          .eq('user_id', uid);
+    return withUser((_) async {
+      await sbClient.rpc(
+        'profile_update_display_name',
+        params: {'p_display_name': displayName},
+      );
+    });
+  }
+
+  Future<ResultWrapper<void>> completeProfileOnboarding(
+      String displayName) async {
+    return withUser((_) async {
+      await sbClient.rpc(
+        'profile_complete_onboarding',
+        params: {'p_display_name': displayName},
+      );
     });
   }
 

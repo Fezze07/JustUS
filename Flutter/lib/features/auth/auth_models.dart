@@ -11,6 +11,7 @@ class User {
   final String? displayName;
   final String? profilePicUrl;
   final String? partnershipCode;
+  final DateTime? profileOnboardingCompletedAt;
 
   User({
     required this.id,
@@ -20,6 +21,7 @@ class User {
     this.displayName,
     this.profilePicUrl,
     this.partnershipCode,
+    this.profileOnboardingCompletedAt,
   });
 
   /// Convenience getter: display name falls back to email prefix
@@ -41,6 +43,12 @@ class User {
           (profile?['profile_pic_url'] ?? json['profile_pic_url']) as String?,
       partnershipCode:
           (profile?['partnership_code'] ?? json['partnership_code']) as String?,
+      profileOnboardingCompletedAt: DateTime.tryParse(
+        (profile?['profile_onboarding_completed_at'] ??
+                    json['profile_onboarding_completed_at'])
+                ?.toString() ??
+            '',
+      ),
     );
   }
 
@@ -53,6 +61,8 @@ class User {
       'display_name': displayName,
       'profile_pic_url': profilePicUrl,
       'partnership_code': partnershipCode,
+      'profile_onboarding_completed_at': profileOnboardingCompletedAt
+          ?.toIso8601String(),
     };
   }
 
@@ -63,6 +73,8 @@ class User {
       'display_name': displayName,
       'profile_pic_url': profilePicUrl,
       'partnership_code': partnershipCode,
+      'profile_onboarding_completed_at': profileOnboardingCompletedAt
+          ?.toIso8601String(),
     };
   }
 
@@ -74,6 +86,7 @@ class User {
     String? displayName,
     String? profilePicUrl,
     String? partnershipCode,
+    DateTime? profileOnboardingCompletedAt,
   }) {
     return User(
       id: id ?? this.id,
@@ -83,6 +96,8 @@ class User {
       displayName: displayName ?? this.displayName,
       profilePicUrl: profilePicUrl ?? this.profilePicUrl,
       partnershipCode: partnershipCode ?? this.partnershipCode,
+      profileOnboardingCompletedAt:
+          profileOnboardingCompletedAt ?? this.profileOnboardingCompletedAt,
     );
   }
 }

@@ -147,10 +147,11 @@ class PartnershipRepository extends BaseRepository {
     }
 
     return tryCall(() async {
-      final dateStr = AppDateUtils.formatToYMD(date);
-      await sbClient
-          .from('partnerships')
-          .update({'anniversary_date': dateStr}).eq('id', partnershipId);
+      await sbClient.rpc('partnership_update_anniversary_date', params: {
+        'p_partnership_id': partnershipId,
+        'p_anniversary_date': AppDateUtils.formatToYMD(date),
+      });
+      BaseRepository.clearPartnershipCache();
     });
   }
 
