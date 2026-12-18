@@ -18,6 +18,8 @@ class PartnershipResponse {
   final String coupleEmojis;
   final int? userIdA;
   final int? userIdB;
+  final DateTime? coupleOnboardingUser1CompletedAt;
+  final DateTime? coupleOnboardingUser2CompletedAt;
 
   PartnershipResponse({
     required this.success,
@@ -30,6 +32,8 @@ class PartnershipResponse {
     this.coupleEmojis = '❤️',
     this.userIdA,
     this.userIdB,
+    this.coupleOnboardingUser1CompletedAt,
+    this.coupleOnboardingUser2CompletedAt,
   });
 
   factory PartnershipResponse.fromJson(Map<String, dynamic> json) {
@@ -54,6 +58,12 @@ class PartnershipResponse {
       coupleEmojis: (json['couple_emojis'] as String?) ?? '❤️',
       userIdA: (json['user_id_a'] as num?)?.toInt(),
       userIdB: (json['user_id_b'] as num?)?.toInt(),
+      coupleOnboardingUser1CompletedAt: AppDateUtils.tryParse(
+        json['couple_onboarding_user_1_completed_at'] as String?,
+      ),
+      coupleOnboardingUser2CompletedAt: AppDateUtils.tryParse(
+        json['couple_onboarding_user_2_completed_at'] as String?,
+      ),
     );
   }
 
@@ -66,6 +76,10 @@ class PartnershipResponse {
     String? error,
     DateTime? anniversaryDate,
     String? coupleEmojis,
+    int? userIdA,
+    int? userIdB,
+    DateTime? coupleOnboardingUser1CompletedAt,
+    DateTime? coupleOnboardingUser2CompletedAt,
   }) {
     return PartnershipResponse(
       success: success ?? this.success,
@@ -76,6 +90,14 @@ class PartnershipResponse {
       error: error ?? this.error,
       anniversaryDate: anniversaryDate ?? this.anniversaryDate,
       coupleEmojis: coupleEmojis ?? this.coupleEmojis,
+      userIdA: userIdA ?? this.userIdA,
+      userIdB: userIdB ?? this.userIdB,
+      coupleOnboardingUser1CompletedAt:
+          coupleOnboardingUser1CompletedAt ??
+          this.coupleOnboardingUser1CompletedAt,
+      coupleOnboardingUser2CompletedAt:
+          coupleOnboardingUser2CompletedAt ??
+          this.coupleOnboardingUser2CompletedAt,
     );
   }
 }
