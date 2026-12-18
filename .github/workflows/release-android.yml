@@ -193,9 +193,9 @@ jobs:
           test "$actual" = "$expected"
           badging="$("$aapt" dump badging "$apk" | sed -n '1p')"
           echo "$badging"
-          echo "$badging" | grep -q "package: name='com.fezze.justus'"
-          echo "$badging" | grep -q "versionCode='$BUILD_NUMBER'"
-          echo "$badging" | grep -q "versionName='$VERSION_NAME'"
+          [[ "$badging" == *"package: name='com.fezze.justus'"* ]]
+          [[ "$badging" == *"versionCode='$BUILD_NUMBER'"* ]]
+          [[ "$badging" == *"versionName='$VERSION_NAME'"* ]]
           echo "Verified release APK: package=com.fezze.justus version=$VERSION_NAME build=$BUILD_NUMBER"
       - name: Compute APK SHA-256
         run: |
