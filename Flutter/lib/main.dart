@@ -100,9 +100,17 @@ Route<dynamic>? generateAppRoute(RouteSettings settings) {
     AppRoutes.localization: (_) => const LocalizationScreen(),
     AppRoutes.partner: (_) => const PartnerScreen(),
     AppRoutes.mainShell: (_) => const MainShell(),
+    OnboardingCompleteScreen.routeName: (_) =>
+        const OnboardingCompleteScreen(),
   };
 
   WidgetBuilder? builder = routes[settings.name];
+  if (settings.name == AppRoutes.mainShell) {
+    final tab = settings.arguments is int
+        ? settings.arguments as int
+        : int.tryParse(settings.arguments?.toString() ?? '');
+    if (tab != null) builder = (_) => MainShell(initialTab: tab);
+  }
   if (settings.name == AppRoutes.driveItem) {
     final id = settings.arguments is int
         ? settings.arguments as int

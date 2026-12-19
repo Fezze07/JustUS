@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:justus/all_imports.dart';
+import 'package:justus/main.dart' show generateAppRoute;
 import 'test_helpers/mock_secure_storage.dart';
 
 typedef _CompletionCall = ({
@@ -177,15 +178,7 @@ Future<_Harness> _pumpCoupleOnboarding(
         supportedLocales: AppLocalizations.supportedLocales,
         locale: locale,
         home: CoupleOnboardingScreen(partnership: partnership),
-        onGenerateRoute: (settings) {
-          if (settings.name == CoupleOnboardingScreen.successRoute) {
-            return MaterialPageRoute(
-              settings: settings,
-              builder: (_) => const Scaffold(body: Text('success-screen')),
-            );
-          }
-          return null;
-        },
+        onGenerateRoute: generateAppRoute,
       ),
     ),
   );
@@ -420,7 +413,7 @@ void main() {
       await _tapConfirm(tester);
       await _pumpUntil(
         tester,
-        () => find.text('success-screen').evaluate().isNotEmpty,
+        () => find.byType(OnboardingCompleteScreen).evaluate().isNotEmpty,
       );
 
       expect(harness.repository.completeCalls, hasLength(1));
@@ -437,7 +430,8 @@ void main() {
         savedPartnerCompletedAt,
       );
       await tester.pumpAndSettle();
-      expect(find.text('success-screen'), findsOneWidget);
+      expect(find.byType(OnboardingCompleteScreen), findsOneWidget);
+      expect(find.text('JustUS è pronto per voi'), findsOneWidget);
       expect(find.byType(CoupleOnboardingScreen), findsNothing);
     },
   );
@@ -478,7 +472,7 @@ void main() {
     await _tapConfirm(tester);
     await _pumpUntil(
       tester,
-      () => find.text('success-screen').evaluate().isNotEmpty,
+      () => find.byType(OnboardingCompleteScreen).evaluate().isNotEmpty,
     );
 
     expect(harness.repository.completeCalls, hasLength(1));
@@ -526,7 +520,7 @@ void main() {
       expect(harness.repository.completeCalls, hasLength(1));
       expect(find.textContaining('DB-READ-001'), findsOneWidget);
       expect(find.byType(CoupleOnboardingScreen), findsOneWidget);
-      expect(find.text('success-screen'), findsNothing);
+      expect(find.byType(OnboardingCompleteScreen), findsNothing);
       await tester.pump(const Duration(seconds: 5));
     },
   );

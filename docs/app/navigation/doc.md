@@ -20,10 +20,10 @@ Everything else (`LocalizationScreen`, `ChangePasswordScreen`, `ProfileScreen` p
 | Mechanism | Used for | Evidence |
 |---|---|---|
 | `MaterialApp.home` | `home: SplashScreen()` | `main.dart` |
-| `MaterialApp.onGenerateRoute` | `AppRoutes` table: `/`, `/login`, `/register`, `/reset-password`, `/change-password`, `/localization`, `/partner`, `/main`, `/drive/item` (integer argument) | `main.dart` `generateAppRoute` |
+| `MaterialApp.onGenerateRoute` | `AppRoutes` table: `/`, `/login`, `/register`, `/reset-password`, `/change-password`, `/localization`, `/partner`, `/main` (optional integer initial tab), `/drive/item` (integer argument), `/onboarding/complete` | `main.dart` `generateAppRoute` |
 | `pushNamed` | `/register`, `/reset-password` (password-recovery event), `/localization`, `/change-password`, `/drive/item` | login_screen.dart, auth_state.dart, profile_screen.dart, drive_screen.dart, favorites_screen.dart |
-| `pushReplacementNamed` | Splash/Login/ResetPassword -> post-auth destination; Profile cancellation request -> PartnerScreen; PartnerScreen restore/decline -> MainShell | splash_screen.dart, login_screen.dart, reset_password_screen.dart, profile_screen.dart, partner_screen.dart |
-| `pushNamedAndRemoveUntil` | Logout -> LoginScreen; reauth -> LoginScreen; runtime partnership loss -> PartnerScreen (`MainShell`/`PartnerState`, through the global navigator) | logout_utils.dart, error_handler.dart, main_shell.dart, partner_state.dart |
+| `pushReplacementNamed` | Splash/Login/ResetPassword -> post-auth destination; Profile cancellation request -> PartnerScreen; PartnerScreen restore/decline -> MainShell; Couple Onboarding confirm -> Success Screen | splash_screen.dart, login_screen.dart, reset_password_screen.dart, profile_screen.dart, partner_screen.dart, couple_onboarding_screen.dart |
+| `pushNamedAndRemoveUntil` | Logout -> LoginScreen; reauth -> LoginScreen; runtime partnership loss -> PartnerScreen (`MainShell`/`PartnerState`, through the global navigator); Success Screen actions -> MainShell | logout_utils.dart, error_handler.dart, main_shell.dart, partner_state.dart, onboarding_complete_screen.dart |
 | `pop` | Back buttons, dialogs, register->login footer | register_screen.dart, profile_screen.dart, etc. |
 | `MainShell.of(context)` | Cross-tab jumps from content screens (`MainShellScope`) | main_shell.dart, homepage_screen.dart |
 
@@ -140,7 +140,7 @@ Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _
 `main_shell.dart`:
 
 - `MainShellScope` (an `InheritedWidget`) exposes the live `MainShellState`; `MainShell.of(context)` reads it. No global `GlobalKey` is used.
-- `_currentIndex` (0-6) + `TabIndexNotifier` + `Set<int> _builtPages = {0}`.
+- `_currentIndex` (0-6) + `TabIndexNotifier` + `Set<int> _builtPages = {0}`. The optional `initialTab` parameter (default 0, supplied by the `/main` route argument) seeds `_currentIndex`, `_tabNotifier.index` and `_builtPages` so a requested destination tab is built immediately.
 - `switchToTab(int index)` (line 18): marks built, notifies notifier, setState. Used by content screens via `MainShell.of(context)?.switchToTab`.
 - Build: `Stack[ Padding(bottom:110) > IndexedStack(index:_currentIndex, children: List.generate(7,...)), Positioned HomeBottomNav ]`.
 - Tab mapping (line 24-34): 0 Homepage (const, no notifier), 1 Game, 2 Mood, 3 BucketList, 4 Drive, 5 Favorites (each `TabScreen(tabIndex, tabNotifier)`), 6 Profile (const, no notifier).
@@ -158,7 +158,7 @@ Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _
 
 ## Lazy tab loading
 
-- **Widget / data laziness**: `_builtPages` starts `{0}`; a tab's widget subtree is only materialized (and its state's `initState`/`loadData` run) the first time it is selected. `TabScreenMixin` (tab_screen.dart) loads on first activation AND on every **switch-back** (`_onTabChanged` sets `_dataLoadedOnce=false`), so returning tabs refresh - except Homepage(0) and Profile(6), which **do not use the mixin**:
+- **Widget / data laziness**: `_builtPages` starts `{0}` (or `{initialTab}` when `/main` is opened on a requested tab); a tab's widget subtree is only materialized (and its state's `initState`/`loadData` run) the first time it is selected. `TabScreenMixin` (tab_screen.dart) loads on first activation AND on every **switch-back** (`_onTabChanged` sets `_dataLoadedOnce=false`), so returning tabs refresh - except Homepage(0) and Profile(6), which **do not use the mixin**:
   - `HomepageScreen.initState` post-frame fires `_loadData()` once (homepage_screen.dart:50-56); it never reloads on switch-back (stale data - covered in Findings).
   - `ProfileScreen` runs its own post-frame `loadProfile()` (profile_screen.dart:31-34), no switch-back reload.
 - **State is NOT lazy**: all 11 feature states are created eagerly in `MultiProvider` at startup (main.dart:96-111), each instantiating repositories and `http.Client`s. Lazy tab wiring only defers data fetching.
@@ -168,9 +168,9 @@ Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _
 
 ## Named routes and route arguments
 
-Declared in `AppRoutes` and mapped by `generateAppRoute` (main.dart): `/` (splash), `/login`, `/register`, `/reset-password`, `/change-password`, `/localization`, `/partner`, `/main` (MainShell), `/drive/item`.
+Declared in `AppRoutes` and mapped by `generateAppRoute` (main.dart): `/` (splash), `/login`, `/register`, `/reset-password`, `/change-password`, `/localization`, `/partner`, `/main` (MainShell), `/drive/item`, plus `OnboardingCompleteScreen.routeName` (`/onboarding/complete`, Success Screen; the onboarding route constants move to `AppRoutes` in 45.23).
 
-`/drive/item` is the only route with an argument: `generateAppRoute` accepts an `int` (or a string that parses to one) and builds `DriveItemScreen(itemId:)`; a missing or non-numeric argument leaves the route unrecognised (`null`). All other screens take zero-argument `const` constructors and read their data from providers.
+`/drive/item` takes a required `int` (or a string that parses to one) and builds `DriveItemScreen(itemId:)`; a missing or non-numeric argument leaves the route unrecognised (`null`). `/main` accepts an optional `int` (or numeric string) `initialTab` argument to open `MainShell` on tabs 0-6; invalid or missing values fall back to tab 0. All other screens take zero-argument `const` constructors and read their data from providers.
 
 Unknown names return `null`. A programmatic `pushNamed` of an unknown name is a developer error and Flutter reports the missing generator; an unknown cold-start deep link falls back to the home route.
 
@@ -291,7 +291,7 @@ There is no `NavigationService` and no router. The decision reads `AuthState.has
 |---|---|
 | Root `MaterialApp` + navigator key | IMPLEMENTED |
 | Named routes | IMPLEMENTED (`AppRoutes` + `MaterialApp.onGenerateRoute`) |
-| Route arguments | IMPLEMENTED (`/drive/item` takes an integer) |
+| Route arguments | IMPLEMENTED (`/drive/item` takes an integer; `/main` takes an optional initial tab) |
 | Redirects | IMPLEMENTED (`AuthNavigationUtils` centralized post-auth decision) |
 | Deep links / App links | IMPLEMENTED (`justus://` custom scheme + Android App Links; Supabase `app_links`, Flutter's built-in handler disabled) |
 | Notification-driven navigation | IMPLEMENTED (`NotificationService.onNotificationTap` -> `MainShell`) |
@@ -305,6 +305,7 @@ There is no `NavigationService` and no router. The decision reads `AuthState.has
 | Password-change navigation | IMPLEMENTED |
 | Lazy tab building | IMPLEMENTED (widgets) |
 | Tab switch-back reload | IMPLEMENTED (all tabs including `HomepageScreen` use `TabScreenMixin`) |
+| Onboarding success navigation | IMPLEMENTED (`/onboarding/complete` shows `OnboardingCompleteScreen`; its three actions open `MainShell` tabs 4/2/0) |
 | Forced-update dialog | IMPLEMENTED (external launch) |
 
 ---

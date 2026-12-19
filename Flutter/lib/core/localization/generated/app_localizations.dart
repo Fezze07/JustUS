@@ -947,6 +947,30 @@ abstract class AppLocalizations {
   /// **'Conferma'**
   String get onboarding_coupleConfirm;
 
+  /// No description provided for @onboarding_completeTitle.
+  ///
+  /// In it, this message translates to:
+  /// **'JustUS è pronto per voi'**
+  String get onboarding_completeTitle;
+
+  /// No description provided for @onboarding_completeAddPhoto.
+  ///
+  /// In it, this message translates to:
+  /// **'Aggiungi foto ora'**
+  String get onboarding_completeAddPhoto;
+
+  /// No description provided for @onboarding_completeChangeMood.
+  ///
+  /// In it, this message translates to:
+  /// **'Cambia il tuo mood'**
+  String get onboarding_completeChangeMood;
+
+  /// No description provided for @onboarding_completeHome.
+  ///
+  /// In it, this message translates to:
+  /// **'Home'**
+  String get onboarding_completeHome;
+
   /// No description provided for @drive_photoCropHint.
   ///
   /// In it, this message translates to:

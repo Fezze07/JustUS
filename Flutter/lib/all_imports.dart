@@ -105,6 +105,7 @@ export 'package:justus/features/mood/mood_repository.dart';
 export 'package:justus/features/mood/screens/mood_screen.dart';
 export 'package:justus/features/mood/mood_state.dart';
 export 'package:justus/core/notifications/notification_service.dart';
+export 'package:justus/features/onboarding/screens/onboarding_complete_screen.dart';
 export 'package:justus/features/partnership/widgets/partner_invite_dialog.dart';
 export 'package:justus/features/partnership/widgets/partner_invite_email_dialog.dart';
 export 'package:justus/features/partnership/screens/partner_screen.dart';

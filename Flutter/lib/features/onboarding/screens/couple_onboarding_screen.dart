@@ -10,7 +10,7 @@ class CoupleOnboardingScreen extends StatefulWidget {
 
   final PartnershipResponse? partnership;
 
-  static const String successRoute = '/onboarding/complete';
+  static const String successRoute = OnboardingCompleteScreen.routeName;
 
   static ({DateTime? own, DateTime? partner}) resolveTimestamps({
     required PartnershipResponse partnership,

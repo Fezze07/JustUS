@@ -463,6 +463,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboarding_coupleConfirm => 'Confirm';
 
   @override
+  String get onboarding_completeTitle => 'JustUS is ready for you';
+
+  @override
+  String get onboarding_completeAddPhoto => 'Add photos now';
+
+  @override
+  String get onboarding_completeChangeMood => 'Change your mood';
+
+  @override
+  String get onboarding_completeHome => 'Home';
+
+  @override
   String get drive_photoCropHint =>
       'Pinch to zoom, drag to reposition. The whole rectangle will be uploaded.';
 

@@ -22,7 +22,9 @@ class MainShellScope extends InheritedWidget {
 }
 
 class MainShell extends StatefulWidget {
-  const MainShell({super.key});
+  const MainShell({super.key, this.initialTab = 0});
+
+  final int initialTab;
 
   static MainShellState? of(BuildContext context) => MainShellScope.of(context);
 
@@ -39,6 +41,13 @@ class MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialTab >= 0 && widget.initialTab <= 6) {
+      _currentIndex = widget.initialTab;
+      _tabNotifier.index = widget.initialTab;
+      _builtPages
+        ..clear()
+        ..add(widget.initialTab);
+    }
     _notifSub = NotificationService().onNotificationTap.listen(_handleNotificationPayload);
     final pending = NotificationService().consumePendingPayload();
     if (pending != null) {
