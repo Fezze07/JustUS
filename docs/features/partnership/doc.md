@@ -302,16 +302,23 @@ When a partnership is dissolved (removed or the cancellation is accepted), the R
 
 ### Automatic Redirection to PartnerScreen
 
-App entry navigation routing is governed by `SplashScreen` ([splash_screen.dart:22-41](file:///f:/JustUS/Flutter/lib/features/auth/screens/splash_screen.dart#L22-L41)):
+App entry navigation routing is governed by `SplashScreen` ([splash_screen.dart:22-41](file:///f:/JustUS/Flutter/lib/features/auth/screens/splash_screen.dart#L22-L41)) and the centralized `AuthNavigationUtils.determinePostAuthRouteName`:
 
 1. App launches and calls `AuthState.init()` (capped at 8 s; a timeout or initialization error is logged only and does not change the destination).
-2. `AuthNavigationUtils.determinePostAuthRouteName` checks `AuthState.isLoggedIn`:
+2. `AuthNavigationUtils` checks `AuthState.isLoggedIn`:
    - `false` -> `AppRoutes.login`.
-   - `true` -> Execute `PartnerState.fetchPartnership()` and reconcile `AuthState.syncPartnership(partnerState.partnershipInfo)` (ignoring `null` on failed lookups).
+   - `true` -> calls `PartnerState.fetchPartnershipForRouting()` (raw `ResultWrapper`, 5 s cap) and, on success, reconciles `AuthState.syncPartnership(partnership)`.
 3. Checks `AuthState.hasPartner`:
-   - `true` (Accepted partnership exists) -> `AppRoutes.mainShell`.
-   - `false` (No active partnership) -> `AppRoutes.partner`.
-4. `SplashScreen` calls `Navigator.pushReplacementNamed` with the returned name.
+   - `false` (no accepted partnership) -> `AppRoutes.partner`.
+   - `true` -> calls `ProfileState.fetchProfileForRouting()` (raw `ResultWrapper`, 5 s cap).
+4. Checks `profileOnboardingCompletedAt`:
+   - `null` -> `AppRoutes.onboardingProfile`.
+   - non-null -> selects the current user's own couple timestamp via `CoupleOnboardingScreen.resolveTimestamps` (`userIdA` -> `coupleOnboardingUser1CompletedAt`, `userIdB` -> `coupleOnboardingUser2CompletedAt`; a user in neither role raises an error).
+5. Checks the own couple timestamp:
+   - `null` -> `AppRoutes.onboardingCouple`.
+   - non-null -> `AppRoutes.mainShell`.
+6. Any partnership/profile fetch error, timeout or non-member inconsistency propagates out of the resolver; `SplashScreen`, `LoginScreen` and `ResetPasswordScreen` catch it, report through `ErrorHandler.handle`, and route by `AuthNavigationUtils.fallbackPostAuthRouteName` (logged out -> login; known partner -> MainShell; otherwise Partner) — never to an onboarding route.
+7. The caller calls `Navigator.pushReplacementNamed` with the returned name.
 
 ---
 
@@ -420,6 +427,7 @@ Result: **no rows**. No manual repair was needed, so the guard applies to a clea
 | Invite Partner With No Account | **IMPLEMENTED** | `POST /auth/invite-user` rejects existing accounts (`API-VALIDATION-002`) and lookup failures (`DB-READ-001`) before Resend; otherwise sends a plain download/registration email; no Auth account or `partnerships` row |
 | Shared Couple Emoji | **IMPLEMENTED** | `partnerships.couple_emojis`; `ProfileState` owner, edited from ProfileScreen via `EmojiPickerSheet`; realtime `refreshFromRealtime()` + partnership-scoped cache read by the splash |
 | Couple Onboarding Screen | **IMPLEMENTED** | `CoupleOnboardingScreen` (45.21): `user_id_1`/`user_id_2` timestamp resolution, empty avatars, prefilled emoji/anniversary, dynamic partner-completed notice, live `PartnerState` refresh overwriting unsaved edits, confirm via `partnership_complete_onboarding`; covered by `test/couple_onboarding_screen_test.dart`; route `AppRoutes.onboardingCouple` registered in `generateAppRoute` (45.23) |
+| Post-auth Onboarding Resolver | **IMPLEMENTED** | `AuthNavigationUtils` (45.24) selects Login -> Partner -> Personal Onboarding -> Couple Onboarding (own `user_1`/`user_2` timestamp) -> MainShell; routing fetches propagate errors and callers fall back without onboarding; covered by `test/auth_navigation_utils_test.dart` and `test/auth_navigation_consistency_test.dart` |
 | Onboarding Success Screen | **IMPLEMENTED** | `OnboardingCompleteScreen` (45.28): “JustUS è pronto per voi” with three buttons routing to `MainShell` tabs 4 (Drive), 2 (Mood) and 0 (Homepage); shown after couple onboarding confirmation; covered by `test/onboarding_complete_screen_test.dart` |
 | Realtime State Sync | **IMPLEMENTED** | `RealtimeSyncService` binds `partnerships` in `unpaired` mode (invitation/partnership updates) and the nine-table set in `paired` mode |
 | Automatic Redirection on Login | **IMPLEMENTED** | `SplashScreen` routes based on `partnerState.partner` |

@@ -59,7 +59,13 @@ _loadCoupleEmojis:
 _checkAuth:
   try { await authState.init().timeout(8s) } catch { log only }
   if !mounted return
-  destination = await AuthNavigationUtils.determinePostAuthRouteName(context)
+  try {
+    destination = await AuthNavigationUtils.determinePostAuthRouteName(context)
+  } catch (e, st) {
+    if !mounted return
+    ErrorHandler.handle(e, context: context, stackTrace: st)
+    destination = AuthNavigationUtils.fallbackPostAuthRouteName(context)
+  }
   if !mounted return
   pushReplacementNamed(destination)
 ```
@@ -70,8 +76,9 @@ Observations:
 - The splash **blocks navigation until `AuthState.init()` completes** (secure-storage reads + optional session-bind + optional device-token registration), capped at 8 s.
 - `_checkAuth()` wraps only `init()` in a `try/catch`: an initialization error (slow session-bind, lost connection) is **logged and then routed by the same post-auth decision as the happy path**. The catch does **not** force `LoginScreen`; the session state decides. A user whose local session is still valid keeps it (the runtime symptom of the old forced-login was a slow `/auth/session-bind` timing out at 8 s while the JWT was still good).
 - The 8 s cap does not cancel the in-flight `init()`: the abandoned future still completes, and a later `session-bind` response is still stored.
-- `fetchPartnership()` failures are handled by `runSafe` -> `ErrorHandler` (snackbar/dialog), **and `partner` stays null** -> the splash **navigates to `PartnerScreen` even when a partnership actually exists**. This is a navigation decision based on failed data. `PartnerScreen` self-heals: it shows the existing-partner card (its own `ProfileState` load) whose tap goes to `MainShell`.
-- Navigates by name: `AuthNavigationUtils.determinePostAuthRouteName` returns `AppRoutes.mainShell`, `AppRoutes.partner` or `AppRoutes.login`, and the splash calls `pushReplacementNamed`.
+- The post-auth decision lives in `AuthNavigationUtils.determinePostAuthRouteName` (and the same routes are mapped in `determinePostAuthDestination`): not authenticated -> `AppRoutes.login`; no accepted partnership -> `AppRoutes.partner`; `profileOnboardingCompletedAt == null` -> `AppRoutes.onboardingProfile`; the current user's own couple timestamp is `null` (selected against `userIdA`/`userIdB` via `CoupleOnboardingScreen.resolveTimestamps`) -> `AppRoutes.onboardingCouple`; otherwise -> `AppRoutes.mainShell`.
+- Routing fetches use explicit methods (`PartnerState.fetchPartnershipForRouting`, `ProfileState.fetchProfileForRouting`) that return the `ResultWrapper` without `runSafe`/`ErrorHandler` swallowing errors; each fetch is capped at 5 s. A failed fetch or timeout propagates to the caller, which reports it through `ErrorHandler.handle` and routes by `AuthNavigationUtils.fallbackPostAuthRouteName` (logged out -> `AppRoutes.login`; known partner -> `AppRoutes.mainShell`; otherwise `AppRoutes.partner`), so a fetch error never routes to an onboarding screen. State is updated only on `Success`.
+- Navigates by name: `AuthNavigationUtils.determinePostAuthRouteName` returns `AppRoutes.login`, `AppRoutes.partner`, `AppRoutes.onboardingProfile`, `AppRoutes.onboardingCouple` or `AppRoutes.mainShell`, and the splash calls `pushReplacementNamed` (falling back as above on resolver errors).
 
 ### Failed session restoration behavior (reconstruction)
 
@@ -87,14 +94,14 @@ The destination decision ("MainShell vs PartnerScreen vs LoginScreen") is centra
 
 | Site | Condition | Destination | Evidence |
 |---|---|---|---|
-| SplashScreen._checkAuth | `init()` completes, then `determinePostAuthRouteName` | MainShell / PartnerScreen / LoginScreen via `pushReplacementNamed` | splash_screen.dart |
-| LoginScreen onPressed | `login()` success, then `determinePostAuthRouteName` | MainShell / PartnerScreen via `pushReplacementNamed` | login_screen.dart |
-| ResetPasswordScreen onPressed | `updatePasswordNew()` success, then `determinePostAuthRouteName` | MainShell / PartnerScreen / LoginScreen via `pushReplacementNamed` | reset_password_screen.dart |
+| SplashScreen._checkAuth | `init()` completes, then `determinePostAuthRouteName`; on error `ErrorHandler.handle` + `fallbackPostAuthRouteName` | Login / Partner / Personal or Couple Onboarding / MainShell via `pushReplacementNamed` | splash_screen.dart |
+| LoginScreen onPressed | `login()` success, then `determinePostAuthRouteName`; on error `ErrorHandler.handle` + `fallbackPostAuthRouteName` | same decision via `pushReplacementNamed` | login_screen.dart |
+| ResetPasswordScreen onPressed | `updatePasswordNew()` success, then `determinePostAuthRouteName`; on error `ErrorHandler.handle` + `fallbackPostAuthRouteName` | same decision via `pushReplacementNamed` | reset_password_screen.dart |
 | PartnerScreen accept invitation | acceptInvitation success | MainShell via `pushReplacementNamed` | partner_screen.dart |
 | PartnerScreen existing-partner card tap | partner != null | MainShell via `pushReplacementNamed` | partner_screen.dart |
 | RegisterScreen onPressed | register() success | confirm-email dialog -> pop,pop -> Login (email verification mandatory) | register_screen.dart |
 
-Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _accessToken!.isNotEmpty` and `AuthState.hasPartner => _partnerId != null` (both `auth_state.dart`). Requirement: **an authenticated user without partnership goes to `PartnerScreen`; with partnership goes to `MainShell`.** This holds on every site only if the underlying data succeeded.
+Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _accessToken!.isNotEmpty` and `AuthState.hasPartner => _partnerId != null` (both `auth_state.dart`). Requirement: **an authenticated user without partnership goes to `PartnerScreen`; with partnership and incomplete personal onboarding goes to `PersonalOnboardingScreen`; with incomplete own couple onboarding goes to `CoupleOnboardingScreen`; otherwise `MainShell`.** The resolver fetches partnership and profile explicitly so onboarding completion is never inferred from a failed request; on error the caller falls back to Login (logged out), MainShell (known partner) or Partner, never an onboarding route. Existing `PartnerScreen` direct `MainShell` transitions remain outside this resolver until 45.25.
 
 **Covered at runtime**: a partnership that stops being active (cancellation requested, accepted and deleted, or otherwise removed) makes `AuthState.hasPartner` false. `MainShell` redirects only while the user is still authenticated (`isLoggedIn && !hasPartner`) and revalidates both flags inside its post-frame callback, so a redirect scheduled before logout cannot fire; it replaces the stack with `PartnerScreen` through `ErrorHandler.navigatorKey`. `PartnerState` also teleports when a known cancellation resolves to no partner, which covers pushed routes where the shell is offstage. Forward one-shot decisions remain as described above.
 
@@ -106,7 +113,7 @@ Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _
 
 - Footer `VPAuthLink` -> `Navigator.pushNamed(AppRoutes.register)` (line 33). Return path: `RegisterScreen` footer pops back (register_screen.dart:34); the confirm-email dialog pops twice (line 125-126).
 - "Forgot Password" `TextButton` has an **empty `onPressed: () {}`** (line 68) - no forgot-password flow or navigation.
-- On successful `AuthState.login(...)`: `AuthNavigationUtils.determinePostAuthRouteName` decides `AppRoutes.mainShell` or `AppRoutes.partner` (lines 108-115) and the screen calls `pushReplacementNamed`.
+- On successful `AuthState.login(...)`: `AuthNavigationUtils.determinePostAuthRouteName` decides `AppRoutes.mainShell`, `AppRoutes.partner`, `AppRoutes.onboardingProfile` or `AppRoutes.onboardingCouple`, and the screen calls `pushReplacementNamed`. A resolver error is routed through `ErrorHandler.handle` and navigates to `AuthNavigationUtils.fallbackPostAuthRouteName` (never an onboarding route).
 - `LoginScreen` never re-runs `AuthState.init()`; it relies on `login()` doing full bootstrap (profile fetch + session sync + device token). When the screen is reached via the **reauth dialog** while `AuthState` is still logged in, `login()` re-runs cleanly (init-like steps are idempotent).
 - No "already logged in" redirect: visiting `/login` while authenticated is possible via the reauth dialog; nothing bounces authed users away.
 
@@ -126,7 +133,7 @@ Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _
 `partner_screen.dart`:
 
 - `initState` post-frame: `ProfileState.loadProfile()`, `fetchSentInvitations()`, `fetchReceivedInvitations()` (lines 25-29).
-- **Existing-partner card** tap -> `pushReplacementNamed(AppRoutes.mainShell)` (line 113-118). This is the self-heal path for users miss-routed by a failed splash `fetchPartnership`.
+- **Existing-partner card** tap -> `pushReplacementNamed(AppRoutes.mainShell)` (line 113-118). This is the self-heal path for users miss-routed by a failed splash routing lookup. (The direct transition is scheduled for replacement by the central resolver in 45.25.)
 - **Add-partner card** -> `DialogUtils.showPartnerInvite(context)` (line 129) - a dialog, no route.
 - **Invitation accept** (line 344-368): `AuthState.acceptInvitation` -> `fetchPartnership` -> `ProfileState.loadProfile(force:true)` -> `pushReplacementNamed(AppRoutes.mainShell)`. On failure shows snackbar, stays.
 - **Invitation reject** (line 370-371): direct state call, no navigation.

@@ -118,8 +118,17 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                               if (!context.mounted) return;
 
                               if (success) {
-                                final routeName = await AuthNavigationUtils
-                                    .determinePostAuthRouteName(context);
+                                String routeName;
+                                try {
+                                  routeName = await AuthNavigationUtils
+                                      .determinePostAuthRouteName(context);
+                                } catch (e, st) {
+                                  if (!context.mounted) return;
+                                  ErrorHandler.handle(e,
+                                      context: context, stackTrace: st);
+                                  routeName = AuthNavigationUtils
+                                      .fallbackPostAuthRouteName(context);
+                                }
                                 if (!context.mounted) return;
 
                                 unawaited(Navigator.pushReplacementNamed(

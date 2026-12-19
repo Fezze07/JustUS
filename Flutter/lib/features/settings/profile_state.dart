@@ -131,6 +131,33 @@ class ProfileState extends BaseState {
     });
   }
 
+  Future<ResultWrapper<User>> fetchProfileForRouting() async {
+    if (!await hasActiveSession()) {
+      return const GenericError<User>(
+        details: AppError(
+          code: ErrorCodes.authFail002,
+          message: 'User not logged in',
+        ),
+      );
+    }
+    final generation = _generation;
+    final result = await _userRepo.fetchProfile();
+    if (generation != _generation || !await hasActiveSession()) {
+      return const GenericError<User>(
+        details: AppError(
+          code: ErrorCodes.authFail002,
+          message: 'Session ended during profile lookup',
+        ),
+      );
+    }
+    if (result is Success<User>) {
+      _userProfile = result.value;
+      await StorageService.saveUserProfile(result.value);
+      notifyListeners();
+    }
+    return result;
+  }
+
   Future<bool> updateDisplayName(String displayName) async {
     return runSafe(() async {
       final result = await _userRepo.updateDisplayName(displayName);

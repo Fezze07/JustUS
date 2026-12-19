@@ -42,8 +42,15 @@ class _SplashScreenState extends State<SplashScreen> {
 
     if (!mounted) return;
 
-    final routeName =
-        await AuthNavigationUtils.determinePostAuthRouteName(context);
+    String routeName;
+    try {
+      routeName =
+          await AuthNavigationUtils.determinePostAuthRouteName(context);
+    } catch (e, st) {
+      if (!mounted) return;
+      ErrorHandler.handle(e, context: context, stackTrace: st);
+      routeName = AuthNavigationUtils.fallbackPostAuthRouteName(context);
+    }
 
     if (!mounted) return;
 

@@ -144,9 +144,16 @@ class _LoginScreenState extends State<LoginScreen> {
                 if (!context.mounted) return;
                 if (success) {
                   if (!context.mounted) return;
-                  final routeName =
-                      await AuthNavigationUtils.determinePostAuthRouteName(
-                          context);
+                  String routeName;
+                  try {
+                    routeName = await AuthNavigationUtils
+                        .determinePostAuthRouteName(context);
+                  } catch (e, st) {
+                    if (!context.mounted) return;
+                    ErrorHandler.handle(e, context: context, stackTrace: st);
+                    routeName = AuthNavigationUtils
+                        .fallbackPostAuthRouteName(context);
+                  }
                   if (!context.mounted) return;
                   unawaited(Navigator.pushReplacementNamed(context, routeName));
                 }

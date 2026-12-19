@@ -74,11 +74,26 @@ class _FakeUserRepository extends UserRepository {
 }
 
 class _NoopProfileState extends ProfileState {
+  static final _completedAt = DateTime.utc(2026);
+
   @override
   Future<void> loadProfile({bool force = false}) async {}
 
   @override
-  User? get userProfile => User(id: 42, displayName: 'Fede');
+  Future<ResultWrapper<User>> fetchProfileForRouting() async => Success(
+    User(
+      id: 42,
+      displayName: 'Fede',
+      profileOnboardingCompletedAt: _completedAt,
+    ),
+  );
+
+  @override
+  User? get userProfile => User(
+    id: 42,
+    displayName: 'Fede',
+    profileOnboardingCompletedAt: _completedAt,
+  );
 
   @override
   String get coupleEmojis => '💜';
@@ -144,6 +159,9 @@ void main() {
           partnershipId: 9001,
           status: 'accepted',
           partner: partner,
+          userIdA: 42,
+          userIdB: 77,
+          coupleOnboardingUser1CompletedAt: DateTime.utc(2026, 1, 2),
         )),
       ]);
 
@@ -229,9 +247,15 @@ void main() {
             home: Builder(
               builder: (context) => TextButton(
                 onPressed: () async {
-                  resolvedRoute =
-                      await AuthNavigationUtils.determinePostAuthRouteName(
-                          context);
+                  try {
+                    resolvedRoute =
+                        await AuthNavigationUtils.determinePostAuthRouteName(
+                          context,
+                        );
+                  } catch (_) {
+                    resolvedRoute =
+                        AuthNavigationUtils.fallbackPostAuthRouteName(context);
+                  }
                 },
                 child: const Text('Route'),
               ),
@@ -278,9 +302,15 @@ void main() {
             home: Builder(
               builder: (context) => TextButton(
                 onPressed: () async {
-                  resolvedRoute =
-                      await AuthNavigationUtils.determinePostAuthRouteName(
-                          context);
+                  try {
+                    resolvedRoute =
+                        await AuthNavigationUtils.determinePostAuthRouteName(
+                          context,
+                        );
+                  } catch (_) {
+                    resolvedRoute =
+                        AuthNavigationUtils.fallbackPostAuthRouteName(context);
+                  }
                 },
                 child: const Text('Route'),
               ),

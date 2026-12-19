@@ -41,6 +41,32 @@ class PartnerState extends BaseState {
     });
   }
 
+  Future<ResultWrapper<PartnershipResponse>> fetchPartnershipForRouting() async {
+    if (!await hasActiveSession()) {
+      return const GenericError<PartnershipResponse>(
+        details: AppError(
+          code: ErrorCodes.authFail002,
+          message: 'User not logged in',
+        ),
+      );
+    }
+    final generation = _generation;
+    final result = await _repo.getPartnership();
+    if (generation != _generation || !await hasActiveSession()) {
+      return const GenericError<PartnershipResponse>(
+        details: AppError(
+          code: ErrorCodes.authFail002,
+          message: 'Session ended during partnership lookup',
+        ),
+      );
+    }
+    if (result is Success<PartnershipResponse>) {
+      await _applyPartnership(result.value);
+      notifyListeners();
+    }
+    return result;
+  }
+
   Future<void> refreshFromRealtime() async {
     if (!await hasActiveSession()) return;
     final generation = _generation;
