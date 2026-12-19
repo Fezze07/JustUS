@@ -93,10 +93,11 @@ class _FakeProfileState extends ProfileState {
   }
 
   @override
-  Future<void> uploadProfilePhoto(String filePath) async {
+  Future<bool> uploadProfilePhoto(String filePath) async {
     photoUploads.add(filePath);
     // Mirror the real upload reading the file before the caller cleans it up.
     uploadedBytes = File(filePath).readAsBytesSync();
+    return true;
   }
 }
 

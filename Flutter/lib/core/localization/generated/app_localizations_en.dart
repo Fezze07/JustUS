@@ -416,6 +416,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profile_photoCropFailed => 'Could not prepare the photo';
 
   @override
+  String get onboarding_personalWelcomeTitle => 'Welcome to JustUS';
+
+  @override
+  String get onboarding_personalWelcomeSubtitle =>
+      'Set up your profile to start the journey with your partner.';
+
+  @override
+  String get onboarding_personalPhotoCta => 'Add a photo (optional)';
+
+  @override
+  String get onboarding_personalNameHint => 'What should we call you?';
+
+  @override
+  String get onboarding_personalPreferencesSection => 'PREFERENCES';
+
+  @override
+  String get onboarding_themeLight => 'Light';
+
+  @override
+  String get onboarding_themeDark => 'Dark';
+
+  @override
+  String get onboarding_continue => 'Continue';
+
+  @override
   String get drive_photoCropHint =>
       'Pinch to zoom, drag to reposition. The whole rectangle will be uploaded.';
 

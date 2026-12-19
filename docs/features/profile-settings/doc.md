@@ -22,6 +22,7 @@ This document provides a reverse-engineering technical analysis of the end-to-en
 10. **App Version Display & Interactive Update Check**: Displays the live app version (`v{version}`) read from `package_info_plus` on every screen load, with no local cache. Manual update checks display an immediate inline loading spinner on the tile and footer.
 11. **Account Data Wipe (Debug)**: In debug builds (`kDebugMode`), provides an operation to purge all user domain data (drive files, moods, game history, bucket items, miss-you records) from PostgreSQL, Cloudflare R2, and local storage without invalidating authentication tokens.
 12. **Partnership Cancellation Request**: When paired (`AuthState.hasPartner`), a danger-styled tile above Logout opens a simple confirmation dialog and calls `partnership_request_cancel`. The couple is frozen, the partner is pushed, and the requester lands on `PartnerScreen` in the waiting state; a cooldown/error response keeps the user on Profile.
+13. **Personal Onboarding**: `PersonalOnboardingScreen` is the first onboarding step. It shows a generic welcome, a prefilled editable display name, an optional profile photo (empty placeholder avatar when absent; picker → 1:1 crop → deferred R2 upload on Continue), a language selector, a Light/Dark theme selector, and a notifications ON/OFF toggle reusing the shared permission-aware flow. Continue runs validate name → save language/theme → apply notifications if enabled → upload selected photo if any → `ProfileState.completeProfileOnboarding(name)` (`profile_complete_onboarding`), and on success replaces the route with Couple Onboarding (`/onboarding/couple`). Any required-step failure stops the flow, shows the error and leaves `profileOnboardingCompletedAt` unset.
 
 ---
 
@@ -57,6 +58,21 @@ Profile Screen → Tap Language → LocalizationScreen
   → SharedPreferences.setString('app_language_code', 'en')
   → LanguageHelper.setAppLocale(Locale('en')) → AppLocalizations Lookup Updated
   → notifyListeners() → MaterialApp Rebuilds UI in English
+```
+
+### Personal Onboarding Continue Flow
+```
+Personal Onboarding Screen → Edit/prefill Display Name, optional photo, language, theme, notifications toggle
+  → Continue → validate trimmed non-empty name (empty shows inline validation, stays on screen)
+  → LanguageProvider.setLanguageCode + ThemeProvider.setThemeMode (persist both keys)
+  → if notifications toggle ON and not already applied by the toggle: NotificationService.applyNotificationToggle(true)
+      → granted: store ON + sync backend; denied: force OFF and skip sync (toggle action itself applies the shared flow)
+  → if selected photo: ProfileState.uploadProfilePhoto(croppedPath) → R2 upload + profile update; delete temp crop
+      → failure returns false and stops before completion
+  → ProfileState.completeProfileOnboarding(name) → RPC profile_complete_onboarding
+      → ProfileState updates cached display name + profileOnboardingCompletedAt
+      → failure returns false, error shown, stays on screen with completion unset
+  → success → pushReplacementNamed('/onboarding/couple')
 ```
 
 ### Partnership Cancellation Request Flow
@@ -116,11 +132,12 @@ The Profile & Settings subsystem crosses all architectural layers:
 
 ### Screens & Widgets
 - [`profile_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_screen.dart): Main violet-punk styled screen rendering the header followed directly by the settings sections (system overrides, CORE CONNECTION, IDENTITY with display-name edit and profile-photo upload tiles, the partner-only cancellation tile with simple confirmation dialog), debug utilities, logout button, and version label.
+- [`personal_onboarding_screen.dart`](file:///f:/JustUS/Flutter/lib/features/onboarding/screens/personal_onboarding_screen.dart): Personal onboarding screen (45.20) with welcome copy, prefilled editable display-name field, optional avatar picker/crop (local preview, deferred upload), language selector, Light/Dark theme selector, notifications toggle wired to `NotificationService.applyNotificationToggle`, and a bottom Continue button that runs the ordered save flow and advances to `/onboarding/couple` on success.
 - [`localization_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/localization_screen.dart): Screen listing supported languages (`_LanguageTile`); selecting a language calls `LanguageProvider.setLanguageCode`.
 - [`change_password_screen.dart`](file:///f:/JustUS/Flutter/lib/features/auth/screens/change_password_screen.dart): Form with text fields for current password, new password, and confirmation password.
 
 ### Key Logic & Repositories
-- [`profile_state.dart`](file:///f:/JustUS/Flutter/lib/features/settings/profile_state.dart): Manages `_userProfile`, `_partnerProfile`, `_isUploading`, `_anniversaryDate`, `_coupleEmojis`, throttling server profile fetches (1-minute window), uploading profile photos, updating the display name, completing personal onboarding (`completeProfileOnboarding`, which stamps `profileOnboardingCompletedAt` in memory/cache), updating the anniversary date and the couple emoji, and calling `wipeAppData()`.
+- [`profile_state.dart`](file:///f:/JustUS/Flutter/lib/features/settings/profile_state.dart): Manages `_userProfile`, `_partnerProfile`, `_isUploading`, `_anniversaryDate`, `_coupleEmojis`, throttling server profile fetches (1-minute window), uploading profile photos, updating the display name, completing personal onboarding (`completeProfileOnboarding`, which stamps `profileOnboardingCompletedAt` in memory/cache), updating the anniversary date and the couple emoji, and calling `wipeAppData()`. `uploadProfilePhoto` returns `Future<bool>` (the `runSafe` outcome) so onboarding can stop before completion when the upload fails.
 - `PartnerState` / `PartnershipRepository` (partnership feature): the cancellation call `requestCancellation(partnershipId)` runs the RPC and fires the `cancellationRequested` push; the screen then refreshes both states and navigates to `PartnerScreen`.
 - [`user_repository.dart`](file:///f:/JustUS/Flutter/lib/features/settings/user_repository.dart): Contains API calls:
   - `fetchProfileByAuthId(authId)`: Queries `users` joined with `user_profiles` (`display_name`, `profile_pic_url`, `partnership_code`, `profile_onboarding_completed_at`) and maps the nullable onboarding timestamp into `User.profileOnboardingCompletedAt`.
@@ -281,7 +298,7 @@ The Profile & Settings subsystem crosses all architectural layers:
   - `_ChangePasswordScreenState`: Password change form with reauthentication, loading state, localized validation & error handling.
 - [`profile_state.dart`](file:///f:/JustUS/Flutter/lib/features/settings/profile_state.dart)
   - `loadProfile()`: Throttled fetch of user and partner profile data; `clear()` invalidates any load still in flight so its late result is discarded.
-  - `uploadProfilePhoto()`: Uploads image file, updates local profile version (`saveProfilePicVersion`) and evicts the previous picture from the media cache (`MediaCacheService().invalidate`).
+  - `uploadProfilePhoto()`: Uploads image file, updates local profile version (`saveProfilePicVersion`) and evicts the previous picture from the media cache (`MediaCacheService().invalidate`); returns `true` on success and `false` on a failed upload (`runSafe`), leaving the profile untouched on failure.
   - `updateDisplayName()`: Calls the `profile_update_display_name` RPC via `UserRepository.updateDisplayName`, refreshes in-memory model + `user_profile`/`username` caches.
   - `completeProfileOnboarding()`: Calls the `profile_complete_onboarding` RPC via `UserRepository.completeProfileOnboarding`; on success updates the cached `User` display name and `profileOnboardingCompletedAt` (preserving an existing timestamp) plus the `user_profile`/`username` caches, and returns `true`; on failure throws the failed result inside `runSafe` (returns `false`) leaving state and cache untouched.
   - `wipeAppData()`: Triggers backend wipe API, then clears local app cache + checkpoints + media file caches (`clearAppCache`, `CacheService.clearAll`, `MediaCacheService().clear`).
@@ -346,6 +363,7 @@ No known bugs remain in the account-wipe flow. The R2 object cleanup and the del
 | Password Change Navigation | **IMPLEMENTED** | Wired submit form with reauthentication, loading state, localized validation & error handling |
 | Account Data Wipe (Debug) | **IMPLEMENTED** | Purges PostgreSQL, R2 objects (`uploads/{partnershipId}/` for accepted couples + member `profile/` prefixes), & local app cache; secure storage (tokens) intentionally retained |
 | Partnership Cancellation Request | **IMPLEMENTED** | Danger tile shown only when paired; simple confirmation dialog; `partnership_request_cancel` + `cancellationRequested` push; success replaces the route with `PartnerScreen`; cooldown/errors stay on Profile |
+| Personal Onboarding Screen | **IMPLEMENTED** | `PersonalOnboardingScreen` (45.20): welcome, prefilled editable name, optional photo, language/theme selectors, permission-aware notifications toggle, ordered Continue flow (`profile_complete_onboarding`) and navigation to `/onboarding/couple`; covered by `test/personal_onboarding_screen_test.dart` (route keys and app route registration arrive in 45.23) |
 
 ---
 

@@ -162,31 +162,32 @@ class ProfileState extends BaseState {
     });
   }
 
-  Future<void> uploadProfilePhoto(String filePath) async {
+  Future<bool> uploadProfilePhoto(String filePath) async {
     _isUploading = true;
     notifyListeners();
 
-    await runSafe(() async {
+    final uploaded = await runSafe(() async {
       setMessage(LanguageHelper.appLoc.profile_photoUploading);
       final result = await _userRepo.uploadProfilePicture(File(filePath));
+      if (result is! Success<String>) throw result;
+      final value = result.value;
 
-      await handleResult(result, onSuccess: (value) async {
-        if (_userProfile != null) {
-          final previousPicUrl = _userProfile!.profilePicUrl;
-          final previousVersion = _profilePicVersion;
-          _userProfile = _userProfile!.copyWith(profilePicUrl: value);
-          await StorageService.saveUserProfile(_userProfile!);
-          _profilePicVersion = DateTime.now().millisecondsSinceEpoch;
-          await StorageService.saveProfilePicVersion(_profilePicVersion!);
-          await MediaCacheService()
-              .invalidate(previousPicUrl, version: previousVersion);
-        }
-        setMessage(LanguageHelper.appLoc.profile_saved);
-      });
+      if (_userProfile != null) {
+        final previousPicUrl = _userProfile!.profilePicUrl;
+        final previousVersion = _profilePicVersion;
+        _userProfile = _userProfile!.copyWith(profilePicUrl: value);
+        await StorageService.saveUserProfile(_userProfile!);
+        _profilePicVersion = DateTime.now().millisecondsSinceEpoch;
+        await StorageService.saveProfilePicVersion(_profilePicVersion!);
+        await MediaCacheService()
+            .invalidate(previousPicUrl, version: previousVersion);
+      }
+      setMessage(LanguageHelper.appLoc.profile_saved);
     }, showLoading: false);
 
     _isUploading = false;
     notifyListeners();
+    return uploaded;
   }
 
   Future<void> updateAnniversaryDate(DateTime date) async {

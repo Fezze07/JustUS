@@ -72,16 +72,15 @@ When a push notification arrives while the app is killed/backgrounded:
 
 ## Runtime Locale Switching & Persistence
 
-1. User opens Settings -> Language Screen ([localization_screen.dart](file:///f:/JustUS/Flutter/lib/features/settings/screens/localization_screen.dart)).
-2. Taps on language option (e.g., English).
-3. Executes `context.read<LanguageProvider>().setLanguageCode('en')`.
-4. `setLocale()` executes:
+1. User opens Settings -> Language Screen ([localization_screen.dart](file:///f:/JustUS/Flutter/lib/features/settings/screens/localization_screen.dart)) and taps a language option (e.g., English), or selects a language in `PersonalOnboardingScreen` and taps Continue (both call `LanguageProvider.setLanguageCode`).
+2. Executes `context.read<LanguageProvider>().setLanguageCode('en')`.
+3. `setLocale()` executes:
    - Validates if target language differs from current language.
    - Updates `_locale` state.
    - Updates `LanguageHelper.setAppLocale(resolvedLocale)`.
    - Calls `notifyListeners()`.
    - Asynchronously persists `'en'` to `SharedPreferences` (`app_language_code`).
-5. `MaterialApp` rebuilds reactively via `Selector2` without requiring an app restart.
+4. `MaterialApp` rebuilds reactively via `Selector2` without requiring an app restart.
 
 ---
 

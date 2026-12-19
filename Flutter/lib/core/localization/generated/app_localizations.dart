@@ -863,6 +863,54 @@ abstract class AppLocalizations {
   /// **'Impossibile preparare la foto'**
   String get profile_photoCropFailed;
 
+  /// No description provided for @onboarding_personalWelcomeTitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Benvenuto in JustUS'**
+  String get onboarding_personalWelcomeTitle;
+
+  /// No description provided for @onboarding_personalWelcomeSubtitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Configura il tuo profilo per iniziare il viaggio con il tuo partner.'**
+  String get onboarding_personalWelcomeSubtitle;
+
+  /// No description provided for @onboarding_personalPhotoCta.
+  ///
+  /// In it, this message translates to:
+  /// **'Aggiungi una foto (facoltativa)'**
+  String get onboarding_personalPhotoCta;
+
+  /// No description provided for @onboarding_personalNameHint.
+  ///
+  /// In it, this message translates to:
+  /// **'Come vuoi essere chiamato?'**
+  String get onboarding_personalNameHint;
+
+  /// No description provided for @onboarding_personalPreferencesSection.
+  ///
+  /// In it, this message translates to:
+  /// **'PREFERENZE'**
+  String get onboarding_personalPreferencesSection;
+
+  /// No description provided for @onboarding_themeLight.
+  ///
+  /// In it, this message translates to:
+  /// **'Chiaro'**
+  String get onboarding_themeLight;
+
+  /// No description provided for @onboarding_themeDark.
+  ///
+  /// In it, this message translates to:
+  /// **'Scuro'**
+  String get onboarding_themeDark;
+
+  /// No description provided for @onboarding_continue.
+  ///
+  /// In it, this message translates to:
+  /// **'Continua'**
+  String get onboarding_continue;
+
   /// No description provided for @drive_photoCropHint.
   ///
   /// In it, this message translates to:

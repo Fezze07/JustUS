@@ -18,6 +18,7 @@ class FakeUserRepository extends UserRepository {
   int onboardingCalls = 0;
   int profileFetches = 0;
   String uploadedPicUrl = 'profile/1/new-pic.jpg';
+  ResultWrapper<String>? uploadResult;
   int uploadCalls = 0;
   String? profilePicUrl;
   DateTime? profileOnboardingCompletedAt;
@@ -56,7 +57,7 @@ class FakeUserRepository extends UserRepository {
   Future<ResultWrapper<String>> uploadProfilePicture(File file) async {
     uploadCalls += 1;
 
-    return Success(uploadedPicUrl);
+    return uploadResult ?? Success(uploadedPicUrl);
   }
 
   @override
@@ -393,8 +394,9 @@ void main() {
     );
     await state.loadProfile(force: true);
 
-    await state.uploadProfilePhoto('does-not-need-to-exist.jpg');
+    final uploaded = await state.uploadProfilePhoto('does-not-need-to-exist.jpg');
 
+    expect(uploaded, isTrue);
     expect(repo.uploadCalls, 1);
     expect(state.userProfile?.profilePicUrl, 'profile/1/new-pic.jpg');
     final version = state.profilePicVersion;
@@ -413,6 +415,34 @@ void main() {
 
     expect(restored.profilePicVersion, version);
     expect(restored.versionedProfilePicUrl, contains('v=$version'));
+  });
+
+  test('uploadProfilePhoto failure returns false and keeps the old picture',
+      () async {
+    installMockPathProvider();
+    final repo = FakeUserRepository()
+      ..profilePicUrl = 'profile/1/old-pic.jpg'
+      ..uploadResult = const GenericError<String>(
+        code: 500,
+        message: 'upload failed',
+        details: AppError(
+          code: ErrorCodes.apiFail001,
+          message: 'upload failed',
+        ),
+      );
+    final state = ProfileState(
+      userRepo: repo,
+      partnershipRepo: FakePartnerRepository(),
+    );
+    await state.loadProfile(force: true);
+
+    final uploaded = await state.uploadProfilePhoto('does-not-need-to-exist.jpg');
+
+    expect(uploaded, isFalse);
+    expect(repo.uploadCalls, 1);
+    expect(state.userProfile?.profilePicUrl, 'profile/1/old-pic.jpg');
+    expect(state.profilePicVersion, isNull);
+    expect(await StorageService.getProfilePicVersion(), isNull);
   });
 
   test('clear drops the in-memory profile pic version', () async {

@@ -94,5 +94,5 @@ The Violet-Punk primitives live in [vp_widgets.dart](file:///f:/JustUS/Flutter/l
 - **Plus Jakarta Sans Typography:** **100% IMPLEMENTED**
 - **Violet-Punk Dark Color Definitions:** **100% IMPLEMENTED**
 - **Light Theme Compatibility in Custom Widgets:** **100% IMPLEMENTED** (`AppPalette.light` theme extension via `context.palette`)
-- **Theme Persistence & Selection UI:** **100% IMPLEMENTED** (`ThemeProvider.storageKey`, restored pre-`runApp`, setting tile on `ProfileScreen`)
+- **Theme Persistence & Selection UI:** **100% IMPLEMENTED** (`ThemeProvider.storageKey`, restored pre-`runApp`, Light/Dark selectors on `PersonalOnboardingScreen` and `ProfileScreen`)
 

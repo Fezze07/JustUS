@@ -111,6 +111,7 @@ export 'package:justus/features/partnership/partner_state.dart';
 export 'package:justus/features/auth/partnership_coordinator.dart';
 export 'package:justus/features/partnership/partnership_models.dart';
 export 'package:justus/features/partnership/partnership_repository.dart';
+export 'package:justus/features/onboarding/screens/personal_onboarding_screen.dart';
 export 'package:justus/shared/widgets/photo_crop_screen.dart';
 export 'package:justus/features/settings/screens/profile_screen.dart';
 export 'package:justus/features/settings/profile_state.dart';

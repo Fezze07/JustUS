@@ -194,7 +194,7 @@ Callers: `HomepageState.init` (homepage_state.dart:26-34), `MoodState.initHome`/
 
 ### Standalone providers (not BaseState)
 - `LanguageProvider` (language_provider.dart:6-44): normal `ChangeNotifier`; loads saved locale before `runApp` (main.dart:72-73), persists to SharedPreferences on change (line 41), dedupes no-op locale sets (lines 32-34).
-- `ThemeProvider` (theme_provider.dart:3-45): normal `ChangeNotifier`; loads the saved mode before `runApp` (main.dart:75-76) and persists it to SharedPreferences on change, deduping no-op sets; an unrecognized stored value falls back to `ThemeMode.dark` (the widget root `Selector2` rebuilds MaterialApp themeMode, main.dart:114-128). `StorageService.clearAll()` preserves the key on logout/wipe. No screen calls `setThemeMode()`/`toggle()` yet, so the mode stays at its dark default in practice, and the light theme itself is effectively unsupported (design-system F-DS7).
+- `ThemeProvider` (theme_provider.dart:3-45): normal `ChangeNotifier`; loads the saved mode before `runApp` (main.dart:75-76) and persists it to SharedPreferences on change, deduping no-op sets; an unrecognized stored value falls back to `ThemeMode.dark` (the widget root `Selector2` rebuilds MaterialApp themeMode, main.dart:114-128). `StorageService.clearAll()` preserves the key on logout/wipe. `ProfileScreen` and `PersonalOnboardingScreen` provide Light/Dark selection wired to `setThemeMode()`.
 - `TabIndexNotifier` (tab_screen.dart:6-15): `index` setter notifies only on actual change; shared by MainShell (`main_shell.dart:15`) and all `TabScreen` widgets.
 
 ## Tab state
