@@ -317,6 +317,32 @@
   "update_changelogTitle": "What’s new:",
   "update_later": "Later",
   "update_now": "Update now",
+  "update_downloading": "Downloading update…",
+  "update_downloadProgress": "{percent}% · {received} / {total} bytes",
+  "@update_downloadProgress": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      },
+      "received": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "update_downloadProgressUnknown": "{received} bytes downloaded",
+  "@update_downloadProgressUnknown": {
+    "placeholders": {
+      "received": {
+        "type": "String"
+      }
+    }
+  },
+  "update_downloadComplete": "Update downloaded",
+  "update_downloadFailed": "Download failed. Check your connection and try again.",
+  "update_retry": "Retry",
   "update_checkTitle": "Check for updates",
   "update_checkSubtitle": "Check if a newer version is available",
   "update_upToDate": "App is up to date!",

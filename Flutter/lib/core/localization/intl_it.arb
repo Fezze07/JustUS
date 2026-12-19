@@ -347,6 +347,32 @@
   "update_changelogTitle": "Novità:",
   "update_later": "Più tardi",
   "update_now": "Aggiorna ora",
+  "update_downloading": "Download aggiornamento…",
+  "update_downloadProgress": "{percent}% · {received} / {total} byte",
+  "@update_downloadProgress": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      },
+      "received": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "update_downloadProgressUnknown": "{received} byte scaricati",
+  "@update_downloadProgressUnknown": {
+    "placeholders": {
+      "received": {
+        "type": "String"
+      }
+    }
+  },
+  "update_downloadComplete": "Aggiornamento scaricato",
+  "update_downloadFailed": "Download non riuscito. Controlla la connessione e riprova.",
+  "update_retry": "Riprova",
   "update_checkTitle": "Controlla aggiornamenti",
   "update_checkSubtitle": "Verifica se è disponibile una versione più recente",
   "update_upToDate": "L'app è aggiornata!",

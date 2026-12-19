@@ -40,6 +40,7 @@ const Set<String> _standalone = <String>{
   'lib/core/theme/app_typography.dart',
   'lib/core/theme/theme_provider.dart',
   'lib/core/utils/ansi_logger.dart',
+  'lib/core/version/apk_downloader.dart',
   'lib/core/version/version_models.dart',
   'lib/features/auth/auth_models.dart',
   'lib/features/drive/data/drive_models.dart',

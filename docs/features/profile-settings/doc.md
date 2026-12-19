@@ -338,6 +338,8 @@ The Profile & Settings subsystem crosses all architectural layers:
 - [`update_service.dart`](file:///f:/JustUS/Flutter/lib/core/version/update_service.dart)
   - `checkVersionOnStartup(context)`: Startup coordinator entry used by `SplashScreen`; runs once per app-scoped service instance, sharing the stored future on repeated calls. Failures/timeouts (5 s cap) are silent.
   - `checkVersion(context, {showNoUpdateToast})`: Manual check on the same app-root `Provider<UpdateService>` instance. Compares build numbers and presents the update dialog. Nothing is shown when `localBuild >= serverBuild`; with `showNoUpdateToast: true` (the manual path) the up-to-date case and a failed request both report back to the user.
+- [`update_dialog.dart`](file:///f:/JustUS/Flutter/lib/core/version/update_dialog.dart) / [`apk_downloader.dart`](file:///f:/JustUS/Flutter/lib/core/version/apk_downloader.dart)
+  - Single-instance in-app APK download inside the update `VPDialog`: HTTPS validation, streaming GET into `<temporaryDirectory>/justus.apk` via a `.part` file, percent/downloaded/total bytes for known length or indeterminate bar plus bytes for unknown length, duplicate-tap blocking, localized failure with Retry, and partial-file cleanup on failure/timeout/cancel/dispose. The dialog stays up during download; no external browser is launched. SHA-256 verification and Android installation remain 46.5–46.6.
 
 ### Backend
 - [`user.routes.js`](file:///f:/JustUS/Backend/features/user/user.routes.js)
@@ -387,6 +389,7 @@ No known bugs remain in the account-wipe flow. The R2 object cleanup and the del
 | App Version Display | **IMPLEMENTED** | `v{info.version}` read fresh from `package_info_plus` on every load; no cache |
 | Automatic Update Checker | **IMPLEMENTED** | Executed from `SplashScreen._checkAuth` before post-auth navigation via the app-root `Provider<UpdateService>` startup check, silent by design; covered by `test/version_update_test.dart` |
 | Manual Update Check from Profile | **IMPLEMENTED** | Setting tile & app version tap trigger manual update check on the shared app-root `UpdateService` with `showNoUpdateToast: true`, so an up-to-date answer is reported instead of silently ignored; covered by `test/version_update_test.dart` |
+| In-App APK Download | **IMPLEMENTED** | Streaming HTTPS download to temp `justus.apk` with percent/byte progress, unknown-length indeterminate mode, duplicate-tap blocking, localized Retry on failure and partial-file cleanup; dialog stays up and no browser is launched (SHA-256 verification/installer pending 46.5–46.6); covered by `test/version_update_test.dart` |
 | Session Logout | **IMPLEMENTED** | Clears tokens, local storage, closes WebSocket connection |
 | Password Change Navigation | **IMPLEMENTED** | Wired submit form with reauthentication, loading state, localized validation & error handling |
 | Account Data Wipe (Debug) | **IMPLEMENTED** | Purges PostgreSQL, R2 objects (`uploads/{partnershipId}/` for accepted couples + member `profile/` prefixes), & local app cache; secure storage (tokens) intentionally retained |

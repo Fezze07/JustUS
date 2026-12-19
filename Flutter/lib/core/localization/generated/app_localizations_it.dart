@@ -906,6 +906,33 @@ class AppLocalizationsIt extends AppLocalizations {
   String get update_now => 'Aggiorna ora';
 
   @override
+  String get update_downloading => 'Download aggiornamento…';
+
+  @override
+  String update_downloadProgress(
+    String percent,
+    String received,
+    String total,
+  ) {
+    return '$percent% · $received / $total byte';
+  }
+
+  @override
+  String update_downloadProgressUnknown(String received) {
+    return '$received byte scaricati';
+  }
+
+  @override
+  String get update_downloadComplete => 'Aggiornamento scaricato';
+
+  @override
+  String get update_downloadFailed =>
+      'Download non riuscito. Controlla la connessione e riprova.';
+
+  @override
+  String get update_retry => 'Riprova';
+
+  @override
   String get update_checkTitle => 'Controlla aggiornamenti';
 
   @override

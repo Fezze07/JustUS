@@ -18,6 +18,20 @@ import 'test_helpers/source_scan.dart';
 
 class MockHttpClient extends Mock implements http.Client {}
 
+class _FakeApkClient extends http.BaseClient {
+  _FakeApkClient(this.handler);
+
+  final Future<http.StreamedResponse> Function(http.BaseRequest request)
+      handler;
+  final List<http.BaseRequest> requests = [];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    requests.add(request);
+    return handler(request);
+  }
+}
+
 /// Returns a canned result, so `UpdateService`'s own decision logic is
 /// exercised without a network round trip.
 class _FakeVersionRepository extends VersionRepository {
@@ -184,6 +198,7 @@ void main() {
   late _FakeVersionRepository repo;
   late UpdateService service;
   late BuildContext checkContext;
+  late Directory tempDir;
 
   setUpAll(() {
     registerFallbackValue(Uri());
@@ -195,6 +210,7 @@ void main() {
     StorageService.resetForTest();
     ApiService.clearHeadersCache();
     launchedUrls.clear();
+    tempDir = Directory.systemTemp.createTempSync('justus_update_apk_');
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(urlLauncherChannel, (call) async {
@@ -212,6 +228,7 @@ void main() {
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(urlLauncherChannel, null);
+    if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
   });
 
   /// Pumps an app whose only action runs the real `UpdateService.checkVersion`
@@ -222,6 +239,7 @@ void main() {
     required String localBuild,
     String localVersion = '1.0.0',
     bool showNoUpdateToast = false,
+    ApkDownloader? downloader,
   }) async {
     PackageInfo.setMockInitialValues(
       appName: 'JustUS',
@@ -232,7 +250,20 @@ void main() {
     );
 
     repo = _FakeVersionRepository(result);
-    service = UpdateService(repository: repo);
+    service = UpdateService(
+      repository: repo,
+      downloader: downloader ??
+          ApkDownloader(
+            client: _FakeApkClient(
+              (_) async => http.StreamedResponse(
+                Stream.value(const [1, 2, 3]),
+                200,
+                contentLength: 3,
+              ),
+            ),
+            getTemporaryDirectory: () async => tempDir,
+          ),
+    );
 
     await tester.pumpWidget(
       MaterialApp(
@@ -261,6 +292,21 @@ void main() {
     await tester.tap(find.text('check'));
     await tester.pumpAndSettle();
   }
+
+  Future<void> pumpUntil(WidgetTester tester, Finder finder) async {
+    for (var i = 0; i < 100; i++) {
+      await tester
+          .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump();
+      if (finder.evaluate().isNotEmpty) return;
+    }
+    fail('Timed out waiting for $finder');
+  }
+
+  File targetFile() =>
+      File('${tempDir.path}${Platform.pathSeparator}justus.apk');
+
+  File partialFile() => File('${targetFile().path}.part');
 
   /// The non-error toast schedules its own 4s auto-removal, which
   /// `testWidgets` fails on if it is still pending at teardown. Advancing the
@@ -419,6 +465,215 @@ void main() {
         expect(result, isA<GenericError<AppVersionResponse>>(), reason: body);
         expect(result.valueOrNull, isNull, reason: body);
       }
+    });
+  });
+
+  group('ApkDownloader', () {
+    ApkDownloader downloaderFor(
+      http.Client client, {
+      Duration connectTimeout = const Duration(seconds: 15),
+      Duration chunkTimeout = const Duration(seconds: 30),
+    }) {
+      return ApkDownloader(
+        client: client,
+        getTemporaryDirectory: () async => tempDir,
+        connectTimeout: connectTimeout,
+        chunkTimeout: chunkTimeout,
+      );
+    }
+
+    test('rejects malformed and non-HTTPS URLs without a request', () async {
+      final client = _FakeApkClient(
+        (_) async => http.StreamedResponse(const Stream.empty(), 200),
+      );
+
+      for (final url in [
+        '',
+        'not a url',
+        'http://example.test/justus.apk',
+        'ftp://example.test/justus.apk',
+        'https://',
+      ]) {
+        await expectLater(
+          downloaderFor(client).download(url),
+          throwsA(isA<ApkDownloadException>()),
+          reason: url,
+        );
+      }
+      expect(client.requests, isEmpty);
+    });
+
+    test('streams chunks into the temp APK and reports progress', () async {
+      final client = _FakeApkClient(
+        (_) async => http.StreamedResponse(
+          Stream.fromIterable(const [
+            [1, 2],
+            [3, 4, 5],
+          ]),
+          200,
+          contentLength: 5,
+        ),
+      );
+      final progress = <(int, int?)>[];
+
+      final file = await downloaderFor(client).download(
+        'https://example.test/justus.apk',
+        onProgress: (received, total) => progress.add((received, total)),
+      );
+
+      expect(client.requests, hasLength(1));
+      expect(client.requests.single.method, 'GET');
+      expect(client.requests.single.url.toString(),
+          'https://example.test/justus.apk');
+      expect(progress, [(0, 5), (2, 5), (5, 5)]);
+      expect(file.path, targetFile().path);
+      expect(file.readAsBytesSync(), [1, 2, 3, 4, 5]);
+      expect(partialFile().existsSync(), isFalse);
+    });
+
+    test('reports null total when content length is unknown', () async {
+      final client = _FakeApkClient(
+        (_) async => http.StreamedResponse(
+          Stream.value(const [1, 2, 3]),
+          200,
+        ),
+      );
+      final progress = <(int, int?)>[];
+
+      final file = await downloaderFor(client).download(
+        'https://example.test/justus.apk',
+        onProgress: (received, total) => progress.add((received, total)),
+      );
+
+      expect(progress, [(0, null), (3, null)]);
+      expect(file.readAsBytesSync(), [1, 2, 3]);
+    });
+
+    test('HTTP errors fail and leave no partial file', () async {
+      final client = _FakeApkClient(
+        (_) async => http.StreamedResponse(
+          Stream.value(const [1, 2]),
+          503,
+          contentLength: 10,
+        ),
+      );
+
+      await expectLater(
+        downloaderFor(client).download('https://example.test/justus.apk'),
+        throwsA(isA<ApkDownloadException>()),
+      );
+      expect(partialFile().existsSync(), isFalse);
+      expect(targetFile().existsSync(), isFalse);
+    });
+
+    test('a broken stream deletes the partial download', () async {
+      Stream<List<int>> broken() async* {
+        yield const [1, 2, 3];
+        throw const SocketException('dropped');
+      }
+
+      final client = _FakeApkClient(
+        (_) async => http.StreamedResponse(
+          broken(),
+          200,
+          contentLength: 10,
+        ),
+      );
+
+      await expectLater(
+        downloaderFor(client).download('https://example.test/justus.apk'),
+        throwsA(isA<SocketException>()),
+      );
+      expect(partialFile().existsSync(), isFalse);
+      expect(targetFile().existsSync(), isFalse);
+    });
+
+    test('times out a stalled response and cleans up', () async {
+      final client = _FakeApkClient(
+        (_) => Completer<http.StreamedResponse>().future,
+      );
+
+      await expectLater(
+        downloaderFor(
+          client,
+          connectTimeout: const Duration(milliseconds: 10),
+        ).download('https://example.test/justus.apk'),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(partialFile().existsSync(), isFalse);
+      expect(targetFile().existsSync(), isFalse);
+    });
+
+    test('times out a stalled chunk stream and deletes the partial file',
+        () async {
+      final chunks = StreamController<List<int>>();
+      final client = _FakeApkClient(
+        (_) async => http.StreamedResponse(
+          chunks.stream,
+          200,
+          contentLength: 10,
+        ),
+      );
+      chunks.add(const [1, 2]);
+
+      await expectLater(
+        downloaderFor(
+          client,
+          chunkTimeout: const Duration(milliseconds: 20),
+        ).download('https://example.test/justus.apk'),
+        throwsA(isA<TimeoutException>()),
+      );
+      await chunks.close();
+      expect(partialFile().existsSync(), isFalse);
+      expect(targetFile().existsSync(), isFalse);
+    });
+
+    test('cancellation aborts the download and deletes the partial file',
+        () async {
+      final chunks = StreamController<List<int>>();
+      final started = Completer<void>();
+      final client = _FakeApkClient(
+        (_) async => http.StreamedResponse(
+          chunks.stream,
+          200,
+          contentLength: 10,
+        ),
+      );
+      final cancellation = ApkDownloadCancellation();
+      final future = downloaderFor(client).download(
+        'https://example.test/justus.apk',
+        cancellation: cancellation,
+        onProgress: (received, total) {
+          if (received == 0 && !started.isCompleted) started.complete();
+        },
+      );
+      chunks.add(const [1, 2]);
+      await started.future;
+      cancellation.cancel();
+
+      await expectLater(future, throwsA(isA<ApkDownloadException>()));
+      await chunks.close();
+      expect(partialFile().existsSync(), isFalse);
+      expect(targetFile().existsSync(), isFalse);
+    });
+
+    test('cancellation aborts a pending connection without a partial file',
+        () async {
+      final cancellation = ApkDownloadCancellation();
+      final pendingResponse = Completer<http.StreamedResponse>();
+      final client = _FakeApkClient((_) => pendingResponse.future);
+      final future = downloaderFor(client).download(
+        'https://example.test/justus.apk',
+        cancellation: cancellation,
+      );
+      while (client.requests.isEmpty) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      cancellation.cancel();
+
+      await expectLater(future, throwsA(isA<ApkDownloadException>()));
+      expect(partialFile().existsSync(), isFalse);
+      expect(targetFile().existsSync(), isFalse);
     });
   });
 
@@ -634,7 +889,8 @@ void main() {
           reason: 'canPop must be false for a mandatory update');
 
       await tester.tap(find.text('Update now'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await pumpUntil(tester, find.text('Update downloaded'));
       expect(find.byType(VPDialog), findsOneWidget);
     });
 
@@ -679,37 +935,204 @@ void main() {
     });
 
     testWidgets(
-        '"Update now" launches the APK url and closes an optional '
-        'dialog', (tester) async {
+        '"Update now" downloads the APK in-app with percent and byte '
+        'progress and keeps the dialog up', (tester) async {
+      final chunks = StreamController<List<int>>();
+      final client = _FakeApkClient(
+        (_) async => http.StreamedResponse(
+          chunks.stream,
+          200,
+          contentLength: 1024,
+        ),
+      );
       await pumpCheck(
         tester,
         result: Success(_version(build: 20, minBuild: 5)),
         localBuild: '10',
+        downloader: ApkDownloader(
+          client: client,
+          getTemporaryDirectory: () async => tempDir,
+        ),
       );
       await runCheck(tester);
 
       await tester.tap(find.text('Update now'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      expect(client.requests, hasLength(1));
+      expect(client.requests.single.method, 'GET');
+      expect(client.requests.single.url.toString(),
+          'https://example.test/justus.apk');
 
-      expect(launchedUrls, ['https://example.test/justus.apk']);
-      expect(find.byType(VPDialog), findsNothing);
+      chunks.add(List.filled(512, 7));
+      await pumpUntil(tester, find.textContaining('50%'));
+      expect(find.textContaining('512 / 1024 bytes'), findsOneWidget);
+      expect(find.byType(VPDialog), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Update now'))
+            .onPressed,
+        isNull,
+        reason: 'duplicate taps are disabled while downloading',
+      );
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Later'))
+            .onPressed,
+        isNull,
+        reason: 'the optional dialog stays alive during the download',
+      );
+      expect(_dialogPopScope(tester).canPop, isFalse);
+      await tester.tap(find.text('Update now'), warnIfMissed: false);
+      await tester.pump();
+      expect(client.requests, hasLength(1));
+
+      chunks.add(List.filled(512, 9));
+      unawaited(chunks.close());
+      await tester
+          .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await pumpUntil(tester, find.text('Update downloaded'));
+
+      expect(find.byType(VPDialog), findsOneWidget);
+      final bytes = await tester.runAsync(targetFile().readAsBytes);
+      expect(bytes, hasLength(1024));
+      expect(bytes!.take(512), everyElement(7));
+      expect(bytes.skip(512), everyElement(9));
+      expect(File('${targetFile().path}.part').existsSync(), isFalse);
+      expect(launchedUrls, isEmpty);
     });
 
     testWidgets(
-        '"Update now" launches the APK url but keeps a mandatory '
-        'dialog up', (tester) async {
+        '"Update now" downloads in-app and keeps a mandatory dialog up',
+        (tester) async {
+      final chunks = StreamController<List<int>>();
+      final client = _FakeApkClient(
+        (_) async => http.StreamedResponse(
+          chunks.stream,
+          200,
+          contentLength: 8,
+        ),
+      );
       await pumpCheck(
         tester,
         result: Success(_version(build: 20, minBuild: 15)),
         localBuild: '10',
+        downloader: ApkDownloader(
+          client: client,
+          getTemporaryDirectory: () async => tempDir,
+        ),
       );
       await runCheck(tester);
 
       await tester.tap(find.text('Update now'));
-      await tester.pumpAndSettle();
-
-      expect(launchedUrls, ['https://example.test/justus.apk']);
+      await tester.pump();
+      expect(client.requests, hasLength(1));
       expect(find.byType(VPDialog), findsOneWidget);
+      expect(find.text('Later'), findsNothing);
+
+      chunks.add(const [1, 2, 3, 4]);
+      await pumpUntil(tester, find.textContaining('50%'));
+      expect(_dialogPopScope(tester).canPop, isFalse);
+      expect(find.byType(VPDialog), findsOneWidget);
+
+      chunks.add(const [5, 6, 7, 8]);
+      unawaited(chunks.close());
+      await tester
+          .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await pumpUntil(tester, find.text('Update downloaded'));
+
+      expect(find.byType(VPDialog), findsOneWidget);
+      expect(find.text('Update now'), findsNothing);
+      expect(targetFile().lengthSync(), 8);
+      expect(launchedUrls, isEmpty);
+    });
+
+    testWidgets(
+        'an unknown content length shows indeterminate progress and bytes',
+        (tester) async {
+      final chunks = StreamController<List<int>>();
+      final client = _FakeApkClient(
+        (_) async => http.StreamedResponse(chunks.stream, 200),
+      );
+      await pumpCheck(
+        tester,
+        result: Success(_version(build: 20, minBuild: 5)),
+        localBuild: '10',
+        downloader: ApkDownloader(
+          client: client,
+          getTemporaryDirectory: () async => tempDir,
+        ),
+      );
+      await runCheck(tester);
+
+      await tester.tap(find.text('Update now'));
+      await tester.pump();
+      chunks.add(List.filled(256, 1));
+      await pumpUntil(tester, find.text('256 bytes downloaded'));
+
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+                find.byType(LinearProgressIndicator))
+            .value,
+        isNull,
+      );
+      expect(find.textContaining('%'), findsNothing);
+
+      unawaited(chunks.close());
+      await tester
+          .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await pumpUntil(tester, find.text('Update downloaded'));
+      expect(targetFile().lengthSync(), 256);
+      expect(launchedUrls, isEmpty);
+    });
+
+    testWidgets(
+        'a failed download shows a localized Retry that succeeds on retry',
+        (tester) async {
+      var attempts = 0;
+      final client = _FakeApkClient((request) async {
+        attempts++;
+        if (attempts == 1) throw const SocketException('offline');
+        return http.StreamedResponse(
+          Stream.value(List.filled(64, 3)),
+          200,
+          contentLength: 64,
+        );
+      });
+      await pumpCheck(
+        tester,
+        result: Success(_version(build: 20, minBuild: 5)),
+        localBuild: '10',
+        downloader: ApkDownloader(
+          client: client,
+          getTemporaryDirectory: () async => tempDir,
+        ),
+      );
+      await runCheck(tester);
+
+      await tester.tap(find.text('Update now'));
+      await pumpUntil(tester, find.text('Retry'));
+
+      expect(
+        find.text('Download failed. Check your connection and try again.'),
+        findsOneWidget,
+      );
+      expect(find.byType(VPDialog), findsOneWidget);
+      expect(client.requests, hasLength(1));
+      expect(targetFile().existsSync(), isFalse);
+      expect(File('${targetFile().path}.part').existsSync(), isFalse);
+      expect(launchedUrls, isEmpty);
+
+      await tester.tap(find.text('Retry'));
+      await tester.pump();
+      expect(client.requests, hasLength(2));
+      await pumpUntil(tester, find.text('Update downloaded'));
+
+      expect(find.byType(VPDialog), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+      expect(targetFile().lengthSync(), 64);
+      expect(launchedUrls, isEmpty);
     });
 
     testWidgets('an empty changelog hides the changelog section',
@@ -1209,6 +1632,50 @@ void main() {
         reason: 'the manual check is reachable from the setting tiles and the '
             'version row',
       );
+    });
+
+    test('APK download path never launches an external browser or app', () {
+      for (final path in const [
+        'lib/core/version/update_service.dart',
+        'lib/core/version/update_dialog.dart',
+        'lib/core/version/apk_downloader.dart',
+      ]) {
+        final file = File(path);
+        expect(file.existsSync(), isTrue, reason: path);
+        final source = stripComments(file.readAsStringSync());
+        expect(source.contains('url_launcher'), isFalse, reason: path);
+        expect(source.contains('launchUrl'), isFalse, reason: path);
+        expect(source.contains('externalApplication'), isFalse,
+            reason: path);
+      }
+    });
+  });
+
+  group('localized update download strings', () {
+    test('exist in English and Italian', () {
+      expect(AppLocalizationsEn().update_downloading,
+          'Downloading update…');
+      expect(AppLocalizationsEn().update_retry, 'Retry');
+      expect(AppLocalizationsEn().update_downloadComplete,
+          'Update downloaded');
+      expect(AppLocalizationsEn().update_downloadProgress('50', '5', '10'),
+          '50% · 5 / 10 bytes');
+      expect(AppLocalizationsEn().update_downloadProgressUnknown('5'),
+          '5 bytes downloaded');
+      expect(AppLocalizationsEn().update_downloadFailed,
+          'Download failed. Check your connection and try again.');
+
+      expect(AppLocalizationsIt().update_downloading,
+          'Download aggiornamento…');
+      expect(AppLocalizationsIt().update_retry, 'Riprova');
+      expect(AppLocalizationsIt().update_downloadComplete,
+          'Aggiornamento scaricato');
+      expect(AppLocalizationsIt().update_downloadProgress('50', '5', '10'),
+          '50% · 5 / 10 byte');
+      expect(AppLocalizationsIt().update_downloadProgressUnknown('5'),
+          '5 byte scaricati');
+      expect(AppLocalizationsIt().update_downloadFailed,
+          'Download non riuscito. Controlla la connessione e riprova.');
     });
   });
 }

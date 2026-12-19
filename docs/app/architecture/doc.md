@@ -120,7 +120,7 @@ All ten providers are created **eagerly at startup**, regardless of which screen
 | AuthState | global session/user/partner/invitations | BaseState + WidgetsBindingObserver |
 | PartnerState | partnership search + requests | BaseState |
 | ThemeProvider | dark/light mode | ChangeNotifier |
-| UpdateService | app-scoped version check + update dialog coordinator | plain service |
+| UpdateService | app-scoped version check + update dialog coordinator (in-app APK streaming download) | plain service |
 | HomepageState | miss-you counter | BaseState |
 | MoodState | moods | BaseState |
 | BucketState | bucket list | BaseState |
@@ -174,7 +174,7 @@ Every feature exposes `*Repository extends BaseRepository`:
 - `StorageService`, `CacheService` - see Storage & Caching.
 - `CaptchaService` - `getCaptchaToken()` runs the Cloudflare Turnstile widget in **Managed** mode inside a non-dismissible `AlertDialog` using `ErrorHandler.navigatorKey.currentContext` as the host context. Normal users pass automatically; an interactive challenge appears only for suspicious traffic. Throws `AppError(apiValidation001)` if `TURNSTILE_PUB_SITE_KEY` missing.
 - `InstallationIdService` - `supportsFcm` = Android/iOS/Web; desktop fallback = persistent UUID fingerprint. `getInstallationId()` returns an empty string when unavailable, and callers skip registration.
-- `UpdateService` - version check + force-update dialog.
+- `UpdateService` - version check + force-update dialog; streams the APK in-app via `ApkDownloader` (no external browser).
 - `MediaService`/`CompressionService`/`MediaCacheService` - upload pipeline and R2 media caching (not part of bootstrap, used on demand).
 
 ---
@@ -419,10 +419,11 @@ Feature actions call `BaseRepository.notifyPartnerOnce(notificationKey, params)`
 
 ## Version Checking
 
-- `UpdateService` (`lib/core/version/update_service.dart`) is provided once at the app root via `Provider<UpdateService>` in `main.dart`; `SplashScreen` and `ProfileScreen` read that shared instance. The constructor takes an optional `VersionRepository` (`UpdateService({VersionRepository? repository})`), which defaults to `VersionRepository()`.
+- `UpdateService` (`lib/core/version/update_service.dart`) is provided once at the app root via `Provider<UpdateService>` in `main.dart`; `SplashScreen` and `ProfileScreen` read that shared instance. The constructor takes an optional `VersionRepository` and optional `ApkDownloader` (`UpdateService({VersionRepository? repository, ApkDownloader? downloader})`), defaulting to `VersionRepository()` and `ApkDownloader()`.
 - `SplashScreen._checkAuth()` awaits `checkVersionOnStartup(context)` after `AuthState.init()` and before `AuthNavigationUtils.determinePostAuthRouteName` / `pushReplacementNamed`, so every cold launch and every post-auth destination checks once. The startup future is stored on the coordinator, so repeated startup calls/rebuilds share it; a new app launch creates a new coordinator and checks again. `HomepageScreen` no longer runs an automatic check.
-- Flow: reads local `PackageInfo.buildNumber` -> calls `VersionRepository.checkAppVersion()` (backend `GET /api/v1/app-version`, skip auth, 10s timeout) capped by a 5s `UpdateService` timeout -> compares local build number vs server build number (version strings are never part of the decision). If local < server, shows `VPDialog` with changelog and awaits its dismissal before startup navigation continues; mandatory if `forceUpdate` or local < `minBuild`. Skipped on web (`kIsWeb`).
-- The update dialog offers "later" — on every platform where the update is **not** mandatory — or "now" (launches APK URL via `url_launcher`). Both a barrier tap and the system back gesture are ignored for a mandatory update (`barrierDismissible: false` plus `PopScope(canPop: false)`). `_isDialogShowing` prevents duplicate dialogs.
+- Flow: reads local `PackageInfo.buildNumber` -> calls `VersionRepository.checkAppVersion()` (backend `GET /api/v1/app-version`, skip auth, 10s timeout) capped by a 5s `UpdateService` timeout -> compares local build number vs server build number (version strings are never part of the decision). If local < server, shows `VPDialog` (`UpdateDialog`) with changelog and awaits its dismissal before startup navigation continues; mandatory if `forceUpdate` or local < `minBuild`. Skipped on web (`kIsWeb`).
+- The update dialog offers "later" — on every platform where the update is **not** mandatory — or "now". Tapping "Update now" runs a single-instance in-app download: `ApkDownloader` (`lib/core/version/apk_downloader.dart`) streams `apkUrl` with GET over HTTPS only into `<temporaryDirectory>/justus.apk` via a `.part` file and `path_provider`. The dialog shows percent plus downloaded/total bytes (or an indeterminate bar with downloaded bytes when content length is unknown), disables duplicate taps and keeps the dialog alive during the download. HTTP/network failures show a localized error with Retry; cancelled/disposed downloads and failures delete the partial file. Timeouts are capped at 15s for connection and 30s per chunk. No browser or external application is launched; SHA-256 verification and Android installation are not yet wired (tracked by Phase 46.5–46.6).
+- Both a barrier tap and the system back gesture are ignored for a mandatory update (`barrierDismissible: false` plus `PopScope(canPop: false)`), and also blocked while an optional download is in flight; `_isDialogShowing` prevents duplicate dialogs.
 - Startup failures (timeout, network/5xx, invalid metadata, package-info failure) are logged and return silently so navigation continues normally without a mandatory gate. `checkVersion` only reports an up-to-date app or a failure when `showNoUpdateToast: true` is passed, which is what the profile screen's manual check does on the shared coordinator; the automatic startup check passes no flag and stays silent.
 - Covered by `Flutter/test/version_update_test.dart`.
 
@@ -569,7 +570,7 @@ A source-scan test must **fail loudly rather than pass vacuously**: if it resolv
 | `NotificationService` foreground + background | IMPLEMENTED |
 | `LanguageProvider` persistence + first-frame | IMPLEMENTED |
 | `ThemeProvider` persistence | IMPLEMENTED (restored pre-`runApp`; Light/Dark selectors on `PersonalOnboardingScreen` and `ProfileScreen`) |
-| `UpdateService` version check | IMPLEMENTED (all non-web platforms) |
+| `UpdateService` version check + in-app APK download | IMPLEMENTED (all non-web platforms; SHA-256 verification and installer pending 46.5–46.6) |
 | `ErrorHandler` global + context | IMPLEMENTED |
 | Lazy tab widget construction | IMPLEMENTED |
 | Lazy tab state loading | IMPLEMENTED (via TabScreenMixin) |

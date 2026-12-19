@@ -7,15 +7,16 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:justus/all_imports.dart';
 
 class UpdateService {
   final VersionRepository _repo;
+  final ApkDownloader _downloader;
 
-  UpdateService({VersionRepository? repository})
-      : _repo = repository ?? VersionRepository();
+  UpdateService({VersionRepository? repository, ApkDownloader? downloader})
+      : _repo = repository ?? VersionRepository(),
+        _downloader = downloader ?? ApkDownloader();
 
   static const Duration _checkTimeout = Duration(seconds: 5);
 
@@ -108,62 +109,14 @@ class UpdateService {
     await showDialog<void>(
       context: context,
       barrierDismissible: !mandatory,
-      builder: (context) => PopScope(
-        canPop: !mandatory,
-        child: VPDialog(
-          title: context.loc.update_availableTitle,
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(context.loc.update_newVersion),
-              if (versionInfo.changelog.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Text(
-                  context.loc.update_changelogTitle,
-                  style: AppTypography.body.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(versionInfo.changelog),
-              ],
-            ],
-          ),
-          actions: [
-            if (!mandatory)
-              TextButton(
-                onPressed: () {
-                  _isDialogShowing = false;
-                  Navigator.pop(context);
-                },
-                child: Text(context.loc.update_later),
-              ),
-            FilledButton(
-              onPressed: () {
-                unawaited(_launchUpdateUrl(versionInfo.apkUrl));
-                if (!mandatory) {
-                  _isDialogShowing = false;
-                  Navigator.pop(context);
-                }
-              },
-              child: Text(context.loc.update_now),
-            ),
-          ],
-        ),
+      builder: (context) => UpdateDialog(
+        versionInfo: versionInfo,
+        mandatory: mandatory,
+        downloader: _downloader,
       ),
     );
     if (!mandatory) {
       _isDialogShowing = false;
-    }
-  }
-
-  Future<void> _launchUpdateUrl(String url) async {
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else {
-      AnsiLogger.error('Could not launch $url', tag: 'UpdateService');
     }
   }
 }

@@ -217,15 +217,16 @@ SplashScreen._checkAuth()
 
 ### Force Update Dialog Behavior
 
-- File: [update_service.dart:69-127](file:///f:/JustUS/Flutter/lib/core/version/update_service.dart#L69-L127)
+- Files: [update_service.dart](file:///f:/JustUS/Flutter/lib/core/version/update_service.dart), [update_dialog.dart](file:///f:/JustUS/Flutter/lib/core/version/update_dialog.dart), [apk_downloader.dart](file:///f:/JustUS/Flutter/lib/core/version/apk_downloader.dart)
 - Displays a `VPDialog`:
   - Title: `update_availableTitle` ("Aggiornamento disponibile! 🚀").
   - Content: `update_newVersion` and `versionInfo.changelog`.
   - **Barrier Dismissible**: `barrierDismissible = !mandatory`. If mandatory update, tapping outside the dialog will **not** dismiss it.
   - **Back gesture**: the body is wrapped in `PopScope(canPop = !mandatory)`, so the system back button is ignored for a mandatory update. Both are set, because a barrier tap pops through `Navigator.maybePop`, which `PopScope` also blocks — either one alone would not survive a later refactor of the other.
   - **Action Buttons**:
-    - Optional Update (`mandatory == false`): Shows "Later" (`update_later`) and "Update Now" (`update_now`). Tapping "Later" closes dialog.
+    - Optional Update (`mandatory == false`): Shows "Later" (`update_later`) and "Update Now" (`update_now`). Tapping "Later" closes dialog when idle; it is disabled while a download is in flight.
     - Forced Update (`mandatory == true`): **Hides "Later" button**. Only "Update Now" button is available.
+    - Tapping "Update Now" starts the single-instance in-app streaming download (`ApkDownloader`) into the app temp directory and shows percent plus downloaded/total bytes (or indeterminate progress with downloaded bytes when content length is unknown), disabling duplicate taps and keeping the dialog alive. HTTP/network failures show a localized error with Retry; partial files are deleted. No external browser is launched. SHA-256 verification and Android installation remain tracked by Phase 46.5–46.6.
 
 ---
 
@@ -237,7 +238,7 @@ SplashScreen._checkAuth()
 
 2. **Interaction Blocking**:
    - If a mandatory force update is triggered (`localBuild < minBuild` or `forceUpdate == true`), `_showUpdateDialog()` shows a non-dismissible `VPDialog` while the splash is still active, before Homepage is reached.
-   - Because `barrierDismissible = false` and no cancel/later button is rendered, the user cannot proceed through startup or reach `_MissYouButton` until the application is updated via the provided APK URL.
+   - Because `barrierDismissible = false` and no cancel/later button is rendered, the user cannot proceed through startup or reach `_MissYouButton` until the application downloads the APK from the provided URL in-app (verification/installation remain 46.5–46.6).
 
 ---
 
@@ -265,5 +266,5 @@ During reverse-engineering analysis, the following technical findings were ident
 | Partner Avatar & Days Together | **IMPLEMENTED** | `VPUserAvatar` + `AppDateUtils.daysSince()` |
 | Local Storage & Cache Checkpoints | **IMPLEMENTED** | `StorageService` + `CacheService` checkpoints |
 | Startup App Version Check | **IMPLEMENTED** | App-root `UpdateService.checkVersionOnStartup()` from `SplashScreen` before post-auth navigation, `GET /api/v1/app-version` |
-| Force Update UI Blocking | **IMPLEMENTED** | Non-dismissible `VPDialog` without "Later" button |
+| Force Update UI Blocking | **IMPLEMENTED** | Non-dismissible `VPDialog` without "Later" button; in-app APK streaming download with progress/retry (installer pending 46.6) |
 | Tap Debounce Protection | **IMPLEMENTED** | Client-side 1500ms debounce guard in `HomepageState.sendMissYou()` & `GestureDetector` disabled when `isLoading` |

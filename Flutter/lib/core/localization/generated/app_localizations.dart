@@ -1787,6 +1787,42 @@ abstract class AppLocalizations {
   /// **'Aggiorna ora'**
   String get update_now;
 
+  /// No description provided for @update_downloading.
+  ///
+  /// In it, this message translates to:
+  /// **'Download aggiornamento…'**
+  String get update_downloading;
+
+  /// No description provided for @update_downloadProgress.
+  ///
+  /// In it, this message translates to:
+  /// **'{percent}% · {received} / {total} byte'**
+  String update_downloadProgress(String percent, String received, String total);
+
+  /// No description provided for @update_downloadProgressUnknown.
+  ///
+  /// In it, this message translates to:
+  /// **'{received} byte scaricati'**
+  String update_downloadProgressUnknown(String received);
+
+  /// No description provided for @update_downloadComplete.
+  ///
+  /// In it, this message translates to:
+  /// **'Aggiornamento scaricato'**
+  String get update_downloadComplete;
+
+  /// No description provided for @update_downloadFailed.
+  ///
+  /// In it, this message translates to:
+  /// **'Download non riuscito. Controlla la connessione e riprova.'**
+  String get update_downloadFailed;
+
+  /// No description provided for @update_retry.
+  ///
+  /// In it, this message translates to:
+  /// **'Riprova'**
+  String get update_retry;
+
   /// No description provided for @update_checkTitle.
   ///
   /// In it, this message translates to:
