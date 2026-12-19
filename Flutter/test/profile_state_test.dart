@@ -13,10 +13,14 @@ class FakeUserRepository extends UserRepository {
   ResultWrapper<void> nameResult = const Success<void>(null);
   String? lastName;
   int nameCalls = 0;
+  ResultWrapper<void> onboardingResult = const Success<void>(null);
+  String? lastOnboardingName;
+  int onboardingCalls = 0;
   int profileFetches = 0;
   String uploadedPicUrl = 'profile/1/new-pic.jpg';
   int uploadCalls = 0;
   String? profilePicUrl;
+  DateTime? profileOnboardingCompletedAt;
 
   @override
   Future<ResultWrapper<void>> updateDisplayName(String displayName) async {
@@ -24,6 +28,15 @@ class FakeUserRepository extends UserRepository {
     lastName = displayName;
 
     return nameResult;
+  }
+
+  @override
+  Future<ResultWrapper<void>> completeProfileOnboarding(
+      String displayName) async {
+    onboardingCalls += 1;
+    lastOnboardingName = displayName;
+
+    return onboardingResult;
   }
 
   @override
@@ -35,6 +48,7 @@ class FakeUserRepository extends UserRepository {
       email: 'user@example.com',
       displayName: 'Alex',
       profilePicUrl: profilePicUrl,
+      profileOnboardingCompletedAt: profileOnboardingCompletedAt,
     ));
   }
 
@@ -227,6 +241,95 @@ void main() {
     expect(saved, isFalse);
     expect(state.userProfile?.username, 'Alex');
     expect(await StorageService.getUsername(), isNull);
+  });
+
+  test('completeProfileOnboarding persists name and timestamp in state and cache',
+      () async {
+    final repo = FakeUserRepository();
+    final state = ProfileState(
+      userRepo: repo,
+      partnershipRepo: FakePartnerRepository(),
+    );
+    await state.loadProfile(force: true);
+    expect(state.userProfile?.profileOnboardingCompletedAt, isNull);
+
+    final completed = await state.completeProfileOnboarding('Alexis');
+
+    expect(completed, isTrue);
+    expect(repo.onboardingCalls, 1);
+    expect(repo.lastOnboardingName, 'Alexis');
+    expect(state.userProfile?.username, 'Alexis');
+    final stamped = state.userProfile?.profileOnboardingCompletedAt;
+    expect(stamped, isNotNull);
+    final cached = await StorageService.getUserProfile();
+    expect(cached?.displayName, 'Alexis');
+    expect(cached?.profileOnboardingCompletedAt, stamped);
+    expect(await StorageService.getUsername(), 'Alexis');
+  });
+
+  test('completeProfileOnboarding preserves an existing timestamp', () async {
+    final existing = DateTime.utc(2026, 12, 18, 10);
+    final repo = FakeUserRepository()
+      ..profileOnboardingCompletedAt = existing;
+    final state = ProfileState(
+      userRepo: repo,
+      partnershipRepo: FakePartnerRepository(),
+    );
+    await state.loadProfile(force: true);
+
+    final completed = await state.completeProfileOnboarding('Alexis');
+
+    expect(completed, isTrue);
+    expect(state.userProfile?.profileOnboardingCompletedAt, existing);
+    expect(
+      (await StorageService.getUserProfile())?.profileOnboardingCompletedAt,
+      existing,
+    );
+  });
+
+  test('completeProfileOnboarding failure returns false and leaves state unchanged',
+      () async {
+    final repo = FakeUserRepository()
+      ..onboardingResult = const GenericError(
+        message: 'DB error',
+        code: 500,
+      );
+    final state = ProfileState(
+      userRepo: repo,
+      partnershipRepo: FakePartnerRepository(),
+    );
+    await state.loadProfile(force: true);
+
+    final completed = await state.completeProfileOnboarding('Marco');
+
+    expect(completed, isFalse);
+    expect(state.userProfile?.username, 'Alex');
+    expect(state.userProfile?.profileOnboardingCompletedAt, isNull);
+    final cached = await StorageService.getUserProfile();
+    expect(cached?.displayName, 'Alex');
+    expect(cached?.profileOnboardingCompletedAt, isNull);
+    expect(await StorageService.getUsername(), isNull);
+  });
+
+  test('successful edits keep profileOnboardingCompletedAt', () async {
+    final existing = DateTime.utc(2026, 12, 18, 10);
+    final userRepo = FakeUserRepository()
+      ..profileOnboardingCompletedAt = existing;
+    final partnershipRepo = FakePartnerRepository();
+    final state = ProfileState(
+      userRepo: userRepo,
+      partnershipRepo: partnershipRepo,
+    );
+    await state.loadProfile(force: true);
+
+    await state.updateDisplayName('Alexis');
+    await state.updateAnniversaryDate(DateTime(2025, 12, 20));
+    await state.updateCoupleEmojis('🔥');
+
+    expect(state.userProfile?.profileOnboardingCompletedAt, existing);
+    final cached = await StorageService.getUserProfile();
+    expect(cached?.profileOnboardingCompletedAt, existing);
+    expect(cached?.displayName, 'Alexis');
   });
 
   test('wipeAppData clears checkpoints and caches, then re-syncs the profile',

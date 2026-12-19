@@ -145,6 +145,23 @@ class ProfileState extends BaseState {
     });
   }
 
+  Future<bool> completeProfileOnboarding(String displayName) async {
+    return runSafe(() async {
+      final result = await _userRepo.completeProfileOnboarding(displayName);
+      if (result is! Success<void>) throw result;
+
+      if (_userProfile != null) {
+        _userProfile = _userProfile!.copyWith(
+          displayName: displayName,
+          profileOnboardingCompletedAt:
+              _userProfile!.profileOnboardingCompletedAt ?? DateTime.now(),
+        );
+        await StorageService.saveUserProfile(_userProfile!);
+      }
+      await StorageService.saveUsername(displayName);
+    });
+  }
+
   Future<void> uploadProfilePhoto(String filePath) async {
     _isUploading = true;
     notifyListeners();
