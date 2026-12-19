@@ -38,7 +38,6 @@ class NotificationService {
   Stream<String?> get onNotificationTap => _onNotificationTapController.stream;
 
   Future<void> init({bool registerForegroundHandler = true}) async {
-    await _requestRemoteNotificationPermission();
     await initLocalNotifications();
 
     if (!kIsWeb &&
@@ -107,12 +106,24 @@ class NotificationService {
     _foregroundSubscription = null;
   }
 
+  @visibleForTesting
+  void resetForTest() {
+    dispose();
+    _localInitialized = false;
+    _channelCreated = false;
+    _pendingPayload = null;
+  }
+
   Future<void> initLocalNotifications({bool isBackground = false}) async {
     if (kIsWeb) return;
 
     if (!_localInitialized) {
       const androidSettings = AndroidInitializationSettings('ic_notification');
-      const darwinSettings = DarwinInitializationSettings();
+      const darwinSettings = DarwinInitializationSettings(
+        requestAlertPermission: false,
+        requestSoundPermission: false,
+        requestBadgePermission: false,
+      );
       const linuxSettings =
           LinuxInitializationSettings(defaultActionName: 'Open notification');
       const windowsSettings = WindowsInitializationSettings(
@@ -152,8 +163,6 @@ class NotificationService {
             _notifications.resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>();
         if (androidImplementation != null) {
-          await androidImplementation.requestNotificationsPermission();
-
           await androidImplementation.createNotificationChannel(
             const AndroidNotificationChannel(
               'justus_channel',
@@ -366,17 +375,20 @@ class NotificationService {
     }
   }
 
-  Future<void> _requestRemoteNotificationPermission() async {
+  Future<bool> requestNotificationPermission() async {
     if (!(kIsWeb ||
         defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS)) {
-      return;
+      return true;
     }
 
     try {
-      await FirebaseMessaging.instance.requestPermission();
+      final settings =
+          await FirebaseMessaging.instance.requestPermission();
+      return settings.authorizationStatus == AuthorizationStatus.authorized ||
+          settings.authorizationStatus == AuthorizationStatus.provisional;
     } catch (_) {
-      // Firebase may be unavailable in tests or unsupported builds.
+      return false;
     }
   }
 

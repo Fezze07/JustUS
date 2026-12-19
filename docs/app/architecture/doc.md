@@ -33,7 +33,7 @@ Entry: `Flutter/lib/main.dart`.
 5. `await StorageService.init()` - initializes the `SharedPreferences` singleton.
 6. `await SupabaseService.initialize()` - reads `SUPABASE_URL`/`SUPABASE_ANON_KEY` from dotenv, throws `AppError(LOCAL-CONFIG-001)` if empty, then `Supabase.initialize(url, publishableKey, httpClient: LoggingHttpClient)`.
 7. On Android/iOS/Web: `await Firebase.initializeApp` (wrapped in try/catch, failure only logged), registers `FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler)`, grabs `FirebaseAnalytics.instance`.
-8. `final notificationService = NotificationService(); await notificationService.init();` - local notifications, permissions, foreground handler (see Notifications Initialization).
+8. `final notificationService = NotificationService(); await notificationService.init();` - local notifications and foreground handler, technical initialization only with no OS permission prompt (see Notifications Initialization).
 9. `final languageProvider = LanguageProvider(); await languageProvider.loadSavedLocale();` - reads persisted locale before first frame.
 10. `runApp(SentrySetup.wrap(JustUsApp(...)))` - `SentrySetup.wrap` mounts `SentryWidget` above `MaterialApp`, which `ReplayIntegration` needs in order to capture screenshots and interactions.
 
@@ -307,19 +307,20 @@ The realtime stack was split by responsibility (files under `lib/core/realtime/`
 
 `lib/core/notifications/notification_service.dart` (singleton):
 
-1. `_requestRemoteNotificationPermission()` (mobile/web only, errors swallowed).
-2. `initLocalNotifications()`:
-   - Platform settings (Android `ic_notification`, iOS/macOS Darwin, Linux, Windows with app id `com.justus.app`).
+1. `initLocalNotifications()`:
+   - Platform settings (Android `ic_notification`, iOS/macOS Darwin with `requestAlertPermission`/`requestSoundPermission`/`requestBadgePermission` set to `false`, Linux, Windows with app id `com.justus.app`).
    - Plugin initialize with a global `onDidReceiveNotificationResponse` -> push tap payload into the broadcast `onNotificationTap` stream.
-   - Android `justus_channel` creation + permission request (skipped in background).
-3. Android/iOS only: `setForegroundNotificationPresentationOptions()` with the defaults (`alert/badge/sound: false`), so the iOS foreground is rendered by the app's local notification; local-notification launch payloads (`getNotificationAppLaunchDetails`) and FCM tap payloads (`onMessageOpenedApp`, `getInitialMessage`) -> `onNotificationTap`/`_pendingPayload`; `FirebaseMessaging.onMessage.listen(showRemoteMessage)` (foreground handler, registered once).
+   - Android `justus_channel` creation (skipped in background); no Android permission request.
+2. Android/iOS only: `setForegroundNotificationPresentationOptions()` with the defaults (`alert/badge/sound: false`), so the iOS foreground is rendered by the app's local notification; local-notification launch payloads (`getNotificationAppLaunchDetails`) and FCM tap payloads (`onMessageOpenedApp`, `getInitialMessage`) -> `onNotificationTap`/`_pendingPayload`; `FirebaseMessaging.onMessage.listen(showRemoteMessage)` (foreground handler, registered once).
+
+Neither `init()` nor `initLocalNotifications()` requests OS notification permission, so cold startup, splash/login and the background handler never trigger a permission prompt. The explicit `NotificationService.requestNotificationPermission()` API requests FCM permission on web/Android/iOS (returning `true` only for `authorized`/`provisional`, `false` on denial or error) and returns `true` on desktop without prompting; it is reserved for the user-initiated enable flow (item 45.19).
 
 ### Background handler (`lib/main.dart`)
 
 `_firebaseMessagingBackgroundHandler` (`@pragma('vm:entry-point')`):
 
 - **Early-returns if `message.notification == null`** -> data-only messages are dropped in the background/terminated case.
-- Initializes `WidgetsFlutterBinding`, Firebase (mobile/web), locale from system, then `initLocalNotifications(isBackground: true)` + `showRemoteMessage(isBackground: true)`.
+- Initializes `WidgetsFlutterBinding`, Firebase (mobile/web), locale from system, then non-prompting `initLocalNotifications(isBackground: true)` + `showRemoteMessage(isBackground: true)`.
 
 ### Localization of notification text
 
@@ -525,12 +526,13 @@ Flutter test files live in `Flutter/test/` and use `mocktail`:
 | `profile_screen_production_test.dart` | `ProfileScreen` through real `AuthState`/`ProfileState`/`PartnerState` and the real `RealtimeSyncScope`: `initState` runs the profile startup load; a confirmed wipe clears the real feature states and replaces the channel; a failed wipe resumes processing without clearing data or replacing the channel; a confirmed logout runs the real auth teardown and navigates to login |
 | `signup_confirmation_prefill_test.dart` | `AuthState` signup confirmation: warm-start `signedIn` event, cold-start temporary session, unrelated auth events, and the `LoginScreen` one-shot email prefill. The tests synchronize on a fake-repository `signOut` completion signal (and a microtask flush in the widget test) instead of fixed event-loop turns |
 | `version_update_test.dart` | App update flow: `AppVersionResponse.fromJson` parsing and defaults, `VersionRepository` -> `ApiService` route and parse, the `localBuild >= serverBuild` up-to-date branch, the `forceUpdate || localBuild < minBuild` mandatory truth table, the non-dismissible dialog (barrier tap and back gesture), the manual-check toasts and the two call sites |
+| `notification_service_permission_test.dart` | Prompt-free notification initialization and explicit permission API via mocked local-notifications/Firebase Messaging channels: Android/iOS `init()` and background `initLocalNotifications(isBackground: true)` never request OS permission, Darwin flags are false and the Android channel is created only in-process, foreground handling still works, and `requestNotificationPermission()` maps authorized/provisional/denied/error/desktop outcomes |
 
 Test helpers in `test_helpers/`: `mock_secure_storage.dart` and `mock_path_provider.dart` (platform-channel mocks), `source_scan.dart` (source-file scanning), `realtime_payload_factory.dart`, `settle_helpers.dart`.
 
 A source-scan test must **fail loudly rather than pass vacuously**: if it resolves no files, or accepts a fallback constant when a lookup misses, it reports success over nothing. The scan-based tests therefore share `test_helpers/source_scan.dart`, which resolves `lib/` at runtime, throws on an empty file list, strips comments and normalizes paths.
 
-**Not covered by tests**: `main()` bootstrap sequence, Session Replay capture (native recorder; needs a device), `AuthState.init()`'s broader session flow (the signup-confirmation branch is covered by `signup_confirmation_prefill_test.dart`, and the extracted collaborators by `auth_session_service_test.dart`, `installation_registrar_test.dart` and `partnership_coordinator_test.dart`), `NotificationService`, `CaptchaService`, `MainShell` lazy building, navigation flows. `ErrorHandler` is covered through its toast path (`version_update_test.dart`) and its Sentry capture split (`error_reporting_test.dart`); its snackbar rendering, error and reauth dialogs are not covered. `StorageService`/`CacheService` and `BaseState` are covered — see `## Tests` in `docs/app/storage-and-caching/doc.md` and `## Implementation status` in `docs/app/state-management/doc.md` — and so is most of the realtime stack (`realtime_sync_service_test.dart` plus the per-handler files), whose remaining gaps (real WebSocket transport, the reconnect ladder, the polling fallback) are listed in `docs/app/realtime/doc.md`.
+**Not covered by tests**: `main()` bootstrap sequence, Session Replay capture (native recorder; needs a device), `AuthState.init()`'s broader session flow (the signup-confirmation branch is covered by `signup_confirmation_prefill_test.dart`, and the extracted collaborators by `auth_session_service_test.dart`, `installation_registrar_test.dart` and `partnership_coordinator_test.dart`), `NotificationService` rendering/tap-payload paths (init and the explicit permission API are covered by `notification_service_permission_test.dart`), `CaptchaService`, `MainShell` lazy building, navigation flows. `ErrorHandler` is covered through its toast path (`version_update_test.dart`) and its Sentry capture split (`error_reporting_test.dart`); its snackbar rendering, error and reauth dialogs are not covered. `StorageService`/`CacheService` and `BaseState` are covered — see `## Tests` in `docs/app/storage-and-caching/doc.md` and `## Implementation status` in `docs/app/state-management/doc.md` — and so is most of the realtime stack (`realtime_sync_service_test.dart` plus the per-handler files), whose remaining gaps (real WebSocket transport, the reconnect ladder, the polling fallback) are listed in `docs/app/realtime/doc.md`.
 
 ---
 

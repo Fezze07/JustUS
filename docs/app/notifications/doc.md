@@ -71,7 +71,7 @@ Receiver device (FCM delivery):
 |---|---|---|---|---|---|
 | Android | `FirebaseMessaging.instance.register()` → `onRegistered` | `android` | ✅ `flutter_local_notifications` on channel `justus_channel` | ✅ OS system tray (`default_notification_channel_id=justus_channel`) | **Yes** |
 | iOS | `FirebaseMessaging.instance.register()` → `onRegistered` | `ios` | ✅ `flutter_local_notifications` (Darwin) — sole foreground renderer (FCM presentation off) | ✅ OS system tray | **Yes** (minor issues) |
-| Web | `FirebaseMessaging.instance.register()` → `onRegistered` | `web` | ❌ early return on `kIsWeb` (`notification_service.dart:146`) | ❌ no service worker | **No** (F-PN2) |
+| Web | `FirebaseMessaging.instance.register()` → `onRegistered` | `web` | ❌ early return on `kIsWeb` (`notification_service.dart:118,185`) | ❌ no service worker | **No** (F-PN2) |
 | Windows | persistent UUID fingerprint | — (never registered) | Plugin configured, never triggered by FCM | No FCM | **No** |
 | macOS | `''` (empty string) | — (never registered) | Plugin configured, never triggered by FCM | No FCM | **No** |
 | Linux | `''` (empty string) | — (never registered) | Plugin configured, never triggered by FCM | No FCM | **No** |
@@ -88,7 +88,7 @@ Receiver device (FCM delivery):
 
 ### Foreground (app in focus)
 
-`FirebaseMessaging.onMessage` fires (`notification_service.dart:67-75`) → `showRemoteMessage(message)`:
+`FirebaseMessaging.onMessage` fires (`notification_service.dart:93-101`) → `showRemoteMessage(message)`:
 
 1. Read `message.data['notificationKey']` (e.g. `moodUpdated`).
 2. Decode `message.data['params']` (JSON string → `Map<String, dynamic>`).
@@ -348,23 +348,24 @@ The sender is taken exclusively from the verified token (`req.user.profileId`); 
 
 ## Client Rendering
 
-### `NotificationService.init()` (`notification_service.dart:33-76`)
+### `NotificationService.init()` (`notification_service.dart:40-102`)
 
-1. `_requestRemoteNotificationPermission()` (`:343-355`): `FirebaseMessaging.instance.requestPermission()` on web/Android/iOS only.
-2. `initLocalNotifications()`.
-3. `setForegroundNotificationPresentationOptions()` with the API defaults (`alert/badge/sound: false`) for Android/iOS non-web (`:44-50`) — on iOS the FCM foreground presentation is suppressed so the app's local notification is the only renderer.
-4. Launch payload detection: `getNotificationAppLaunchDetails()` → if `didNotificationLaunchApp`, store `_pendingPayload` and push the payload to `_onNotificationTapController` after a 500 ms delay (`:52-68`).
-5. FCM tap listeners: `FirebaseMessaging.onMessageOpenedApp` stores and emits the tap payload (`:72-76`); `getInitialMessage()` recovers the payload that launched the app from an FCM notification, stores it in `_pendingPayload` and emits it after a 500 ms delay (`:78-86`).
-6. Foreground handler registered once: `FirebaseMessaging.onMessage.listen(showRemoteMessage)` (`:94-102`).
+1. `initLocalNotifications()`.
+2. `setForegroundNotificationPresentationOptions()` with the API defaults (`alert/badge/sound: false`) for Android/iOS non-web (`:46-49`) — on iOS the FCM foreground presentation is suppressed so the app's local notification is the only renderer.
+3. Launch payload detection: `getNotificationAppLaunchDetails()` → if `didNotificationLaunchApp`, store `_pendingPayload` and push the payload to `_onNotificationTapController` after a 500 ms delay (`:51-67`).
+4. FCM tap listeners: `FirebaseMessaging.onMessageOpenedApp` stores and emits the tap payload (`:70-75`); `getInitialMessage()` recovers the payload that launched the app from an FCM notification, stores it in `_pendingPayload` and emits it after a 500 ms delay (`:77-85`).
+5. Foreground handler registered once: `FirebaseMessaging.onMessage.listen(showRemoteMessage)` (`:93-101`).
 
-### `initLocalNotifications({isBackground})` (`:83-141`)
+`init()` performs technical setup only and never triggers an OS notification permission prompt on Android or iOS. Permission is requested explicitly via `requestNotificationPermission()` (`:378-393`), which calls `FirebaseMessaging.instance.requestPermission()` on web/Android/iOS and returns `true` only for `authorized` or `provisional` (any error returns `false`); on desktop it returns `true` without prompting, matching `effectivelyEnabled()`. Item 45.19 wires this into the user-initiated onboarding/Profile toggle flow.
+
+### `initLocalNotifications({isBackground})` (`:117-181`)
 
 - `kIsWeb` → no-op.
-- Wire formats: `AndroidInitializationSettings('ic_notification')`, `DarwinInitializationSettings`, `LinuxInitializationSettings(defaultActionName: 'Open notification')`, `WindowsInitializationSettings(appName: 'JustUS', appUserModelId: 'com.justus.app', guid: ...)`.
+- Wire formats: `AndroidInitializationSettings('ic_notification')`, `DarwinInitializationSettings(requestAlertPermission: false, requestSoundPermission: false, requestBadgePermission: false)` (initialization never prompts on iOS/macOS), `LinuxInitializationSettings(defaultActionName: 'Open notification')`, `WindowsInitializationSettings(appName: 'JustUS', appUserModelId: 'com.justus.app', guid: ...)`.
 - `_notifications.initialize(onDidReceiveNotificationResponse: (r) => _onNotificationTapController.add(r.payload))`.
-- Android: `requestNotificationsPermission()` + create channel `justus_channel` / `'JustUS Notifications'` / `importance: Importance.high` — only when NOT in a background isolate (`:119-141`).
+- Android: creates channel `justus_channel` / `'JustUS Notifications'` / `importance: Importance.high` — only when NOT in a background isolate (`:159-180`). No permission request is issued (no Android `requestNotificationsPermission()` call, no Darwin permission flags), so background-handler initialization is non-prompting as well.
 
-### `showRemoteMessage(message, {isBackground})` (`:178-200`)
+### `showRemoteMessage(message, {isBackground})` (`:183-204`)
 
 1. `kIsWeb` → no-op.
 2. Load locale from `SharedPreferences` (`LanguageHelper.storageKey = 'app_language_code'`), else `initFromSystemLocale()`.
@@ -372,11 +373,11 @@ The sender is taken exclusively from the verified token (`req.user.profileId`); 
 4. If there is no key, fall back to `data['title']/['body']` or `message.notification`; if either text is missing → silently return (notification not shown).
 5. `_notifications.show(id: _notificationId(message), payload: jsonEncode(message.data))`.
 
-### `_localizeNotification` (`:236-304`)
+### `_localizeNotification` (`:241-314`)
 
 Switch over the 11 keys resolving ARB getters (e.g. `loc.notif_missyou_body(partnerName)`). Defaults for missing params: `partnerName = 'Your partner'`, `emojiChar = '❤️'`. Unknown key → `null`, so the caller uses the server title/body.
 
-### `showNotification` (`:306-345`)
+### `showNotification` (`:316-355`)
 
 Channel `justus_channel`, `importance: high`, `priority: high` (Android); Darwin present-all options; Linux/Windows details.
 
@@ -395,10 +396,10 @@ Payloads are pushed from four places:
 
 | Source | Location | Payload |
 |---|---|---|
-| `onDidReceiveNotificationResponse` (local notification tap) | `notification_service.dart:132-140` | `response.payload` from the foreground local notification |
-| `getNotificationAppLaunchDetails` (app launched by a local notification) | `notification_service.dart:52-68` | `response.payload`, stored in `_pendingPayload` and emitted after 500 ms |
-| `FirebaseMessaging.onMessageOpenedApp` (FCM tap from background) | `notification_service.dart:72-76` | `jsonEncode(message.data)`, stored in `_pendingPayload` |
-| `FirebaseMessaging.getInitialMessage` (app launched by an FCM notification) | `notification_service.dart:78-86` | `jsonEncode(message.data)`, stored in `_pendingPayload` and emitted after 500 ms |
+| `onDidReceiveNotificationResponse` (local notification tap) | `notification_service.dart:145-150` | `response.payload` from the foreground local notification |
+| `getNotificationAppLaunchDetails` (app launched by a local notification) | `notification_service.dart:52-67` | `response.payload`, stored in `_pendingPayload` and emitted after 500 ms |
+| `FirebaseMessaging.onMessageOpenedApp` (FCM tap from background) | `notification_service.dart:70-75` | `jsonEncode(message.data)`, stored in `_pendingPayload` |
+| `FirebaseMessaging.getInitialMessage` (app launched by an FCM notification) | `notification_service.dart:77-85` | `jsonEncode(message.data)`, stored in `_pendingPayload` and emitted after 500 ms |
 
 ### Consumers
 
@@ -432,7 +433,7 @@ A non-JSON payload is treated as a bare `notificationKey`. Unknown keys and empt
 
 `LOCALIZATIONS = { it: {...}, en: {...} }` with one entry per notification key plus a `default` entry. The per-device `user_devices.locale` (fallback `'en'` for null/unknown) selects the language; `params` are merged into the template (`p.partnerName`, `p.emojiChar`). The registered locale is the app's chosen language, not the OS locale. English is the deliberate server fallback for legacy rows whose `locale` is null or unsupported; every registration now writes `'it'` or `'en'`, so those rows switch to the app locale on their next startup/login/resume.
 
-### Pass 2 — Client (`notification_service.dart:178-304`)
+### Pass 2 — Client (`notification_service.dart:241-314`)
 
 `LanguageHelper` holds a static `appLoc`, initialized from the saved `app_language_code` pref or the system locale; `_localizeNotification` maps the key to an ARB getter. Client fallback locale is `it` (`language_helper.dart:27`).
 
@@ -454,7 +455,7 @@ Consequence: a key deployed server-side but not yet in the client switch shows t
 
 ## Stable IDs & Deduplication
 
-### Notification ID (`notification_service.dart:373-382`)
+### Notification ID (`notification_service.dart:407-416`)
 
 ```dart
 final raw = (message.data['notificationId'] ?? message.messageId)?.toString();
@@ -477,7 +478,7 @@ Findings use the `F-PN` prefix (Push Notifications); navigation findings use `F-
 ### F-PN2: Web push is non-functional (LOW)
 
 - **WHAT**: `supportsFcm` includes web and the FID is registered, but rendering is a no-op (`initLocalNotifications` and `showRemoteMessage` both early-return on `kIsWeb`) and **no service worker** (`firebase-messaging-sw.js`) exists in `web/`, which the web SDK needs to obtain an installation id.
-- **WHERE**: `installation_id_service.dart`, `notification_service.dart:84,146`, `web/index.html` (no SW registration).
+- **WHERE**: `installation_id_service.dart`, `notification_service.dart:118,185`, `web/index.html` (no SW registration).
 - **WHY**: flutter_local_notifications does not support web; the service-worker file was never added.
 - **WHEN**: Any web launch that calls `getInstallationId()`.
 - **IMPACT**: If an installation id is obtained it is stored with `device_type: 'web'` and delivers server-side sends to a client that cannot render them — wasted FCM quota and stale rows; installation id retrieval itself likely fails without the SW.
@@ -494,10 +495,10 @@ Findings use the `F-PN` prefix (Push Notifications); navigation findings use `F-
 
 ### F-PN4: `getNotificationAppLaunchDetails` may not detect FCM-originated launches (LOW)
 
-- **WHAT**: The launch-details check (`notification_service.dart:52-68`) relies on flutter_local_notifications having created the launching intent. System-tray notifications rendered by FCM do not carry the plugin's extras, so `didNotificationLaunchApp` is likely false for those launches and this path pushes no payload.
-- **WHERE**: `notification_service.dart:52-68`.
+- **WHAT**: The launch-details check (`notification_service.dart:52-67`) relies on flutter_local_notifications having created the launching intent. System-tray notifications rendered by FCM do not carry the plugin's extras, so `didNotificationLaunchApp` is likely false for those launches and this path pushes no payload.
+- **WHERE**: `notification_service.dart:52-67`.
 - **WHEN**: App launched by tapping a background/killed FCM notification.
-- **IMPACT**: None in practice: `FirebaseMessaging.getInitialMessage` recovers FCM-originated launches (`notification_service.dart:78-86`), and local-notification launches are the ones the plugin reports.
+- **IMPACT**: None in practice: `FirebaseMessaging.getInitialMessage` recovers FCM-originated launches (`notification_service.dart:77-85`), and local-notification launches are the ones the plugin reports.
 - **CONFIDENCE**: LOW — depends on plugin intent-detection internals; not device-verified.
 
 ---
@@ -564,9 +565,11 @@ The `sendNotificationController` is mocked in `Backend/test/notify.routes.test.j
 
 `Flutter/test/notification_service_test.dart` covers `resolveNotificationContent`: an unknown `notificationKey` uses the server `title`/`body`, and falls back to `(title: 'JustUS', body: '')` only when the server text is absent.
 
+`Flutter/test/notification_service_permission_test.dart` mocks the local-notifications and Firebase Messaging channels to pin the prompt-free initialization contract: Android `init()` initializes the plugin, creates `justus_channel` and registers the foreground handler without `requestNotificationsPermission` or FCM `Messaging#requestPermission`; iOS `init()` sends false Darwin permission flags and skips `requestPermissions`; background `initLocalNotifications(isBackground: true)` is non-prompting and skips channel creation on both platforms; `requestNotificationPermission()` maps `authorized`/`provisional` to `true` and `denied`/`notDetermined`/`deniedPermanently` or errors to `false`, and returns `true` on desktop without prompting.
+
 `Flutter/test/notification_preference_sync_test.dart` covers the toggle sync at the `AuthState` level, and `Flutter/test/installation_registrar_test.dart` covers the same guards on the extracted collaborator (registration guards, locale dedupe, single-flight toggle sync, bounded revoke): a second `syncNotificationPreference()` while the first registration is in flight does not start a concurrent request, and once it settles one final registration is sent with the latest stored value (`[false, true]`, max one request in flight). It also verifies that the `onRegistered` event emitted during explicit FID lookup produces no duplicate request, while a later independent FID change still registers.
 
-**Not covered**: real-platform FID acquisition, permission flows, foreground/background rendering, stable-ID hashing, tap/launch detection, iOS foreground presentation (code-reviewed, not device-verified), and web behavior (F-PN2). `onNotificationTap`, `showRemoteMessage` rendering and `_notificationId` have no test.
+**Not covered**: real-platform FID acquisition, real-device OS permission prompts (the toggle-driven flow is wired in 45.19; mocked init/permission calls are covered above), foreground/background rendering, stable-ID hashing, tap/launch detection, iOS foreground presentation (code-reviewed, not device-verified), and web behavior (F-PN2). `onNotificationTap` payload streams and `_notificationId` have no test; the foreground `onMessage` handler path is exercised through mocked channels in `notification_service_permission_test.dart`.
 
 ---
 
