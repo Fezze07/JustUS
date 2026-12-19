@@ -56,10 +56,13 @@ class ApkDownloader {
       throw const ApkDownloadException('Download cancelled');
     }
 
-    final dir = await _getTemporaryDirectory();
+    final baseDir = await _getTemporaryDirectory();
     if (cancellation?.isCancelled ?? false) {
       throw const ApkDownloadException('Download cancelled');
     }
+    final dir = Directory(
+        '${baseDir.path}${Platform.pathSeparator}apk_downloads');
+    if (!dir.existsSync()) dir.createSync(recursive: true);
     final target = File('${dir.path}${Platform.pathSeparator}justus.apk');
     final part = File('${target.path}.part');
     if (part.existsSync()) await part.delete();

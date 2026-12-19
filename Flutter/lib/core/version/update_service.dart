@@ -24,7 +24,10 @@ class UpdateService {
   })  : _repo = repository ?? VersionRepository(),
         _downloader = downloader ?? ApkDownloader(),
         _verifier = verifier ?? const ApkVerifier(),
-        _installer = installer ?? const NoopApkInstaller();
+        _installer = installer ??
+            (defaultTargetPlatform == TargetPlatform.android
+                ? const AndroidApkInstaller()
+                : const NoopApkInstaller());
 
   static const Duration _checkTimeout = Duration(seconds: 5);
 

@@ -240,7 +240,7 @@ Two mechanisms:
 ## Logout navigation
 
 - Single official path: `ProfileScreen._logout()` (profile_screen.dart:59-62) -> `LogoutUtils.showLogoutDialog` -> `LogoutUtils.performLogout` (logout_utils.dart:37-47): `await AuthState.logout()` then `ErrorHandler.navigatorKey.currentState?.pushNamedAndRemoveUntil(AppRoutes.login, (r)=>false)` - clears the whole stack. Navigation does not depend on the initiating screen's `BuildContext`, so it still runs if that screen is disposed during the teardown.
-- Mandatory-force-update downloads the APK in-app from the non-dismissible dialog (no external browser or store launch), verifies its SHA-256 before the installer boundary, and does not log out.
+- Mandatory-force-update downloads the APK in-app from the non-dismissible dialog (no external browser or store launch), verifies its SHA-256 before the installer boundary, runs the Android install-permission/system-installer flow (localized Retry on denial/cancel/failure), and does not log out.
 - Session-expiry "logout" (see Authentication-driven navigation) also navigates: the 401 maps to the reauth dialog, which redirects to `LoginScreen`.
 
 ---
@@ -274,7 +274,7 @@ Two mechanisms:
 | 10 | Logout (Profile button) | dialog -> AuthState.logout -> `pushAndRemoveUntil` LoginScreen | IMPLEMENTED |
 | 11 | Session expiry (401, refresh failed) | onSessionExpired -> logout (state) -> GenericError(401) -> reauth dialog -> `pushNamedAndRemoveUntil('/login')` | IMPLEMENTED |
 | 12 | Reauth-required error (authFail001/002/003/006 or "401") | ErrorHandler dialog -> `pushNamedAndRemoveUntil('/login')` | IMPLEMENTED |
-| 13 | Forced update | Splash startup check (`checkVersionOnStartup`) -> non-dismissible VPDialog -> in-app streaming APK download -> SHA-256 verification (progress/retry) before post-auth navigation | IMPLEMENTED (in-app download + hash gate; Android installer pending 46.6) |
+| 13 | Forced update | Splash startup check (`checkVersionOnStartup`) -> non-dismissible VPDialog -> in-app streaming APK download -> SHA-256 verification -> Android permission/system installer (progress/retry) before post-auth navigation | IMPLEMENTED (in-app download + hash gate + Android installer; real-device E2E pending 46.10) |
 | 14 | Failed session restoration (no session) | init -> logout -> LoginScreen | IMPLEMENTED |
 | 15 | Failed session restoration (network) | init partial -> still isLoggedIn -> PartnerScreen (possible mis-route + degraded UI) | IMPLEMENTED (edge behavior) |
 | 16 | Partnership cancelled/ended at runtime | realtime status/DELETE -> refresh -> `MainShell`/`PartnerState` redirect -> PartnerScreen (cancellation card or ended state) | IMPLEMENTED |
@@ -317,7 +317,7 @@ There is no `NavigationService` and no router. The decision reads `AuthState.has
 | Tab switch-back reload | IMPLEMENTED (all tabs including `HomepageScreen` use `TabScreenMixin`) |
 | Onboarding success navigation | IMPLEMENTED (`/onboarding/complete` shows `OnboardingCompleteScreen`; its three actions open `MainShell` tabs 4/2/0) |
 | Onboarding routes | IMPLEMENTED (`AppRoutes.onboardingProfile` -> `PersonalOnboardingScreen`, `onboardingCouple` -> `CoupleOnboardingScreen`, `onboardingComplete` -> `OnboardingCompleteScreen`) |
-| Forced-update dialog | IMPLEMENTED (in-app APK download + SHA-256 gate; Android installer pending 46.6) |
+| Forced-update dialog | IMPLEMENTED (in-app APK download + SHA-256 gate + Android installer permission/launch flow; real-device E2E pending 46.10) |
 
 ---
 

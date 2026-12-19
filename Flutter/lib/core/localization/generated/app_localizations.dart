@@ -1811,6 +1811,30 @@ abstract class AppLocalizations {
   /// **'Aggiornamento scaricato'**
   String get update_downloadComplete;
 
+  /// No description provided for @update_installing.
+  ///
+  /// In it, this message translates to:
+  /// **'Installazione aggiornamento…'**
+  String get update_installing;
+
+  /// No description provided for @update_permissionNeeded.
+  ///
+  /// In it, this message translates to:
+  /// **'JustUS necessita del permesso di installare app sconosciute. Abilitalo nelle impostazioni e torna nell’app.'**
+  String get update_permissionNeeded;
+
+  /// No description provided for @update_permissionRequired.
+  ///
+  /// In it, this message translates to:
+  /// **'Il permesso di installazione è necessario per aggiornare JustUS. Tocca Riprova per aprire le impostazioni.'**
+  String get update_permissionRequired;
+
+  /// No description provided for @update_installFailed.
+  ///
+  /// In it, this message translates to:
+  /// **'Impossibile installare l’aggiornamento. Riprova.'**
+  String get update_installFailed;
+
   /// No description provided for @update_downloadFailed.
   ///
   /// In it, this message translates to:

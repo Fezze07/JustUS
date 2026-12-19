@@ -33,10 +33,31 @@ class _FakeApkClient extends http.BaseClient {
 }
 
 class _RecordingApkInstaller implements ApkInstaller {
+  bool permitted = true;
+  bool settingsOpened = true;
+  Object? installError;
   final List<VerifiedApk> installed = [];
+  int permissionChecks = 0;
+  int permissionSettingsCalls = 0;
+
+  @override
+  Future<bool> hasInstallPermission() async {
+    permissionChecks++;
+    return permitted;
+  }
+
+  @override
+  Future<void> openInstallPermissionSettings() async {
+    permissionSettingsCalls++;
+    if (!settingsOpened) {
+      throw const ApkInstallException('SETTINGS_UNAVAILABLE');
+    }
+  }
 
   @override
   Future<void> install(VerifiedApk apk) async {
+    final error = installError;
+    if (error != null) throw error;
     installed.add(apk);
   }
 }
@@ -325,8 +346,9 @@ void main() {
     fail('Timed out waiting for $finder');
   }
 
-  File targetFile() =>
-      File('${tempDir.path}${Platform.pathSeparator}justus.apk');
+  File targetFile() => File(
+      '${tempDir.path}${Platform.pathSeparator}apk_downloads'
+      '${Platform.pathSeparator}justus.apk');
 
   File partialFile() => File('${targetFile().path}.part');
 
@@ -731,10 +753,11 @@ void main() {
     });
 
     test('rejects a mismatched SHA-256', () async {
-      targetFile().writeAsBytesSync(const [1, 2, 3]);
+      final file = File('${tempDir.path}${Platform.pathSeparator}mismatch.apk');
+      file.writeAsBytesSync(const [1, 2, 3]);
 
       await expectLater(
-        const ApkVerifier().verify(targetFile(), _sha256999),
+        const ApkVerifier().verify(file, _sha256999),
         throwsA(isA<ApkVerificationException>()),
       );
     });
@@ -749,6 +772,128 @@ void main() {
           reason: hash,
         );
       }
+    });
+  });
+
+  group('AndroidApkInstaller platform channel', () {
+    const channel = MethodChannel('com.fezze.justus/apk_installer');
+    const installer = AndroidApkInstaller();
+    final calls = <MethodCall>[];
+    late bool permissionGranted;
+    late bool settingsOpened;
+    late bool installStarted;
+    PlatformException? channelError;
+
+    setUp(() {
+      calls.clear();
+      permissionGranted = false;
+      settingsOpened = true;
+      installStarted = true;
+      channelError = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        final error = channelError;
+        if (error != null) throw error;
+        return switch (call.method) {
+          'hasInstallPermission' => permissionGranted,
+          'openInstallPermissionSettings' => settingsOpened,
+          'installApk' => installStarted,
+          _ => null,
+        };
+      });
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    Future<VerifiedApk> verifiedApk() async {
+      final file = File('${tempDir.path}${Platform.pathSeparator}verified.apk');
+      file.writeAsBytesSync(const [1, 2, 3]);
+      return const ApkVerifier().verify(file, _sha256);
+    }
+
+    test('reports permission granted and denied from the platform channel',
+        () async {
+      expect(await installer.hasInstallPermission(), isFalse);
+      permissionGranted = true;
+      expect(await installer.hasInstallPermission(), isTrue);
+      expect(calls.map((call) => call.method),
+          ['hasInstallPermission', 'hasInstallPermission']);
+    });
+
+    test('opens settings and reports when settings are unavailable', () async {
+      await installer.openInstallPermissionSettings();
+      expect(calls.single.method, 'openInstallPermissionSettings');
+
+      settingsOpened = false;
+      await expectLater(
+        installer.openInstallPermissionSettings(),
+        throwsA(isA<ApkInstallException>()
+            .having((e) => e.code, 'code', 'SETTINGS_UNAVAILABLE')),
+      );
+    });
+
+    test('passes the verified path to the installer and reports launch failure',
+        () async {
+      final verified = await verifiedApk();
+      await installer.install(verified);
+      expect(calls.single.method, 'installApk');
+      expect(calls.single.arguments, {'path': verified.file.path});
+
+      installStarted = false;
+      await expectLater(
+        installer.install(verified),
+        throwsA(isA<ApkInstallException>()
+            .having((e) => e.code, 'code', 'INSTALL_FAILED')),
+      );
+    });
+
+    test('maps PlatformException codes to ApkInstallException', () async {
+      channelError =
+          PlatformException(code: 'INVALID_APK', message: 'bad apk');
+      await expectLater(
+        installer.hasInstallPermission(),
+        throwsA(isA<ApkInstallException>()
+            .having((e) => e.code, 'code', 'INVALID_APK')
+            .having((e) => e.message, 'message', 'bad apk')),
+      );
+    });
+
+    test('maps a missing platform implementation to UNAVAILABLE', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      await expectLater(
+        installer.hasInstallPermission(),
+        throwsA(isA<ApkInstallException>()
+            .having((e) => e.code, 'code', 'UNAVAILABLE')),
+      );
+    });
+
+    test('manifest and FileProvider expose only the APK download cache',
+        () {
+      final manifest = File('android/app/src/main/AndroidManifest.xml')
+          .readAsStringSync();
+      expect(manifest, contains('android.permission.REQUEST_INSTALL_PACKAGES'));
+      expect(manifest,
+          contains('android:name="androidx.core.content.FileProvider"'));
+      expect(manifest,
+          contains(r'android:authorities="${applicationId}.fileprovider"'));
+      expect(manifest, contains('android:exported="false"'));
+      expect(manifest, contains('android:resource="@xml/apk_file_paths"'));
+
+      final paths = File('android/app/src/main/res/xml/apk_file_paths.xml')
+          .readAsStringSync();
+      expect(paths,
+          contains('<cache-path name="apk_downloads" path="apk_downloads/" />'));
+      expect(
+        RegExp(
+          r'<(root|files|external|external-files|external-cache)-path',
+        ).hasMatch(paths),
+        isFalse,
+      );
     });
   });
 
@@ -1306,6 +1451,168 @@ void main() {
       });
     }
 
+    testWidgets(
+        'missing install permission explains and opens settings, then installs '
+        'after permission is granted on resume', (tester) async {
+      await pumpCheck(
+        tester,
+        result: Success(_version(build: 20, minBuild: 5)),
+        localBuild: '10',
+      );
+      installer.permitted = false;
+      await runCheck(tester);
+
+      await tester.tap(find.text('Update now'));
+      await pumpUntil(
+        tester,
+        find.text(AppLocalizationsEn().update_permissionNeeded),
+      );
+
+      expect(find.text(AppLocalizationsEn().update_installing), findsOneWidget);
+      expect(installer.permissionChecks, 1);
+      expect(installer.permissionSettingsCalls, 1);
+      expect(installer.installed, isEmpty);
+      expect(targetFile().existsSync(), isTrue);
+
+      installer.permitted = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await pumpUntil(
+        tester,
+        find.text(AppLocalizationsEn().update_downloadComplete),
+      );
+
+      expect(installer.permissionChecks, 2);
+      expect(installer.installed, hasLength(1));
+      expect(installer.installed.single.file.path, targetFile().path);
+      expect(targetFile().existsSync(), isTrue);
+    });
+
+    testWidgets(
+        'permission still denied on resume shows a retryable localized error',
+        (tester) async {
+      await pumpCheck(
+        tester,
+        result: Success(_version(build: 20, minBuild: 5)),
+        localBuild: '10',
+      );
+      installer.permitted = false;
+      await runCheck(tester);
+      await tester.tap(find.text('Update now'));
+      await pumpUntil(
+        tester,
+        find.text(AppLocalizationsEn().update_permissionNeeded),
+      );
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await pumpUntil(
+        tester,
+        find.text(AppLocalizationsEn().update_permissionRequired),
+      );
+
+      expect(installer.permissionChecks, 2);
+      expect(installer.installed, isEmpty);
+      expect(targetFile().existsSync(), isFalse);
+      expect(find.text(AppLocalizationsEn().update_retry), findsOneWidget);
+
+      installer.permitted = true;
+      await tester.tap(find.text(AppLocalizationsEn().update_retry));
+      await tester.pump();
+      await pumpUntil(
+        tester,
+        find.text(AppLocalizationsEn().update_downloadComplete),
+      );
+
+      expect(installer.permissionChecks, 3);
+      expect(installer.installed, hasLength(1));
+      expect(installer.installed.single.file.path, targetFile().path);
+    });
+
+    testWidgets(
+        'unable to open install settings shows a retryable localized error',
+        (tester) async {
+      await pumpCheck(
+        tester,
+        result: Success(_version(build: 20, minBuild: 5)),
+        localBuild: '10',
+      );
+      installer.permitted = false;
+      installer.settingsOpened = false;
+      await runCheck(tester);
+
+      await tester.tap(find.text('Update now'));
+      await pumpUntil(tester, find.text(AppLocalizationsEn().update_retry));
+
+      expect(
+        find.text(AppLocalizationsEn().update_permissionRequired),
+        findsOneWidget,
+      );
+      expect(installer.permissionSettingsCalls, 1);
+      expect(installer.installed, isEmpty);
+      expect(targetFile().existsSync(), isFalse);
+    });
+
+    testWidgets(
+        'installer failure shows a localized error and Retry succeeds',
+        (tester) async {
+      await pumpCheck(
+        tester,
+        result: Success(_version(build: 20, minBuild: 5)),
+        localBuild: '10',
+      );
+      installer.installError = const ApkInstallException(
+        'NO_INSTALLER',
+        'No package installer available',
+      );
+      await runCheck(tester);
+
+      await tester.tap(find.text('Update now'));
+      await pumpUntil(tester, find.text(AppLocalizationsEn().update_retry));
+
+      expect(
+        find.text(AppLocalizationsEn().update_installFailed),
+        findsOneWidget,
+      );
+      expect(installer.installed, isEmpty);
+      expect(targetFile().existsSync(), isFalse);
+
+      installer.installError = null;
+      await tester.tap(find.text(AppLocalizationsEn().update_retry));
+      await tester.pump();
+      await pumpUntil(
+        tester,
+        find.text(AppLocalizationsEn().update_downloadComplete),
+      );
+
+      expect(installer.installed, hasLength(1));
+      expect(installer.installed.single.file.path, targetFile().path);
+    });
+
+    testWidgets(
+        'PERMISSION_REQUIRED from the installer maps to the permission error',
+        (tester) async {
+      await pumpCheck(
+        tester,
+        result: Success(_version(build: 20, minBuild: 5)),
+        localBuild: '10',
+      );
+      installer.installError =
+          const ApkInstallException('PERMISSION_REQUIRED');
+      await runCheck(tester);
+
+      await tester.tap(find.text('Update now'));
+      await pumpUntil(tester, find.text(AppLocalizationsEn().update_retry));
+
+      expect(
+        find.text(AppLocalizationsEn().update_permissionRequired),
+        findsOneWidget,
+      );
+      expect(installer.installed, isEmpty);
+    });
+
     testWidgets('an empty changelog hides the changelog section',
         (tester) async {
       await pumpCheck(
@@ -1837,6 +2144,18 @@ void main() {
           'Download failed. Check your connection and try again.');
       expect(AppLocalizationsEn().update_verificationFailed,
           'Download verification failed. Please try again.');
+      expect(AppLocalizationsEn().update_installing,
+          'Installing update\u2026');
+      expect(
+          AppLocalizationsEn().update_permissionNeeded,
+          'JustUS needs permission to install unknown apps. Enable it in '
+          'settings, then return to the app.');
+      expect(
+          AppLocalizationsEn().update_permissionRequired,
+          'Install permission is required to update JustUS. Tap Retry to open '
+          'settings.');
+      expect(AppLocalizationsEn().update_installFailed,
+          'The update could not be installed. Please try again.');
 
       expect(AppLocalizationsIt().update_downloading,
           'Download aggiornamento…');
@@ -1851,6 +2170,18 @@ void main() {
           'Download non riuscito. Controlla la connessione e riprova.');
       expect(AppLocalizationsIt().update_verificationFailed,
           'Verifica del download non riuscita. Riprova.');
+      expect(AppLocalizationsIt().update_installing,
+          'Installazione aggiornamento\u2026');
+      expect(
+          AppLocalizationsIt().update_permissionNeeded,
+          'JustUS necessita del permesso di installare app sconosciute. '
+          'Abilitalo nelle impostazioni e torna nell\u2019app.');
+      expect(
+          AppLocalizationsIt().update_permissionRequired,
+          'Il permesso di installazione \u00e8 necessario per aggiornare '
+          'JustUS. Tocca Riprova per aprire le impostazioni.');
+      expect(AppLocalizationsIt().update_installFailed,
+          'Impossibile installare l\u2019aggiornamento. Riprova.');
     });
   });
 }

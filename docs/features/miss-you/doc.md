@@ -226,7 +226,7 @@ SplashScreen._checkAuth()
   - **Action Buttons**:
     - Optional Update (`mandatory == false`): Shows "Later" (`update_later`) and "Update Now" (`update_now`). Tapping "Later" closes dialog when idle; it is disabled while a download is in flight.
     - Forced Update (`mandatory == true`): **Hides "Later" button**. Only "Update Now" button is available.
-    - Tapping "Update Now" starts the single-instance in-app streaming download (`ApkDownloader`) into the app temp directory and shows percent plus downloaded/total bytes (or indeterminate progress with downloaded bytes when content length is unknown), disabling duplicate taps and keeping the dialog alive. HTTP/network failures show a localized error with Retry; partial files are deleted. Metadata `sha256` must be lowercase 64-hex (fail-closed Retry before downloading) and the downloaded file's chunked SHA-256 must match it; on mismatch the APK is deleted, never reaches the installer and a localized verification error with Retry is shown. Only a `VerifiedApk` can be passed to `ApkInstaller.install` (default `NoopApkInstaller` until the Android installer bridge in 46.6). No external browser is launched.
+    - Tapping "Update Now" starts the single-instance in-app streaming download (`ApkDownloader`) into `<temporaryDirectory>/apk_downloads/justus.apk` and shows percent plus downloaded/total bytes (or indeterminate progress with downloaded bytes when content length is unknown), disabling duplicate taps and keeping the dialog alive. HTTP/network failures show a localized error with Retry; partial files are deleted. Metadata `sha256` must be lowercase 64-hex (fail-closed Retry before downloading) and the downloaded file's chunked SHA-256 must match it; on mismatch the APK is deleted, never reaches the installer and a localized verification error with Retry is shown. Only a `VerifiedApk` can be passed to `ApkInstaller.install`. On Android, `AndroidApkInstaller` checks install permission, guides the user to unknown-sources settings when missing, re-checks on app resume, and launches the system installer via `com.fezze.justus.fileprovider`; denied/cancelled permission, installer failure or an incomplete/cancelled installation deletes the APK and shows a localized error with Retry while preserving session/data. Non-Android platforms use `NoopApkInstaller`. No external browser is launched.
 
 ---
 
@@ -238,7 +238,7 @@ SplashScreen._checkAuth()
 
 2. **Interaction Blocking**:
    - If a mandatory force update is triggered (`localBuild < minBuild` or `forceUpdate == true`), `_showUpdateDialog()` shows a non-dismissible `VPDialog` while the splash is still active, before Homepage is reached.
-   - Because `barrierDismissible = false` and no cancel/later button is rendered, the user cannot proceed through startup or reach `_MissYouButton` until the application downloads and SHA-256-verifies the APK in-app (Android installation remains 46.6).
+   - Because `barrierDismissible = false` and no cancel/later button is rendered, the user cannot proceed through startup or reach `_MissYouButton` until the application downloads, SHA-256-verifies and hands the APK to the Android installer; denial/cancel/failure shows a localized Retryable error (real-device E2E pending 46.10).
 
 ---
 
@@ -266,5 +266,5 @@ During reverse-engineering analysis, the following technical findings were ident
 | Partner Avatar & Days Together | **IMPLEMENTED** | `VPUserAvatar` + `AppDateUtils.daysSince()` |
 | Local Storage & Cache Checkpoints | **IMPLEMENTED** | `StorageService` + `CacheService` checkpoints |
 | Startup App Version Check | **IMPLEMENTED** | App-root `UpdateService.checkVersionOnStartup()` from `SplashScreen` before post-auth navigation, `GET /api/v1/app-version` |
-| Force Update UI Blocking | **IMPLEMENTED** | Non-dismissible `VPDialog` without "Later" button; in-app APK streaming download with progress/retry and SHA-256 gate before installer boundary (Android installer pending 46.6) |
+| Force Update UI Blocking | **IMPLEMENTED** | Non-dismissible `VPDialog` without "Later" button; in-app APK streaming download with progress/retry, SHA-256 gate before installer boundary, and Android package installer permission/launch flow with localized Retry on denial/cancel/failure (real-device E2E pending 46.10) |
 | Tap Debounce Protection | **IMPLEMENTED** | Client-side 1500ms debounce guard in `HomepageState.sendMissYou()` & `GestureDetector` disabled when `isLoading` |

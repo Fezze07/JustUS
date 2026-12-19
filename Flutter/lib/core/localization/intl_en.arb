@@ -341,6 +341,10 @@
     }
   },
   "update_downloadComplete": "Update downloaded",
+  "update_installing": "Installing update…",
+  "update_permissionNeeded": "JustUS needs permission to install unknown apps. Enable it in settings, then return to the app.",
+  "update_permissionRequired": "Install permission is required to update JustUS. Tap Retry to open settings.",
+  "update_installFailed": "The update could not be installed. Please try again.",
   "update_downloadFailed": "Download failed. Check your connection and try again.",
   "update_verificationFailed": "Download verification failed. Please try again.",
   "update_retry": "Retry",

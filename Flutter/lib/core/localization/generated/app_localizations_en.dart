@@ -918,6 +918,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get update_downloadComplete => 'Update downloaded';
 
   @override
+  String get update_installing => 'Installing update…';
+
+  @override
+  String get update_permissionNeeded =>
+      'JustUS needs permission to install unknown apps. Enable it in settings, then return to the app.';
+
+  @override
+  String get update_permissionRequired =>
+      'Install permission is required to update JustUS. Tap Retry to open settings.';
+
+  @override
+  String get update_installFailed =>
+      'The update could not be installed. Please try again.';
+
+  @override
   String get update_downloadFailed =>
       'Download failed. Check your connection and try again.';
 
