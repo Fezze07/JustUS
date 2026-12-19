@@ -143,6 +143,19 @@
   "onboarding_themeLight": "Light",
   "onboarding_themeDark": "Dark",
   "onboarding_continue": "Continue",
+  "onboarding_coupleTitle": "Your couple details",
+  "onboarding_coupleSubtitle": "Confirm your shared emoji and anniversary.",
+  "onboarding_coupleSharedSection": "SHARED DETAILS",
+  "onboarding_couplePartnerCompleted": "{partnerName} has already entered these values. Continue if they are correct.",
+  "@onboarding_couplePartnerCompleted": {
+    "placeholders": {
+      "partnerName": {
+        "type": "String"
+      }
+    }
+  },
+  "onboarding_coupleAnniversaryRequired": "Select your anniversary date",
+  "onboarding_coupleConfirm": "Confirm",
   "drive_photoCropHint": "Pinch to zoom, drag to reposition. The whole rectangle will be uploaded.",
   "partner_title": "Connect with your partner",
   "partner_connected": "CONNECTED",

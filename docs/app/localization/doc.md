@@ -159,6 +159,8 @@ The three push keys (`notif_cancellationRequested_*`, `notif_cancellationDecline
    - **Status:** **ALIGNED**. `010`–`014` are allowlisted and localized in both `en` and `it`; `rpc_error_codes_test.dart` pins the EN/IT messages and the `resolveServerCode()` acceptance.
 3. **Cancellation UI Copy:**
    - **Status:** **ALIGNED**. Every cancellation string (Profile button/dialog/snackbar, both PartnerScreen states, restore/accept/decline and the ended copy) is an ARB key in both locales; no hardcoded copy remains in `profile_screen.dart` or `partner_screen.dart`.
+4. **Onboarding UI Copy:**
+   - **Status:** **ALIGNED**. Personal and couple onboarding strings (`onboarding_*`) are ARB keys in both locales; couple onboarding uses `onboarding_couplePartnerCompleted(partnerName)` for the dynamic partner notice and `onboarding_coupleAnniversaryRequired` for inline validation.
 
 
 ---
@@ -171,3 +173,4 @@ The three push keys (`notif_cancellationRequested_*`, `notif_cancellationDecline
 - **Background Isolate Localizations:** **100% IMPLEMENTED**
 - **Backend Notification Localization:** **100% IMPLEMENTED** (including `cancellationRequested` / `cancellationDeclined` / `cancellationAccepted`)
 - **Cancellation RPC Error Messages (`010`–`014`):** **100% IMPLEMENTED** (allowlist + EN/IT ARB + generated code)
+- **Onboarding ARB Copy:** **100% IMPLEMENTED** (personal onboarding keys 45.20, couple onboarding keys 45.21, both locales)

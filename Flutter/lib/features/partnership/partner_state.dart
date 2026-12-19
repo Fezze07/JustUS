@@ -6,7 +6,7 @@ import 'package:justus/all_imports.dart';
 
 class PartnerState extends BaseState {
   PartnerState({PartnershipRepository? repository})
-      : _repo = repository ?? PartnershipRepository();
+    : _repo = repository ?? PartnershipRepository();
 
   final PartnershipRepository _repo;
 
@@ -62,15 +62,35 @@ class PartnerState extends BaseState {
     await runSafe(() async {
       final result = await _repo.getCancellation();
       if (generation != _generation || !await hasActiveSession()) return;
-      await handleResult(result, onSuccess: (value) async {
-        _cancellation = value;
-      });
+      await handleResult(
+        result,
+        onSuccess: (value) async {
+          _cancellation = value;
+        },
+      );
     }, showLoading: showLoading);
   }
 
   Future<ResultWrapper<void>> requestCancellation(int partnershipId) async {
     PartnershipRepository.clearPartnershipCache();
     final result = await _repo.requestCancellation(partnershipId);
+    if (result is Success<void>) {
+      await fetchPartnership();
+    }
+    return result;
+  }
+
+  Future<ResultWrapper<void>> completeCoupleOnboarding({
+    required int partnershipId,
+    required String coupleEmojis,
+    required DateTime anniversaryDate,
+  }) async {
+    PartnershipRepository.clearPartnershipCache();
+    final result = await _repo.completeCoupleOnboarding(
+      partnershipId: partnershipId,
+      coupleEmojis: coupleEmojis,
+      anniversaryDate: anniversaryDate,
+    );
     if (result is Success<void>) {
       await fetchPartnership();
     }
@@ -87,7 +107,8 @@ class PartnerState extends BaseState {
   }
 
   Future<ResultWrapper<Map<String, dynamic>>> acceptCancellation(
-      int partnershipId) async {
+    int partnershipId,
+  ) async {
     PartnershipRepository.clearPartnershipCache();
     final result = await _repo.acceptCancellation(partnershipId);
     if (result is Success<Map<String, dynamic>>) {
@@ -99,8 +120,9 @@ class PartnerState extends BaseState {
     await fetchCancellation(showLoading: false);
     await fetchPartnership();
     if (_cancellation == null && _partnershipInfo?.partner == null) {
-      return const Success<Map<String, dynamic>>(
-          <String, dynamic>{'ended': true});
+      return const Success<Map<String, dynamic>>(<String, dynamic>{
+        'ended': true,
+      });
     }
     return result;
   }
@@ -109,7 +131,8 @@ class PartnerState extends BaseState {
     final previousPartner = _partnershipInfo?.partner;
     final previousPartnershipId = _partnershipInfo?.partnershipId;
     _partnershipInfo = value;
-    final dissolved = previousPartner != null &&
+    final dissolved =
+        previousPartner != null &&
         (value.partner == null ||
             (value.partnershipId != null &&
                 previousPartnershipId != null &&

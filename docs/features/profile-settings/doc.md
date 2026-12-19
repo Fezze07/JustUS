@@ -23,6 +23,7 @@ This document provides a reverse-engineering technical analysis of the end-to-en
 11. **Account Data Wipe (Debug)**: In debug builds (`kDebugMode`), provides an operation to purge all user domain data (drive files, moods, game history, bucket items, miss-you records) from PostgreSQL, Cloudflare R2, and local storage without invalidating authentication tokens.
 12. **Partnership Cancellation Request**: When paired (`AuthState.hasPartner`), a danger-styled tile above Logout opens a simple confirmation dialog and calls `partnership_request_cancel`. The couple is frozen, the partner is pushed, and the requester lands on `PartnerScreen` in the waiting state; a cooldown/error response keeps the user on Profile.
 13. **Personal Onboarding**: `PersonalOnboardingScreen` is the first onboarding step. It shows a generic welcome, a prefilled editable display name, an optional profile photo (empty placeholder avatar when absent; picker → 1:1 crop → deferred R2 upload on Continue), a language selector, a Light/Dark theme selector, and a notifications ON/OFF toggle reusing the shared permission-aware flow. Continue runs validate name → save language/theme → apply notifications if enabled → upload selected photo if any → `ProfileState.completeProfileOnboarding(name)` (`profile_complete_onboarding`), and on success replaces the route with Couple Onboarding (`/onboarding/couple`). Any required-step failure stops the flow, shows the error and leaves `profileOnboardingCompletedAt` unset.
+14. **Couple Onboarding**: `CoupleOnboardingScreen` is the second onboarding step. It resolves the current user's role from `AuthState.userId` against `PartnershipResponse.userIdA`/`userIdB`, shows both partner names/photos (empty avatar placeholders when a photo is missing), prefills the shared couple emoji (`EmojiPickerSheet`) and anniversary (`showDatePicker`), and shows the localized partner-completed notice only when the partner's individual timestamp is non-null. Confirm validates the anniversary, calls `PartnerState.completeCoupleOnboarding` -> `partnership_complete_onboarding` (which stamps only the caller's timestamp), and on success replaces the route with `/onboarding/complete` (route constant until 45.23); on failure it stays on the screen and shows the error.
 
 ---
 
@@ -73,6 +74,20 @@ Personal Onboarding Screen → Edit/prefill Display Name, optional photo, langua
       → ProfileState updates cached display name + profileOnboardingCompletedAt
       → failure returns false, error shown, stays on screen with completion unset
   → success → pushReplacementNamed('/onboarding/couple')
+```
+
+### Couple Onboarding Confirm Flow
+```
+Couple Onboarding Screen → PartnershipResponse from route/PartnerState
+  → resolveTimestamps(AuthState.userId vs userIdA/userIdB)
+      → user_id_1: own = coupleOnboardingUser1CompletedAt, partner = coupleOnboardingUser2CompletedAt
+      → user_id_2: own = coupleOnboardingUser2CompletedAt, partner = coupleOnboardingUser1CompletedAt
+  → prefill couple_emojis (default ❤️) + anniversary_date; show partner notice only when partner timestamp != null
+  → Confirm → validate anniversary (inline error if missing)
+  → PartnerState.completeCoupleOnboarding(partnershipId, coupleEmojis, anniversaryDate)
+      → clear partnership cache → RPC partnership_complete_onboarding (stamps only caller's timestamp)
+      → success: fetchPartnership() refreshes PartnerState.partnershipInfo → pushReplacementNamed('/onboarding/complete')
+      → failure: ErrorHandler.handle → stays on screen with values intact
 ```
 
 ### Partnership Cancellation Request Flow
@@ -133,12 +148,13 @@ The Profile & Settings subsystem crosses all architectural layers:
 ### Screens & Widgets
 - [`profile_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_screen.dart): Main violet-punk styled screen rendering the header followed directly by the settings sections (system overrides, CORE CONNECTION, IDENTITY with display-name edit and profile-photo upload tiles, the partner-only cancellation tile with simple confirmation dialog), debug utilities, logout button, and version label.
 - [`personal_onboarding_screen.dart`](file:///f:/JustUS/Flutter/lib/features/onboarding/screens/personal_onboarding_screen.dart): Personal onboarding screen (45.20) with welcome copy, prefilled editable display-name field, optional avatar picker/crop (local preview, deferred upload), language selector, Light/Dark theme selector, notifications toggle wired to `NotificationService.applyNotificationToggle`, and a bottom Continue button that runs the ordered save flow and advances to `/onboarding/couple` on success.
+- [`couple_onboarding_screen.dart`](file:///f:/JustUS/Flutter/lib/features/onboarding/screens/couple_onboarding_screen.dart): Couple onboarding screen (45.21) receiving a `PartnershipResponse`, resolving own/partner timestamps via `AuthState.userId` vs `userIdA`/`userIdB`, showing names and empty-avatar placeholders, prefilled emoji picker and anniversary date picker, conditional dynamic partner-completed notice, and a bottom Confirm button that calls `PartnerState.completeCoupleOnboarding` and advances to `/onboarding/complete` on success.
 - [`localization_screen.dart`](file:///f:/JustUS/Flutter/lib/features/settings/screens/localization_screen.dart): Screen listing supported languages (`_LanguageTile`); selecting a language calls `LanguageProvider.setLanguageCode`.
 - [`change_password_screen.dart`](file:///f:/JustUS/Flutter/lib/features/auth/screens/change_password_screen.dart): Form with text fields for current password, new password, and confirmation password.
 
 ### Key Logic & Repositories
 - [`profile_state.dart`](file:///f:/JustUS/Flutter/lib/features/settings/profile_state.dart): Manages `_userProfile`, `_partnerProfile`, `_isUploading`, `_anniversaryDate`, `_coupleEmojis`, throttling server profile fetches (1-minute window), uploading profile photos, updating the display name, completing personal onboarding (`completeProfileOnboarding`, which stamps `profileOnboardingCompletedAt` in memory/cache), updating the anniversary date and the couple emoji, and calling `wipeAppData()`. `uploadProfilePhoto` returns `Future<bool>` (the `runSafe` outcome) so onboarding can stop before completion when the upload fails.
-- `PartnerState` / `PartnershipRepository` (partnership feature): the cancellation call `requestCancellation(partnershipId)` runs the RPC and fires the `cancellationRequested` push; the screen then refreshes both states and navigates to `PartnerScreen`.
+- `PartnerState` / `PartnershipRepository` (partnership feature): the cancellation call `requestCancellation(partnershipId)` runs the RPC and fires the `cancellationRequested` push; the screen then refreshes both states and navigates to `PartnerScreen`. `completeCoupleOnboarding(partnershipId, coupleEmojis, anniversaryDate)` clears the static partnership cache, RPCs `partnership_complete_onboarding`, and refetches the partnership on success so `partnershipInfo` carries the updated timestamps.
 - [`user_repository.dart`](file:///f:/JustUS/Flutter/lib/features/settings/user_repository.dart): Contains API calls:
   - `fetchProfileByAuthId(authId)`: Queries `users` joined with `user_profiles` (`display_name`, `profile_pic_url`, `partnership_code`, `profile_onboarding_completed_at`) and maps the nullable onboarding timestamp into `User.profileOnboardingCompletedAt`.
   - `fetchProfile()`: Queries `users` for the current authenticated user with the same `user_profiles(...)` fields and maps `profileOnboardingCompletedAt` (null when unset).
@@ -364,6 +380,7 @@ No known bugs remain in the account-wipe flow. The R2 object cleanup and the del
 | Account Data Wipe (Debug) | **IMPLEMENTED** | Purges PostgreSQL, R2 objects (`uploads/{partnershipId}/` for accepted couples + member `profile/` prefixes), & local app cache; secure storage (tokens) intentionally retained |
 | Partnership Cancellation Request | **IMPLEMENTED** | Danger tile shown only when paired; simple confirmation dialog; `partnership_request_cancel` + `cancellationRequested` push; success replaces the route with `PartnerScreen`; cooldown/errors stay on Profile |
 | Personal Onboarding Screen | **IMPLEMENTED** | `PersonalOnboardingScreen` (45.20): welcome, prefilled editable name, optional photo, language/theme selectors, permission-aware notifications toggle, ordered Continue flow (`profile_complete_onboarding`) and navigation to `/onboarding/couple`; covered by `test/personal_onboarding_screen_test.dart` (route keys and app route registration arrive in 45.23) |
+| Couple Onboarding Screen | **IMPLEMENTED** | `CoupleOnboardingScreen` (45.21): shared name/photo header with empty avatars, prefilled couple emoji and anniversary, dynamic partner-completed message, Confirm through `partnership_complete_onboarding` and navigation to `/onboarding/complete`; covered by `test/couple_onboarding_screen_test.dart` (realtime live refresh in 45.22, route registration in 45.23) |
 
 ---
 

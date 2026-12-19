@@ -36,6 +36,7 @@ export 'package:justus/features/auth/captcha_service.dart';
 export 'package:justus/features/auth/screens/change_password_screen.dart';
 export 'package:justus/core/local_storage/checkpoint_mixin.dart';
 export 'package:justus/core/media/compression_service.dart';
+export 'package:justus/features/onboarding/screens/couple_onboarding_screen.dart';
 export 'package:justus/shared/design_system/design_system.dart';
 export 'package:justus/shared/utils/ui/dialog_utils.dart';
 export 'package:justus/features/drive/state/drive_favorites_coordinator.dart';

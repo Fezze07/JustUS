@@ -911,6 +911,42 @@ abstract class AppLocalizations {
   /// **'Continua'**
   String get onboarding_continue;
 
+  /// No description provided for @onboarding_coupleTitle.
+  ///
+  /// In it, this message translates to:
+  /// **'I vostri dettagli'**
+  String get onboarding_coupleTitle;
+
+  /// No description provided for @onboarding_coupleSubtitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Confermate emoji e anniversario condivisi.'**
+  String get onboarding_coupleSubtitle;
+
+  /// No description provided for @onboarding_coupleSharedSection.
+  ///
+  /// In it, this message translates to:
+  /// **'DATI CONDIVISI'**
+  String get onboarding_coupleSharedSection;
+
+  /// No description provided for @onboarding_couplePartnerCompleted.
+  ///
+  /// In it, this message translates to:
+  /// **'{partnerName} ha già inserito questi valori. Procedi se sono corretti.'**
+  String onboarding_couplePartnerCompleted(String partnerName);
+
+  /// No description provided for @onboarding_coupleAnniversaryRequired.
+  ///
+  /// In it, this message translates to:
+  /// **'Seleziona la data dell\'anniversario'**
+  String get onboarding_coupleAnniversaryRequired;
+
+  /// No description provided for @onboarding_coupleConfirm.
+  ///
+  /// In it, this message translates to:
+  /// **'Conferma'**
+  String get onboarding_coupleConfirm;
+
   /// No description provided for @drive_photoCropHint.
   ///
   /// In it, this message translates to:

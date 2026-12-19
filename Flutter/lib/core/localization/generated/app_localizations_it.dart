@@ -447,6 +447,28 @@ class AppLocalizationsIt extends AppLocalizations {
   String get onboarding_continue => 'Continua';
 
   @override
+  String get onboarding_coupleTitle => 'I vostri dettagli';
+
+  @override
+  String get onboarding_coupleSubtitle =>
+      'Confermate emoji e anniversario condivisi.';
+
+  @override
+  String get onboarding_coupleSharedSection => 'DATI CONDIVISI';
+
+  @override
+  String onboarding_couplePartnerCompleted(String partnerName) {
+    return '$partnerName ha già inserito questi valori. Procedi se sono corretti.';
+  }
+
+  @override
+  String get onboarding_coupleAnniversaryRequired =>
+      'Seleziona la data dell\'anniversario';
+
+  @override
+  String get onboarding_coupleConfirm => 'Conferma';
+
+  @override
   String get drive_photoCropHint =>
       'Pizzica per ingrandire, trascina per spostare. Verrà caricato l\'intero rettangolo.';
 

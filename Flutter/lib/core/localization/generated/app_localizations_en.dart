@@ -441,6 +441,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboarding_continue => 'Continue';
 
   @override
+  String get onboarding_coupleTitle => 'Your couple details';
+
+  @override
+  String get onboarding_coupleSubtitle =>
+      'Confirm your shared emoji and anniversary.';
+
+  @override
+  String get onboarding_coupleSharedSection => 'SHARED DETAILS';
+
+  @override
+  String onboarding_couplePartnerCompleted(String partnerName) {
+    return '$partnerName has already entered these values. Continue if they are correct.';
+  }
+
+  @override
+  String get onboarding_coupleAnniversaryRequired =>
+      'Select your anniversary date';
+
+  @override
+  String get onboarding_coupleConfirm => 'Confirm';
+
+  @override
   String get drive_photoCropHint =>
       'Pinch to zoom, drag to reposition. The whole rectangle will be uploaded.';
 
