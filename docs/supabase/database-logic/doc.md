@@ -198,7 +198,7 @@ This document provides a technical specification and analysis of all **Supabase-
 * **Outputs:** `void`.
 * **Tables Touched:** `public.partnerships` (SELECT, UPDATE).
 * **Execution Conditions:** Resolves the caller with `public.user_current_id()`; a null id raises `API-VALIDATION-003` / SQLSTATE `42501`. Requires an accepted partnership containing the caller; otherwise raises `API-VALIDATION-007` / SQLSTATE `42501`. Calls `public.partnership_update_couple_emojis(p_partnership_id, p_couple_emojis)` and `public.partnership_update_anniversary_date(p_partnership_id, p_anniversary_date)`, then sets `couple_onboarding_user_1_completed_at = COALESCE(existing, now())` when the caller is `user_id_1` or `couple_onboarding_user_2_completed_at = COALESCE(existing, now())` when `user_id_2`. The partner's timestamp, membership, status and cancellation fields are not written; failure in either internal call rolls back the whole statement (the `set_public_partnerships_updated_at` trigger still stamps `updated_at`).
-* **Caller:** none yet; granted to `authenticated` for couple onboarding completion.
+* **Caller:** `PartnershipRepository.completeCoupleOnboarding` (Flutter client, `authenticated`).
 * **Side Effects:** Emits `partnerships` UPDATEs consumed by realtime handlers.
 
 ---

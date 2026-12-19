@@ -166,6 +166,22 @@ class PartnershipRepository extends BaseRepository {
     });
   }
 
+  Future<ResultWrapper<void>> completeCoupleOnboarding({
+    required int partnershipId,
+    required String coupleEmojis,
+    required DateTime anniversaryDate,
+  }) async {
+    BaseRepository.clearPartnershipCache();
+    return tryCall(() async {
+      await sbClient.rpc('partnership_complete_onboarding', params: {
+        'p_partnership_id': partnershipId,
+        'p_couple_emojis': coupleEmojis,
+        'p_anniversary_date': AppDateUtils.formatToYMD(anniversaryDate),
+      });
+      BaseRepository.clearPartnershipCache();
+    });
+  }
+
   Future<ResultWrapper<List<PartnershipInvitation>>>
       getPendingInvitations() async {
     return tryCall(() async {
