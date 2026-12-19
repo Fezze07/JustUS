@@ -416,7 +416,7 @@ class StorageService {
   // -------------------- Notifications --------------------
 
   static Future<bool> getNotificationsEnabled() async =>
-      (await prefs).getBool(_keyNotificationsEnabled) ?? true;
+      (await prefs).getBool(_keyNotificationsEnabled) ?? false;
 
   static Future<void> setNotificationsEnabled(bool enabled) async =>
       (await prefs).setBool(_keyNotificationsEnabled, enabled);

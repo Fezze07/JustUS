@@ -516,6 +516,8 @@ void main() {
   testWidgets(
       'notification toggle ignores unchanged values, confirms after persistence and enforces the 5s cooldown',
       (tester) async {
+    SharedPreferences.setMockInitialValues({'notifications_enabled': true});
+    StorageService.resetForTest();
     final auth = _FakeAuthState(hasPartnerValue: false);
     await pumpProfile(tester, hasPartner: false, authState: auth);
     final switchFinder = await notificationSwitchFinder(tester);
@@ -564,6 +566,8 @@ void main() {
   testWidgets(
       'pending notification sync keeps the switch disabled past 5s and blocks duplicate requests',
       (tester) async {
+    SharedPreferences.setMockInitialValues({'notifications_enabled': true});
+    StorageService.resetForTest();
     final auth = _FakeAuthState(hasPartnerValue: false)
       ..notificationGate = Completer<ResultWrapper<void>?>();
     await pumpProfile(tester, hasPartner: false, authState: auth);
@@ -594,6 +598,8 @@ void main() {
   testWidgets(
       'failed notification sync rolls back the preference and shows the error, never success',
       (tester) async {
+    SharedPreferences.setMockInitialValues({'notifications_enabled': true});
+    StorageService.resetForTest();
     final auth = _FakeAuthState(hasPartnerValue: false)
       ..notificationResult = const GenericError<void>(
         code: 500,
@@ -619,6 +625,8 @@ void main() {
   testWidgets(
       'HTTP 429 rolls back, shows the error and keeps the switch disabled until Retry-After expires',
       (tester) async {
+    SharedPreferences.setMockInitialValues({'notifications_enabled': true});
+    StorageService.resetForTest();
     final auth = _FakeAuthState(hasPartnerValue: false)
       ..notificationResult = const GenericError<void>(
         code: 429,

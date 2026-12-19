@@ -16,7 +16,7 @@ This document provides a reverse-engineering technical analysis of the end-to-en
 4. **Anniversary Date Selection**: Interactive date picker allowing users to set or update their partnership anniversary date.
 5. **Couple Emoji Selection**: A "Couple emoji" tile under the "CONNECTION" group shows the shared emoji and opens the reusable `EmojiPickerSheet`; a pick calls `ProfileState.updateCoupleEmojis`, which writes through the `partnership_update_couple_emojis` RPC on the active partnership, updates the in-memory value and refreshes the partnership-scoped local cache.
 6. **Language & Localization Management**: Navigates to `/localization` to select between supported languages (Italian and English), persisting the preference across app restarts and dynamically switching localized string lookup.
-7. **Notification Preference Toggle**: VPSettingTile switch allowing users to toggle push/local notifications on or off, persisted locally via `StorageService` (`notifications_enabled`) and mirrored to `user_devices.notifications_enabled` so the backend stops targeting a disabled installation in foreground, background and terminated state.
+7. **Notification Preference Toggle**: VPSettingTile switch allowing users to toggle push/local notifications on or off, persisted locally via `StorageService` (`notifications_enabled`; a missing key defaults to `false`, so fresh installs start disabled) and mirrored to `user_devices.notifications_enabled` so the backend stops targeting a disabled installation in foreground, background and terminated state.
 8. **Password Change Navigation**: Navigates to `/change-password` screen with current, new, and confirm password fields.
 9. **Session Disconnection (Logout)**: Displays confirmation dialog and terminates the active session, clearing the SDK session, cached data, and real-time WebSocket subscriptions.
 10. **App Version Display & Interactive Update Check**: Displays the live app version (`v{version}`) read from `package_info_plus` on every screen load, with no local cache. Manual update checks display an immediate inline loading spinner on the tile and footer.
@@ -185,7 +185,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 | `FlutterSecureStorage` | `device_fingerprint` | Client Device UUID | **YES** | NO |
 | `FlutterSecureStorage` | `request_binding_secret` | HMAC Signing Secret | **YES** | NO |
 | `SharedPreferences` | `app_language_code` | Selected App Language Code | NO | NO |
-| `SharedPreferences` | `notifications_enabled` | Notification Toggle Preference | NO | NO |
+| `SharedPreferences` | `notifications_enabled` | Notification Toggle Preference (missing key defaults to `false`) | NO | NO |
 | `SharedPreferences` | `user_profile` | Cached User Profile JSON | **YES** | **YES** |
 | `SharedPreferences` | `partner_profile` | Cached Partner Profile JSON | **YES** | **YES** |
 | `SharedPreferences` | `profile_pic_version` | Profile Pic Cache Version (appended as `?v=` to the own-avatar URL) | **YES** | **YES** |

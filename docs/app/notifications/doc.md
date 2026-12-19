@@ -10,7 +10,7 @@ The system operates in three OS presentation modes:
 2. **Background / killed** (Android/iOS): the OS system tray renders the notification built from the FCM `notification` field, using the icon/channel metadata declared in the Android manifest and the server-localized title/body.
 3. **Background isolate handler** (`main.dart`): registered with `@pragma('vm:entry-point')` for data-only messages — **currently unreachable with the production payload** because the backend always includes a `notification` field (F-PN3).
 
-Because the toggle is device-local, the backend cannot filter it from the FCM payload alone. Each installation row stores `user_devices.notifications_enabled` (default `true`), mirrored on every registration from the device preference; `fetchUserDevices` only selects rows where it is `true`, so a disabled device is never targeted in any app state. This is deliberately preferred over data-only payloads, whose background delivery iOS does not guarantee.
+Because the toggle is device-local, the backend cannot filter it from the FCM payload alone. A fresh install has no stored `notifications_enabled` key, and `StorageService.getNotificationsEnabled()` defaults to `false`, so the installation registers as disabled until the user explicitly enables notifications; an explicitly stored `true`/`false` is preserved. Each installation row stores `user_devices.notifications_enabled` (default `true`), mirrored on every registration from the device preference; `fetchUserDevices` only selects rows where it is `true`, so a disabled device is never targeted in any app state. This is deliberately preferred over data-only payloads, whose background delivery iOS does not guarantee.
 
 **Two localization passes** exist:
 

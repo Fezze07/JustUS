@@ -56,6 +56,12 @@ There are **three coordinated logout/invalidation mechanisms** — `StorageServi
 | `_keyUsername` | `username` | `String?` | `AuthState.setLoginData` | `GameState._resolveCachedNames`, `GameRepository.submitAnswer`, all `notifyPartnerOnce` calls | Account lifetime | `p.clear()` | `clearAppCache` **does not** remove this | Non-sensitive (display name prefix). |
 | `_keyPartnerDisplayName` | `partner_display_name` | `String?` | `StorageService.savePartner` | `StorageService.getPartnerDisplayName`, `AuthState.init` | Partnership lifetime | `p.clear()` | Not cleared (retained across wipe) | Removed by `clearPartner()` on dissolution. |
 
+### SharedPreferences — Device Preferences
+
+| Key constant | Storage key string | Data type | Producer | Consumer | Lifetime | Logout | Wipe | Notes |
+|---|---|---|---|---|---|---|---|---|
+| `_keyNotificationsEnabled` | `notifications_enabled` | `bool` | `StorageService.setNotificationsEnabled` (`ProfileScreen` toggle) | `StorageService.getNotificationsEnabled`, `NotificationService.effectivelyEnabled`, `ProfileScreen` preferences load | Device lifetime | **preserved** by `clearAll` | Not removed by `clearAppCache` | A missing key reads as `false` (`storage_service.dart:418-419`), so a fresh install starts with notifications disabled; an explicitly stored `true`/`false` is returned unchanged. |
+
 ### SharedPreferences — Feature Caches
 
 > When a partnership is active, every key below is stored as `base:<partnership_id>` (`StorageService._feat`); with no partnership (single user) the unqualified `base` key is used. All variants are purged on partnership transitions (F-SC8, see §Cross-partnership checkpoint contamination). `user_profile`, `profile_pic_version` and `couple_emojis` stay account/device-scoped and are never namespaced; `couple_emojis` instead embeds its partnership id in the stored JSON and rejects a mismatch on read.
@@ -219,7 +225,7 @@ On a genuine partnership transition the old scope is purged — feature caches a
 1. `PartnershipRepository.clearPartnershipCache()` — drops the memoized active-partnership future before any teardown work, so the next account always queries the server instead of inheriting the previous user's partnership.
 2. `_authRepo.signOut()` — clears the Supabase session in memory. Best-effort: a GoTrue/network failure is logged and the remaining teardown still runs.
 3. `CacheService.clearAll()` — removes all 7 checkpoint keys from SharedPreferences.
-4. `StorageService.clearAll()` — `p.clear()` removes **all** SharedPreferences keys (feature caches and every constant in StorageService) **except `app_language_code`, `app_theme_mode`, and `notifications_enabled`, which are read before and re-persisted after the clear**; `_secureStorage.deleteAll()` removes the session ids and secrets, but `_keyDeviceFingerprint` is read before the `deleteAll()` and re-persisted after it, so it survives logout.
+4. `StorageService.clearAll()` — `p.clear()` removes **all** SharedPreferences keys (feature caches and every constant in StorageService) **except `app_language_code`, `app_theme_mode`, and `notifications_enabled` (when present; its missing-key default is `false`), which are read before and re-persisted after the clear**; `_secureStorage.deleteAll()` removes the session ids and secrets, but `_keyDeviceFingerprint` is read before the `deleteAll()` and re-persisted after it, so it survives logout.
 5. `ApiService.clearHeadersCache()` — sets `_cachedDeviceFingerprint = null`, `_cachedRequestBindingSecret = null`; the next `_buildHeaders` re-reads the preserved fingerprint from secure storage, so no new UUID is ever minted by a logout.
 6. `MediaCacheService().clear()` — empties the on-disk `MediaCacheManager` store, so the previous account's profile pictures and drive media never survive into the next session. Best-effort: platform failures are logged and never block logout (same service method `wipeAppData` uses).
 
