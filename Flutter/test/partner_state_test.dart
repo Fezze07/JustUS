@@ -129,6 +129,48 @@ void main() {
     expect(state.cancellation?.requestedByMe, isFalse);
   });
 
+  test(
+    'refreshFromRealtime applies updated shared values and onboarding timestamps',
+    () async {
+      final repository = FakePartnerRepository(
+        partnershipResponse: PartnershipResponse(
+          success: true,
+          status: 'accepted',
+          partnershipId: 5,
+          partner: User(id: 7, displayName: 'Alex'),
+          coupleEmojis: '🐻',
+          anniversaryDate: DateTime(2022, 5, 9),
+        ),
+      );
+      final state = PartnerState(repository: repository);
+      await state.fetchPartnership();
+      expect(state.partnershipInfo?.coupleEmojis, '🐻');
+
+      final user2CompletedAt = DateTime.utc(2026, 12, 19, 9);
+      repository.partnershipResponse = PartnershipResponse(
+        success: true,
+        status: 'accepted',
+        partnershipId: 5,
+        partner: User(id: 7, displayName: 'Alex'),
+        coupleEmojis: '🐼',
+        anniversaryDate: DateTime(2023, 1, 2),
+        userIdA: 1,
+        userIdB: 7,
+        coupleOnboardingUser2CompletedAt: user2CompletedAt,
+      );
+      await state.refreshFromRealtime();
+
+      expect(state.partnershipInfo?.coupleEmojis, '🐼');
+      expect(state.partnershipInfo?.anniversaryDate, DateTime(2023, 1, 2));
+      expect(state.partnershipInfo?.userIdA, 1);
+      expect(state.partnershipInfo?.userIdB, 7);
+      expect(
+        state.partnershipInfo?.coupleOnboardingUser2CompletedAt,
+        user2CompletedAt,
+      );
+    },
+  );
+
   test('a deleted partnership clears the cancellation and the partner cache',
       () async {
     final cancellation = PartnershipCancellation(

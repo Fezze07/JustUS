@@ -331,6 +331,77 @@ void main() {
   );
 
   testWidgets(
+    'realtime refresh overwrites unsaved edits and shows the partner-completed message',
+    (tester) async {
+      final harness = await _pumpCoupleOnboarding(
+        tester,
+        partnership: _partnership(anniversaryDate: DateTime(2022, 5, 9)),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('couple-onboarding-emoji')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(EmojiPickerSheet),
+          matching: find.byType(TextField),
+        ),
+        '🥳',
+      );
+      await tester.tap(find.byIcon(Icons.add));
+      await tester.pumpAndSettle();
+      expect(find.text('🥳'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('couple-onboarding-anniversary')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('15'));
+      await tester.pump();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.text('15/5/2022'), findsOneWidget);
+
+      harness.repository.partnershipResponse = _partnership(
+        coupleEmojis: '🐼',
+        anniversaryDate: DateTime(2023, 1, 2),
+      );
+      await harness.partnerState.refreshFromRealtime();
+      await tester.pumpAndSettle();
+
+      expect(find.text('🐼'), findsOneWidget);
+      expect(find.text('2/1/2023'), findsOneWidget);
+      expect(find.text('🥳'), findsNothing);
+      expect(find.text('15/5/2022'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('couple-onboarding-partner-completed')),
+        findsNothing,
+      );
+
+      final partnerCompletedAt = DateTime.utc(2026, 12, 19, 9);
+      harness.repository.partnershipResponse = _partnership(
+        coupleEmojis: '🦊',
+        anniversaryDate: DateTime(2023, 4, 3),
+        user2CompletedAt: partnerCompletedAt,
+      );
+      await harness.partnerState.refreshFromRealtime();
+      await tester.pumpAndSettle();
+
+      expect(find.text('🦊'), findsOneWidget);
+      expect(find.text('3/4/2023'), findsOneWidget);
+      expect(
+        harness.partnerState.partnershipInfo?.coupleOnboardingUser2CompletedAt,
+        partnerCompletedAt,
+      );
+      expect(
+        find.text(
+          'Federico ha già inserito questi valori. Procedi se sono corretti.',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'confirm without edits completes onboarding and navigates to success',
     (tester) async {
       final savedPartnerCompletedAt = DateTime.utc(2026, 12, 18, 9);
