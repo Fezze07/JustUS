@@ -93,8 +93,20 @@ class _ProfileScreenState extends State<ProfileScreen>
 
     final authState = context.read<AuthState>();
     try {
-      await StorageService.setNotificationsEnabled(enabled);
-      final result = await authState.syncNotificationPreference();
+      final outcome = await NotificationService().applyNotificationToggle(
+        enabled,
+        syncPreference: authState.syncNotificationPreference,
+      );
+      if (!outcome.applied) {
+        if (!mounted) return;
+        setState(() => _notificationsEnabled = false);
+        ErrorHandler.showSnackBar(
+          context,
+          context.loc.settings_notificationsDisabled,
+        );
+        return;
+      }
+      final result = outcome.result;
       if (result is Success<void>) {
         if (!mounted) return;
         ErrorHandler.showSnackBar(

@@ -26,6 +26,7 @@ void main() {
   final localCalls = <_RecordedCall>[];
   final messagingCalls = <_RecordedCall>[];
   var permissionSettings = <String, int>{'authorizationStatus': 1};
+  Map<String, int>? requestPermissionSettings;
   Object? requestPermissionError;
 
   setUpAll(() async {
@@ -37,6 +38,7 @@ void main() {
     localCalls.clear();
     messagingCalls.clear();
     permissionSettings = <String, int>{'authorizationStatus': 1};
+    requestPermissionSettings = null;
     requestPermissionError = null;
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     AndroidFlutterLocalNotificationsPlugin.registerWith();
@@ -73,7 +75,7 @@ void main() {
         case 'Messaging#requestPermission':
           final error = requestPermissionError;
           if (error != null) throw error;
-          return permissionSettings;
+          return requestPermissionSettings ?? permissionSettings;
         case 'Messaging#getNotificationSettings':
           return permissionSettings;
         case 'Messaging#getInitialMessage':
@@ -270,6 +272,136 @@ void main() {
 
     expect(await NotificationService().requestNotificationPermission(), isTrue);
     expect(localCalls, isEmpty);
+    expect(messagingCalls, isEmpty);
+  });
+
+  test(
+      'ensureNotificationPermission returns true without prompting when already granted',
+      () async {
+    final service = NotificationService();
+
+    for (final status in <int>[1, 2]) {
+      messagingCalls.clear();
+      permissionSettings = <String, int>{'authorizationStatus': status};
+
+      expect(await service.ensureNotificationPermission(), isTrue);
+
+      expect(
+        messagingCalls
+            .where((call) => call.method == 'Messaging#getNotificationSettings')
+            .length,
+        1,
+      );
+      expect(
+        messagingCalls
+            .where((call) => call.method == 'Messaging#requestPermission'),
+        isEmpty,
+      );
+    }
+  });
+
+  test('ensureNotificationPermission requests permission when not yet granted',
+      () async {
+    permissionSettings = <String, int>{'authorizationStatus': 0};
+    requestPermissionSettings = <String, int>{'authorizationStatus': 1};
+
+    expect(await NotificationService().ensureNotificationPermission(), isTrue);
+
+    expect(
+      messagingCalls
+          .where((call) => call.method == 'Messaging#requestPermission')
+          .length,
+      1,
+    );
+  });
+
+  test('ensureNotificationPermission returns false when permission is denied',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    permissionSettings = <String, int>{'authorizationStatus': 0};
+    requestPermissionSettings = <String, int>{'authorizationStatus': 0};
+
+    expect(await NotificationService().ensureNotificationPermission(), isFalse);
+
+    expect(
+      messagingCalls
+          .where((call) => call.method == 'Messaging#requestPermission')
+          .length,
+      1,
+    );
+  });
+
+  test('ensureNotificationPermission returns true on desktop without prompting',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+
+    expect(await NotificationService().ensureNotificationPermission(), isTrue);
+    expect(localCalls, isEmpty);
+    expect(messagingCalls, isEmpty);
+  });
+
+  test('applyNotificationToggle saves ON and syncs when permission is granted',
+      () async {
+    await StorageService.setNotificationsEnabled(false);
+    permissionSettings = <String, int>{'authorizationStatus': 1};
+    var syncCalls = 0;
+
+    final outcome = await NotificationService().applyNotificationToggle(
+      true,
+      syncPreference: () async {
+        syncCalls += 1;
+        return const Success<void>(null);
+      },
+    );
+
+    expect(outcome.applied, isTrue);
+    expect(outcome.result, isA<Success<void>>());
+    expect(await StorageService.getNotificationsEnabled(), isTrue);
+    expect(syncCalls, 1);
+    expect(
+      messagingCalls
+          .where((call) => call.method == 'Messaging#requestPermission'),
+      isEmpty,
+    );
+  });
+
+  test(
+      'applyNotificationToggle leaves storage OFF and skips sync when permission is denied',
+      () async {
+    permissionSettings = <String, int>{'authorizationStatus': 0};
+    requestPermissionSettings = <String, int>{'authorizationStatus': 0};
+    var syncCalls = 0;
+
+    final outcome = await NotificationService().applyNotificationToggle(
+      true,
+      syncPreference: () async {
+        syncCalls += 1;
+        return const Success<void>(null);
+      },
+    );
+
+    expect(outcome.applied, isFalse);
+    expect(outcome.result, isNull);
+    expect(await StorageService.getNotificationsEnabled(), isFalse);
+    expect(syncCalls, 0);
+  });
+
+  test('applyNotificationToggle disables without requesting permission and syncs',
+      () async {
+    permissionSettings = <String, int>{'authorizationStatus': 0};
+    var syncCalls = 0;
+
+    final outcome = await NotificationService().applyNotificationToggle(
+      false,
+      syncPreference: () async {
+        syncCalls += 1;
+        return const Success<void>(null);
+      },
+    );
+
+    expect(outcome.applied, isTrue);
+    expect(await StorageService.getNotificationsEnabled(), isFalse);
+    expect(syncCalls, 1);
     expect(messagingCalls, isEmpty);
   });
 }

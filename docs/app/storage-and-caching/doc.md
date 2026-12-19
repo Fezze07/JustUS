@@ -60,7 +60,7 @@ There are **three coordinated logout/invalidation mechanisms** — `StorageServi
 
 | Key constant | Storage key string | Data type | Producer | Consumer | Lifetime | Logout | Wipe | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `_keyNotificationsEnabled` | `notifications_enabled` | `bool` | `StorageService.setNotificationsEnabled` (`ProfileScreen` toggle) | `StorageService.getNotificationsEnabled`, `NotificationService.effectivelyEnabled`, `ProfileScreen` preferences load | Device lifetime | **preserved** by `clearAll` | Not removed by `clearAppCache` | A missing key reads as `false` (`storage_service.dart:418-419`), so a fresh install starts with notifications disabled; an explicitly stored `true`/`false` is returned unchanged. |
+| `_keyNotificationsEnabled` | `notifications_enabled` | `bool` | `NotificationService.applyNotificationToggle` via `StorageService.setNotificationsEnabled` (`ProfileScreen` toggle and rollback) | `StorageService.getNotificationsEnabled`, `NotificationService.effectivelyEnabled`, `ProfileScreen` preferences load | Device lifetime | **preserved** by `clearAll` | Not removed by `clearAppCache` | A missing key reads as `false` (`storage_service.dart:418-419`), so a fresh install starts with notifications disabled; an explicitly stored `true`/`false` is returned unchanged. The shared enable flow writes ON only after OS permission is granted and forces `false` on denial; disabling writes `false` without a permission check. |
 
 ### SharedPreferences — Feature Caches
 

@@ -392,6 +392,40 @@ class NotificationService {
     }
   }
 
+  Future<bool> ensureNotificationPermission() async {
+    if (kIsWeb ||
+        !(defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      return true;
+    }
+
+    try {
+      final settings =
+          await FirebaseMessaging.instance.getNotificationSettings();
+      final status = settings.authorizationStatus;
+      if (status == AuthorizationStatus.authorized ||
+          status == AuthorizationStatus.provisional) {
+        return true;
+      }
+    } catch (_) {}
+
+    return requestNotificationPermission();
+  }
+
+  Future<({bool applied, ResultWrapper<void>? result})>
+      applyNotificationToggle(
+    bool enabled, {
+    Future<ResultWrapper<void>?> Function()? syncPreference,
+  }) async {
+    if (enabled && !await ensureNotificationPermission()) {
+      await StorageService.setNotificationsEnabled(false);
+      return (applied: false, result: null);
+    }
+    await StorageService.setNotificationsEnabled(enabled);
+    final result = syncPreference == null ? null : await syncPreference();
+    return (applied: true, result: result);
+  }
+
   int _stableStringHash(String input) {
     int hash = 5381;
     for (int i = 0; i < input.length; i++) {

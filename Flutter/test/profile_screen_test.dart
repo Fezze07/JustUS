@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_core_platform_interface/test.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -116,12 +119,31 @@ class _FakeImagePickerPlatform extends ImagePickerPlatform {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  const messagingChannel =
+      MethodChannel('plugins.flutter.io/firebase_messaging');
+
+  setUpAll(() async {
+    setupFirebaseCoreMocks();
+    await Firebase.initializeApp();
+  });
 
   setUp(() {
     installMockSecureStorage();
     installMockPathProvider();
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
+    NotificationService().resetForTest();
+    debugDefaultTargetPlatformOverride = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(messagingChannel, (call) async {
+      switch (call.method) {
+        case 'Messaging#getNotificationSettings':
+        case 'Messaging#requestPermission':
+          return <String, int>{'authorizationStatus': 1};
+        default:
+          return null;
+      }
+    });
     PackageInfo.setMockInitialValues(
       appName: 'JustUS',
       packageName: 'com.fezze.justus',
@@ -129,6 +151,13 @@ void main() {
       buildNumber: '10',
       buildSignature: '',
     );
+  });
+
+  tearDown(() {
+    debugDefaultTargetPlatformOverride = null;
+    NotificationService().resetForTest();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(messagingChannel, null);
   });
 
   Future<(_FakePartnerRepository, PartnerState)> pumpProfile(
@@ -554,6 +583,9 @@ void main() {
 
     await tester.tap(switchFinder);
     await tester.pump();
+    for (var i = 0; i < 20 && auth.notificationSyncCalls < 2; i++) {
+      await tester.pump();
+    }
     expect(auth.notificationSyncCalls, 2);
     expect(await StorageService.getNotificationsEnabled(), isTrue);
     expect(find.text('Notifiche attivate'), findsOneWidget);
@@ -670,6 +702,126 @@ void main() {
     await tester.tap(switchFinder);
     await tester.pump();
     expect(auth.notificationSyncCalls, 2);
+    expect(find.text('Notifiche disattivate'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets(
+      'enabling notifications requests OS permission, persists ON and syncs; repeat toggle reuses granted permission',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var settingsCalls = 0;
+    var permissionRequests = 0;
+    var authorizationStatus = 0;
+    messenger.setMockMethodCallHandler(messagingChannel, (call) async {
+      switch (call.method) {
+        case 'Messaging#getNotificationSettings':
+          settingsCalls += 1;
+          return <String, int>{'authorizationStatus': authorizationStatus};
+        case 'Messaging#requestPermission':
+          permissionRequests += 1;
+          authorizationStatus = 1;
+          return <String, int>{'authorizationStatus': authorizationStatus};
+        default:
+          return null;
+      }
+    });
+    addTearDown(
+        () => messenger.setMockMethodCallHandler(messagingChannel, null));
+
+    final auth = _FakeAuthState(hasPartnerValue: false);
+    await pumpProfile(tester, hasPartner: false, authState: auth);
+    final switchFinder = await notificationSwitchFinder(tester);
+    expect(tester.widget<Switch>(switchFinder).value, isFalse);
+
+    await tester.tap(switchFinder);
+    await tester.pump();
+    for (var i = 0; i < 20 && auth.notificationSyncCalls < 1; i++) {
+      await tester.pump();
+    }
+    await tester.pump();
+
+    expect(settingsCalls, 1);
+    expect(permissionRequests, 1);
+    expect(await StorageService.getNotificationsEnabled(), isTrue);
+    expect(auth.notificationSyncCalls, 1);
+    expect(tester.widget<Switch>(switchFinder).value, isTrue);
+    expect(find.text('Notifiche attivate'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.tap(switchFinder);
+    await tester.pump();
+    for (var i = 0; i < 20 && auth.notificationSyncCalls < 2; i++) {
+      await tester.pump();
+    }
+    await tester.pump();
+
+    expect(permissionRequests, 1);
+    expect(await StorageService.getNotificationsEnabled(), isFalse);
+    expect(auth.notificationSyncCalls, 2);
+    expect(tester.widget<Switch>(switchFinder).value, isFalse);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.tap(switchFinder);
+    await tester.pump();
+    for (var i = 0; i < 20 && auth.notificationSyncCalls < 3; i++) {
+      await tester.pump();
+    }
+    await tester.pump();
+
+    expect(settingsCalls, 2);
+    expect(permissionRequests, 1);
+    expect(await StorageService.getNotificationsEnabled(), isTrue);
+    expect(auth.notificationSyncCalls, 3);
+    expect(tester.widget<Switch>(switchFinder).value, isTrue);
+
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets(
+      'denied OS notification permission keeps storage and toggle OFF and skips backend sync',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var settingsCalls = 0;
+    var permissionRequests = 0;
+    messenger.setMockMethodCallHandler(messagingChannel, (call) async {
+      switch (call.method) {
+        case 'Messaging#getNotificationSettings':
+          settingsCalls += 1;
+          return <String, int>{'authorizationStatus': 0};
+        case 'Messaging#requestPermission':
+          permissionRequests += 1;
+          return <String, int>{'authorizationStatus': 0};
+        default:
+          return null;
+      }
+    });
+    addTearDown(
+        () => messenger.setMockMethodCallHandler(messagingChannel, null));
+
+    final auth = _FakeAuthState(hasPartnerValue: false);
+    await pumpProfile(tester, hasPartner: false, authState: auth);
+    final switchFinder = await notificationSwitchFinder(tester);
+    expect(tester.widget<Switch>(switchFinder).value, isFalse);
+
+    await tester.tap(switchFinder);
+    await tester.pump();
+    for (var i = 0; i < 20 && tester.widget<Switch>(switchFinder).value; i++) {
+      await tester.pump();
+    }
+
+    expect(settingsCalls, 1);
+    expect(permissionRequests, 1);
+    expect(await StorageService.getNotificationsEnabled(), isFalse);
+    expect(auth.notificationSyncCalls, 0);
+    expect(tester.widget<Switch>(switchFinder).value, isFalse);
     expect(find.text('Notifiche disattivate'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 5));
