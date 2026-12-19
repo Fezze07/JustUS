@@ -46,7 +46,9 @@ class _ProfileScreenState extends State<ProfileScreen>
     if (_isCheckingUpdate) return;
     setState(() => _isCheckingUpdate = true);
     try {
-      await UpdateService().checkVersion(context, showNoUpdateToast: true);
+      await context
+          .read<UpdateService>()
+          .checkVersion(context, showNoUpdateToast: true);
     } finally {
       if (mounted) setState(() => _isCheckingUpdate = false);
     }

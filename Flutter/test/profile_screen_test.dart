@@ -183,6 +183,7 @@ void main() {
           ChangeNotifierProvider<AuthState>.value(
               value: authState ?? _FakeAuthState(hasPartnerValue: hasPartner)),
           ChangeNotifierProvider<PartnerState>.value(value: partnerState),
+          Provider<UpdateService>(create: (_) => UpdateService()),
           ChangeNotifierProvider<ThemeProvider>.value(value: ThemeProvider()),
           ChangeNotifierProvider<GameState>.value(value: GameState()),
           ChangeNotifierProvider<BucketState>.value(value: BucketState()),

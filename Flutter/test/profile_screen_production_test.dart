@@ -173,6 +173,7 @@ void main() {
           ChangeNotifierProvider<GameState>.value(value: game),
           ChangeNotifierProvider<DriveState>.value(value: drive),
           ChangeNotifierProvider<ProfileState>.value(value: profile),
+          Provider<UpdateService>(create: (_) => UpdateService()),
           ChangeNotifierProvider<ThemeProvider>.value(value: ThemeProvider()),
         ],
         child: RealtimeSyncScope(

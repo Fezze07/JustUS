@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:mocktail/mocktail.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:justus/all_imports.dart';
@@ -32,6 +34,55 @@ class _FakeVersionRepository extends VersionRepository {
   }
 }
 
+class _GatedVersionRepository extends VersionRepository {
+  final Completer<ResultWrapper<AppVersionResponse>> gate =
+      Completer<ResultWrapper<AppVersionResponse>>();
+  int checkAppVersionCalls = 0;
+
+  @override
+  Future<ResultWrapper<AppVersionResponse>> checkAppVersion() {
+    checkAppVersionCalls++;
+    return gate.future;
+  }
+}
+
+class _FakePartnershipRepository extends PartnershipRepository {
+  _FakePartnershipRepository(this.result);
+
+  final ResultWrapper<PartnershipResponse> result;
+
+  @override
+  Future<ResultWrapper<PartnershipResponse>> getPartnership() async => result;
+}
+
+class _FakeUserRepository extends UserRepository {
+  _FakeUserRepository(this.result);
+
+  final ResultWrapper<User> result;
+
+  @override
+  Future<ResultWrapper<User>> fetchProfile() async => result;
+}
+
+class _RoutingProfileState extends ProfileState {
+  _RoutingProfileState({required this.result});
+
+  final ResultWrapper<User> result;
+
+  @override
+  Future<ResultWrapper<User>> fetchProfileForRouting() async => result;
+}
+
+class _NoopInitAuthState extends AuthState {
+  _NoopInitAuthState({
+    super.partnershipRepo,
+    super.userRepo,
+  });
+
+  @override
+  Future<void> init() async {}
+}
+
 /// The dialog's own barrier. A modal route builds an `AnimatedModalBarrier`,
 /// a `ModalBarrier` subclass, so `find.byType` (exact runtime type) misses it.
 ModalBarrier _dialogBarrier(WidgetTester tester) => tester
@@ -50,18 +101,74 @@ AppVersionResponse _version({
   required int build,
   required int minBuild,
   bool forceUpdate = false,
+  String version = '2.0.0',
   String apkUrl = 'https://example.test/justus.apk',
   String changelog = 'Fixed the thing',
   String sha256 = _sha256,
 }) {
   return AppVersionResponse(
-    version: '2.0.0',
+    version: version,
     build: build,
     minBuild: minBuild,
     forceUpdate: forceUpdate,
     apkUrl: apkUrl,
     changelog: changelog,
     sha256: sha256,
+  );
+}
+
+PartnershipResponse _partnership({
+  int userA = 42,
+  int userB = 77,
+  bool accepted = true,
+  DateTime? user1CompletedAt,
+  DateTime? user2CompletedAt,
+}) {
+  if (!accepted) return PartnershipResponse(success: true);
+  return PartnershipResponse(
+    success: true,
+    partnershipId: 9001,
+    status: 'accepted',
+    partner: User(id: userB, displayName: 'Partner'),
+    userIdA: userA,
+    userIdB: userB,
+    coupleOnboardingUser1CompletedAt: user1CompletedAt,
+    coupleOnboardingUser2CompletedAt: user2CompletedAt,
+  );
+}
+
+Future<void> _pumpSplashApp(
+  WidgetTester tester, {
+  required UpdateService service,
+  required AuthState auth,
+  required PartnerState partner,
+  required ProfileState profile,
+}) {
+  return tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        Provider<UpdateService>.value(value: service),
+        ChangeNotifierProvider<AuthState>.value(value: auth),
+        ChangeNotifierProvider<PartnerState>.value(value: partner),
+        ChangeNotifierProvider<ProfileState>.value(value: profile),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        home: const SplashScreen(),
+        routes: {
+          AppRoutes.login: (_) => const Scaffold(body: Text('login-route')),
+          AppRoutes.partner: (_) => const Scaffold(body: Text('partner-route')),
+          AppRoutes.onboardingProfile: (_) =>
+              const Scaffold(body: Text('onboarding-profile-route')),
+          AppRoutes.onboardingCouple: (_) =>
+              const Scaffold(body: Text('onboarding-couple-route')),
+          AppRoutes.mainShell: (_) =>
+              const Scaffold(body: Text('main-shell-route')),
+        },
+      ),
+    ),
   );
 }
 
@@ -113,12 +220,13 @@ void main() {
     WidgetTester tester, {
     required ResultWrapper<AppVersionResponse> result,
     required String localBuild,
+    String localVersion = '1.0.0',
     bool showNoUpdateToast = false,
   }) async {
     PackageInfo.setMockInitialValues(
       appName: 'JustUS',
       packageName: 'com.fezze.justus',
-      version: '1.0.0',
+      version: localVersion,
       buildNumber: localBuild,
       buildSignature: '',
     );
@@ -297,6 +405,21 @@ void main() {
       expect(result, isA<NetworkError<AppVersionResponse>>());
       expect(result.valueOrNull, isNull);
     });
+
+    test('invalid metadata JSON becomes a failed result, not a throw',
+        () async {
+      for (final body in ['not json', '{"build":"20","min_build":5}']) {
+        when(() => mockClient.get(any(), headers: any(named: 'headers')))
+            .thenAnswer((_) async => http.Response(body, 200));
+
+        final versionRepository =
+            VersionRepository(api: ApiService(client: mockClient));
+        final result = await versionRepository.checkAppVersion();
+
+        expect(result, isA<GenericError<AppVersionResponse>>(), reason: body);
+        expect(result.valueOrNull, isNull, reason: body);
+      }
+    });
   });
 
   group('checkVersion: up-to-date branch', () {
@@ -336,6 +459,25 @@ void main() {
           reason: 'localBuild >= serverBuild takes the up-to-date branch');
 
       await expireToast(tester);
+    });
+
+    testWidgets(
+        'a newer build is detected when the local version string is equal '
+        'or greater', (tester) async {
+      for (final localVersion in ['2.0.0', '9.9.9']) {
+        await pumpCheck(
+          tester,
+          result: Success(_version(build: 20, minBuild: 5)),
+          localBuild: '10',
+          localVersion: localVersion,
+        );
+        await runCheck(tester);
+
+        expect(find.byType(VPDialog), findsOneWidget,
+            reason: 'localVersion $localVersion');
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      }
     });
 
     testWidgets('the automatic check stays silent when up to date',
@@ -678,38 +820,389 @@ void main() {
     });
   });
 
+  group('startup check', () {
+    testWidgets('cold start checks once before navigating to every destination',
+        (tester) async {
+      PackageInfo.setMockInitialValues(
+        appName: 'JustUS',
+        packageName: 'com.fezze.justus',
+        version: '1.0.0',
+        buildNumber: '10',
+        buildSignature: '',
+      );
+      final scenarios = <({
+        String label,
+        String marker,
+        bool loggedIn,
+        ResultWrapper<PartnershipResponse>? partnership,
+        ResultWrapper<User>? profile,
+      })>[
+        (
+          label: 'login',
+          marker: 'login-route',
+          loggedIn: false,
+          partnership: null,
+          profile: null,
+        ),
+        (
+          label: 'partner',
+          marker: 'partner-route',
+          loggedIn: true,
+          partnership: Success(_partnership(accepted: false)),
+          profile: null,
+        ),
+        (
+          label: 'personal onboarding',
+          marker: 'onboarding-profile-route',
+          loggedIn: true,
+          partnership: Success(_partnership()),
+          profile: Success(User(id: 42)),
+        ),
+        (
+          label: 'couple onboarding',
+          marker: 'onboarding-couple-route',
+          loggedIn: true,
+          partnership: Success(_partnership()),
+          profile: Success(
+            User(id: 42, profileOnboardingCompletedAt: DateTime.utc(2026)),
+          ),
+        ),
+        (
+          label: 'main shell',
+          marker: 'main-shell-route',
+          loggedIn: true,
+          partnership: Success(
+            _partnership(
+              user1CompletedAt: DateTime.utc(2026),
+              user2CompletedAt: DateTime.utc(2026),
+            ),
+          ),
+          profile: Success(
+            User(id: 42, profileOnboardingCompletedAt: DateTime.utc(2026)),
+          ),
+        ),
+      ];
+
+      for (final scenario in scenarios) {
+        installMockSecureStorage();
+        SharedPreferences.setMockInitialValues({});
+        StorageService.resetForTest();
+        PartnershipRepository.clearPartnershipCache();
+
+        final repo =
+            _FakeVersionRepository(Success(_version(build: 10, minBuild: 5)));
+        final service = UpdateService(repository: repo);
+        final partnershipRepo = _FakePartnershipRepository(
+          scenario.partnership ?? Success(PartnershipResponse(success: true)),
+        );
+        final userRepo = _FakeUserRepository(
+          scenario.profile ?? Success(User(id: 42)),
+        );
+        final auth = _NoopInitAuthState(
+          partnershipRepo: partnershipRepo,
+          userRepo: userRepo,
+        );
+        if (scenario.loggedIn) {
+          await auth.setLoginData(
+            accessToken: 'jwt-token',
+            user: User(id: 42, displayName: 'Fede'),
+          );
+        }
+        final partner = PartnerState(repository: partnershipRepo);
+        final profile = _RoutingProfileState(
+          result: scenario.profile ?? Success(User(id: 42)),
+        );
+
+        await _pumpSplashApp(
+          tester,
+          service: service,
+          auth: auth,
+          partner: partner,
+          profile: profile,
+        );
+        await tester.pumpAndSettle();
+
+        expect(repo.checkAppVersionCalls, 1, reason: scenario.label);
+        expect(find.text(scenario.marker), findsOneWidget,
+            reason: scenario.label);
+        expect(find.byType(SplashScreen), findsNothing,
+            reason: scenario.label);
+        expect(find.byType(VPDialog), findsNothing, reason: scenario.label);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      }
+    });
+
+    testWidgets('startup waits for the check before navigating',
+        (tester) async {
+      PackageInfo.setMockInitialValues(
+        appName: 'JustUS',
+        packageName: 'com.fezze.justus',
+        version: '1.0.0',
+        buildNumber: '10',
+        buildSignature: '',
+      );
+      final repo = _GatedVersionRepository();
+      final service = UpdateService(repository: repo);
+      final partnershipRepo =
+          _FakePartnershipRepository(Success(PartnershipResponse(success: true)));
+      final userRepo = _FakeUserRepository(Success(User(id: 42)));
+      final auth = _NoopInitAuthState(
+        partnershipRepo: partnershipRepo,
+        userRepo: userRepo,
+      );
+
+      await _pumpSplashApp(
+        tester,
+        service: service,
+        auth: auth,
+        partner: PartnerState(repository: partnershipRepo),
+        profile: ProfileState(
+          partnershipRepo: partnershipRepo,
+          userRepo: userRepo,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(repo.checkAppVersionCalls, 1);
+      expect(find.byType(SplashScreen), findsOneWidget);
+      expect(find.text('login-route'), findsNothing);
+
+      repo.gate.complete(Success(_version(build: 10, minBuild: 5)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('login-route'), findsOneWidget);
+    });
+
+    testWidgets('a hanging startup check times out and continues silently',
+        (tester) async {
+      PackageInfo.setMockInitialValues(
+        appName: 'JustUS',
+        packageName: 'com.fezze.justus',
+        version: '1.0.0',
+        buildNumber: '10',
+        buildSignature: '',
+      );
+      final repo = _GatedVersionRepository();
+      final service = UpdateService(repository: repo);
+      final partnershipRepo =
+          _FakePartnershipRepository(Success(PartnershipResponse(success: true)));
+      final userRepo = _FakeUserRepository(Success(User(id: 42)));
+      final auth = _NoopInitAuthState(
+        partnershipRepo: partnershipRepo,
+        userRepo: userRepo,
+      );
+
+      await _pumpSplashApp(
+        tester,
+        service: service,
+        auth: auth,
+        partner: PartnerState(repository: partnershipRepo),
+        profile: ProfileState(
+          partnershipRepo: partnershipRepo,
+          userRepo: userRepo,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(repo.checkAppVersionCalls, 1);
+
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.byType(SplashScreen), findsOneWidget);
+      expect(find.text('login-route'), findsNothing);
+
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(find.text('login-route'), findsOneWidget);
+      expect(find.byType(VPDialog), findsNothing);
+      expect(find.textContaining('[LOCAL-NET-001]'), findsNothing);
+    });
+
+    for (final entry in <String, ResultWrapper<AppVersionResponse>>{
+      'network error': const NetworkError<AppVersionResponse>(
+        message: 'No internet',
+      ),
+      'server error': const GenericError<AppVersionResponse>(
+        code: 500,
+        message: 'Server error',
+      ),
+      'invalid metadata': const GenericError<AppVersionResponse>(
+        message: 'Invalid metadata',
+      ),
+    }.entries) {
+      testWidgets('${entry.key} on startup stays silent and navigates',
+          (tester) async {
+        PackageInfo.setMockInitialValues(
+          appName: 'JustUS',
+          packageName: 'com.fezze.justus',
+          version: '1.0.0',
+          buildNumber: '10',
+          buildSignature: '',
+        );
+        final repo = _FakeVersionRepository(entry.value);
+        final service = UpdateService(repository: repo);
+        final partnershipRepo = _FakePartnershipRepository(
+          Success(PartnershipResponse(success: true)),
+        );
+        final userRepo = _FakeUserRepository(Success(User(id: 42)));
+        final auth = _NoopInitAuthState(
+          partnershipRepo: partnershipRepo,
+          userRepo: userRepo,
+        );
+
+        await _pumpSplashApp(
+          tester,
+          service: service,
+          auth: auth,
+          partner: PartnerState(repository: partnershipRepo),
+          profile: ProfileState(
+            partnershipRepo: partnershipRepo,
+            userRepo: userRepo,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(repo.checkAppVersionCalls, 1, reason: entry.key);
+        expect(find.text('login-route'), findsOneWidget, reason: entry.key);
+        expect(find.byType(VPDialog), findsNothing, reason: entry.key);
+        expect(find.textContaining('[LOCAL-NET-001]'), findsNothing,
+            reason: entry.key);
+      });
+    }
+
+    testWidgets('a newer build on startup shows the dialog before navigating',
+        (tester) async {
+      PackageInfo.setMockInitialValues(
+        appName: 'JustUS',
+        packageName: 'com.fezze.justus',
+        version: '9.9.9',
+        buildNumber: '10',
+        buildSignature: '',
+      );
+      final repo =
+          _FakeVersionRepository(Success(_version(build: 20, minBuild: 5)));
+      final service = UpdateService(repository: repo);
+      final partnershipRepo =
+          _FakePartnershipRepository(Success(PartnershipResponse(success: true)));
+      final userRepo = _FakeUserRepository(Success(User(id: 42)));
+      final auth = _NoopInitAuthState(
+        partnershipRepo: partnershipRepo,
+        userRepo: userRepo,
+      );
+
+      await _pumpSplashApp(
+        tester,
+        service: service,
+        auth: auth,
+        partner: PartnerState(repository: partnershipRepo),
+        profile: ProfileState(
+          partnershipRepo: partnershipRepo,
+          userRepo: userRepo,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(repo.checkAppVersionCalls, 1);
+      expect(find.byType(SplashScreen), findsOneWidget);
+      expect(find.text('login-route'), findsNothing);
+      expect(find.byType(VPDialog), findsOneWidget);
+
+      await tester.tap(find.text('Later'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VPDialog), findsNothing);
+      expect(find.text('login-route'), findsOneWidget);
+    });
+
+    testWidgets('repeated startup calls share one in-flight check',
+        (tester) async {
+      await pumpCheck(
+        tester,
+        result: Success(_version(build: 10, minBuild: 5)),
+        localBuild: '10',
+      );
+      final first = service.checkVersionOnStartup(checkContext);
+      final second = service.checkVersionOnStartup(checkContext);
+      expect(identical(first, second), isTrue);
+      await tester.pumpAndSettle();
+
+      await service.checkVersionOnStartup(checkContext);
+      expect(repo.checkAppVersionCalls, 1);
+
+      final newRepo = _FakeVersionRepository(
+        Success(_version(build: 10, minBuild: 5)),
+      );
+      unawaited(
+        UpdateService(repository: newRepo).checkVersionOnStartup(checkContext),
+      );
+      await tester.pumpAndSettle();
+      expect(newRepo.checkAppVersionCalls, 1,
+          reason: 'a new app launch checks again');
+    });
+  });
+
   group('call sites', () {
-    test(
-        'home runs the automatic check from a post-frame callback, with no '
-        'gesture and no toast', () {
+    test('splash runs the startup check before post-auth navigation', () {
+      final file = File('lib/features/auth/screens/splash_screen.dart');
+      expect(file.existsSync(), isTrue);
+
+      final source = stripComments(file.readAsStringSync());
+      final check = source.indexOf(
+          'await context.read<UpdateService>().checkVersionOnStartup(context);');
+      final resolve = source.indexOf(
+          'await AuthNavigationUtils.determinePostAuthRouteName(context);');
+      final navigate = source
+          .indexOf('Navigator.pushReplacementNamed(context, routeName)');
+
+      expect(check, greaterThanOrEqualTo(0));
+      expect(resolve, greaterThan(check));
+      expect(navigate, greaterThan(resolve));
+      expect(source.contains('showNoUpdateToast'), isFalse,
+          reason: 'the automatic check is not a manual request');
+    });
+
+    test('home no longer runs an automatic update check', () {
       final file = File('lib/features/home/screens/homepage_screen.dart');
       expect(file.existsSync(), isTrue);
 
       final source = stripComments(file.readAsStringSync());
 
-      expect(
-        RegExp(r'addPostFrameCallback\(\(_\) \{[^}]*'
-                r'_updateService\.checkVersion\(context\)')
-            .hasMatch(source),
-        isTrue,
-        reason: 'the home entry point must run the automatic check',
-      );
-      expect(source.contains('showNoUpdateToast'), isFalse,
-          reason: 'the automatic check is not a manual request');
+      expect(source.contains('UpdateService'), isFalse);
+      expect(source.contains('checkVersion'), isFalse);
     });
 
-    test('the profile manual check asks for feedback and stays reachable', () {
-      final file = File('lib/features/settings/screens/profile_screen.dart');
+    test('the app root provides one shared update coordinator', () {
+      final file = File('lib/main.dart');
       expect(file.existsSync(), isTrue);
 
       final source = stripComments(file.readAsStringSync());
 
       expect(
         source.contains(
-            'UpdateService().checkVersion(context, showNoUpdateToast: true)'),
+            'Provider<UpdateService>(create: (_) => UpdateService())'),
+        isTrue,
+      );
+    });
+
+    test('the profile manual check uses the shared coordinator with feedback',
+        () {
+      final file = File('lib/features/settings/screens/profile_screen.dart');
+      expect(file.existsSync(), isTrue);
+
+      final source = stripComments(file.readAsStringSync());
+
+      expect(
+        source.contains('.checkVersion(context, showNoUpdateToast: true)'),
         isTrue,
         reason: 'the manual check must set showNoUpdateToast: true',
       );
+      expect(source.contains('UpdateService()'), isFalse,
+          reason: 'the profile must use the shared coordinator');
       expect(
         RegExp(r'onTap: _checkUpdate').allMatches(source).length,
         greaterThanOrEqualTo(2),

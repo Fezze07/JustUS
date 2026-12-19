@@ -336,7 +336,8 @@ The Profile & Settings subsystem crosses all architectural layers:
 - [`language_helper.dart`](file:///f:/JustUS/Flutter/lib/core/localization/language_helper.dart)
   - `supportedLanguages`, `resolveLocale()`, `setAppLocale()`.
 - [`update_service.dart`](file:///f:/JustUS/Flutter/lib/core/version/update_service.dart)
-  - `checkVersion(context, {showNoUpdateToast})`: Compares version/build info and presents the update dialog. Nothing is shown when `localBuild >= serverBuild`; with `showNoUpdateToast: true` (the manual path) the up-to-date case and a failed request both report back to the user.
+  - `checkVersionOnStartup(context)`: Startup coordinator entry used by `SplashScreen`; runs once per app-scoped service instance, sharing the stored future on repeated calls. Failures/timeouts (5 s cap) are silent.
+  - `checkVersion(context, {showNoUpdateToast})`: Manual check on the same app-root `Provider<UpdateService>` instance. Compares build numbers and presents the update dialog. Nothing is shown when `localBuild >= serverBuild`; with `showNoUpdateToast: true` (the manual path) the up-to-date case and a failed request both report back to the user.
 
 ### Backend
 - [`user.routes.js`](file:///f:/JustUS/Backend/features/user/user.routes.js)
@@ -384,8 +385,8 @@ No known bugs remain in the account-wipe flow. The R2 object cleanup and the del
 | Couple Emoji Selection | **IMPLEMENTED** | "CONNECTION" setting tile shows `ProfileState.coupleEmojis` and opens the shared `EmojiPickerSheet`; `updateCoupleEmojis` writes through the `partnership_update_couple_emojis` RPC, refreshes the partnership-scoped cache and syncs to the partner via the `partnerships` realtime event |
 | Language Selection & Persistence | **IMPLEMENTED** | `/localization` screen, `SharedPreferences`, dynamic locale |
 | App Version Display | **IMPLEMENTED** | `v{info.version}` read fresh from `package_info_plus` on every load; no cache |
-| Automatic Update Checker | **IMPLEMENTED** | Executed on `HomepageScreen` startup via `UpdateService`, silent by design; covered by `test/version_update_test.dart` |
-| Manual Update Check from Profile | **IMPLEMENTED** | Setting tile & app version tap trigger manual update check via `UpdateService` with `showNoUpdateToast: true`, so an up-to-date answer is reported instead of silently ignored; covered by `test/version_update_test.dart` |
+| Automatic Update Checker | **IMPLEMENTED** | Executed from `SplashScreen._checkAuth` before post-auth navigation via the app-root `Provider<UpdateService>` startup check, silent by design; covered by `test/version_update_test.dart` |
+| Manual Update Check from Profile | **IMPLEMENTED** | Setting tile & app version tap trigger manual update check on the shared app-root `UpdateService` with `showNoUpdateToast: true`, so an up-to-date answer is reported instead of silently ignored; covered by `test/version_update_test.dart` |
 | Session Logout | **IMPLEMENTED** | Clears tokens, local storage, closes WebSocket connection |
 | Password Change Navigation | **IMPLEMENTED** | Wired submit form with reauthentication, loading state, localized validation & error handling |
 | Account Data Wipe (Debug) | **IMPLEMENTED** | Purges PostgreSQL, R2 objects (`uploads/{partnershipId}/` for accepted couples + member `profile/` prefixes), & local app cache; secure storage (tokens) intentionally retained |

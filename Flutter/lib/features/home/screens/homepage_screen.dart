@@ -23,8 +23,6 @@ class _HomepageScreenState extends State<HomepageScreen>
         SingleTickerProviderStateMixin,
         TabScreenMixin<HomepageScreen>,
         StateMessageListener<HomepageState, HomepageScreen> {
-  final _updateService = UpdateService();
-  bool _updateChecked = false;
   late final AnimationController _pulseCtrl = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 2),
@@ -37,18 +35,6 @@ class _HomepageScreenState extends State<HomepageScreen>
 
   @override
   HomepageState get messageSource => context.read<HomepageState>();
-
-  @override
-  void initState() {
-    super.initState();
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_updateChecked) {
-        unawaited(_updateService.checkVersion(context));
-        _updateChecked = true;
-      }
-    });
-  }
 
   @override
   Future<void> loadData({bool force = false}) async {

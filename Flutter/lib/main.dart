@@ -146,6 +146,8 @@ class JustUsApp extends StatelessWidget {
         ChangeNotifierProvider.value(value: languageProvider),
         ChangeNotifierProvider.value(value: themeProvider),
 
+        Provider<UpdateService>(create: (_) => UpdateService()),
+
         // Global state
         ChangeNotifierProvider(create: (_) => AuthState()),
         ChangeNotifierProvider(create: (_) => PartnerState()),

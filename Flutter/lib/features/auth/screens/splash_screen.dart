@@ -42,6 +42,9 @@ class _SplashScreenState extends State<SplashScreen> {
 
     if (!mounted) return;
 
+    await context.read<UpdateService>().checkVersionOnStartup(context);
+    if (!mounted) return;
+
     String routeName;
     try {
       routeName =

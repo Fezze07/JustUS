@@ -59,6 +59,8 @@ _loadCoupleEmojis:
 _checkAuth:
   try { await authState.init().timeout(8s) } catch { log only }
   if !mounted return
+  await context.read<UpdateService>().checkVersionOnStartup(context)
+  if !mounted return
   try {
     destination = await AuthNavigationUtils.determinePostAuthRouteName(context)
   } catch (e, st) {
@@ -74,6 +76,7 @@ Observations:
 
 - The hero emoji comes from the partnership-scoped local cache (`StorageService.getCoupleEmojis`); the read runs alongside `_checkAuth` and never blocks or delays routing. With no cached value for the active partnership the hero falls back to `❤️`, so the splash works offline.
 - The splash **blocks navigation until `AuthState.init()` completes** (secure-storage reads + optional session-bind + optional device-token registration), capped at 8 s.
+- After auth init, the splash awaits the app-scoped `UpdateService.checkVersionOnStartup` before computing the post-auth destination, so every cold launch and every destination checks `GET /api/v1/app-version` once. The fetch is capped at 5 s; timeout, network/server errors and invalid metadata are logged and skipped silently so routing continues normally without a mandatory gate. A newer build shows `VPDialog` before navigation continues (optional updates can be dismissed with Later; mandatory updates wait for Update now). A new app launch creates a new coordinator and checks again; repeated startup calls on the same instance share the first check.
 - `_checkAuth()` wraps only `init()` in a `try/catch`: an initialization error (slow session-bind, lost connection) is **logged and then routed by the same post-auth decision as the happy path**. The catch does **not** force `LoginScreen`; the session state decides. A user whose local session is still valid keeps it (the runtime symptom of the old forced-login was a slow `/auth/session-bind` timing out at 8 s while the JWT was still good).
 - The 8 s cap does not cancel the in-flight `init()`: the abandoned future still completes, and a later `session-bind` response is still stored.
 - The post-auth decision lives in `AuthNavigationUtils.determinePostAuthRouteName` (and the same routes are mapped in `determinePostAuthDestination`): not authenticated -> `AppRoutes.login`; no accepted partnership -> `AppRoutes.partner`; `profileOnboardingCompletedAt == null` -> `AppRoutes.onboardingProfile`; the current user's own couple timestamp is `null` (selected against `userIdA`/`userIdB` via `CoupleOnboardingScreen.resolveTimestamps`) -> `AppRoutes.onboardingCouple`; otherwise -> `AppRoutes.mainShell`.
@@ -94,7 +97,7 @@ The destination decision ("MainShell vs PartnerScreen vs LoginScreen") is centra
 
 | Site | Condition | Destination | Evidence |
 |---|---|---|---|
-| SplashScreen._checkAuth | `init()` completes, then `determinePostAuthRouteName`; on error `ErrorHandler.handle` + `fallbackPostAuthRouteName` | Login / Partner / Personal or Couple Onboarding / MainShell via `pushReplacementNamed` | splash_screen.dart |
+| SplashScreen._checkAuth | `init()` completes, then `checkVersionOnStartup` completes, then `determinePostAuthRouteName`; on error `ErrorHandler.handle` + `fallbackPostAuthRouteName` | Login / Partner / Personal or Couple Onboarding / MainShell via `pushReplacementNamed` | splash_screen.dart |
 | LoginScreen onPressed | `login()` success, then `determinePostAuthRouteName`; on error `ErrorHandler.handle` + `fallbackPostAuthRouteName` | same decision via `pushReplacementNamed` | login_screen.dart |
 | ResetPasswordScreen onPressed | `updatePasswordNew()` success, then `determinePostAuthRouteName`; on error `ErrorHandler.handle` + `fallbackPostAuthRouteName` | same decision via `pushReplacementNamed` | reset_password_screen.dart |
 | PartnerScreen accept invitation | acceptInvitation success | MainShell via `pushReplacementNamed` | partner_screen.dart |
@@ -271,7 +274,7 @@ Two mechanisms:
 | 10 | Logout (Profile button) | dialog -> AuthState.logout -> `pushAndRemoveUntil` LoginScreen | IMPLEMENTED |
 | 11 | Session expiry (401, refresh failed) | onSessionExpired -> logout (state) -> GenericError(401) -> reauth dialog -> `pushNamedAndRemoveUntil('/login')` | IMPLEMENTED |
 | 12 | Reauth-required error (authFail001/002/003/006 or "401") | ErrorHandler dialog -> `pushNamedAndRemoveUntil('/login')` | IMPLEMENTED |
-| 13 | Forced update | Homepage post-frame -> checkVersion -> non-dismissible VPDialog -> `launchUrl` (external) | IMPLEMENTED (no in-app nav) |
+| 13 | Forced update | Splash startup check (`checkVersionOnStartup`) -> non-dismissible VPDialog -> `launchUrl` (external) before post-auth navigation | IMPLEMENTED (no in-app nav) |
 | 14 | Failed session restoration (no session) | init -> logout -> LoginScreen | IMPLEMENTED |
 | 15 | Failed session restoration (network) | init partial -> still isLoggedIn -> PartnerScreen (possible mis-route + degraded UI) | IMPLEMENTED (edge behavior) |
 | 16 | Partnership cancelled/ended at runtime | realtime status/DELETE -> refresh -> `MainShell`/`PartnerState` redirect -> PartnerScreen (cancellation card or ended state) | IMPLEMENTED |

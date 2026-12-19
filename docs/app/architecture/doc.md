@@ -120,6 +120,7 @@ All ten providers are created **eagerly at startup**, regardless of which screen
 | AuthState | global session/user/partner/invitations | BaseState + WidgetsBindingObserver |
 | PartnerState | partnership search + requests | BaseState |
 | ThemeProvider | dark/light mode | ChangeNotifier |
+| UpdateService | app-scoped version check + update dialog coordinator | plain service |
 | HomepageState | miss-you counter | BaseState |
 | MoodState | moods | BaseState |
 | BucketState | bucket list | BaseState |
@@ -418,11 +419,11 @@ Feature actions call `BaseRepository.notifyPartnerOnce(notificationKey, params)`
 
 ## Version Checking
 
-- `UpdateService` (`lib/core/version/update_service.dart`) is instantiated in `HomepageScreen.initState()` (a local instance variable) and in `ProfileScreen._checkUpdate`; the constructor takes an optional `VersionRepository` (`UpdateService({VersionRepository? repository})`), which defaults to `VersionRepository()` exactly as every other state class in the app does.
-- Guarded by `_updateChecked` (runs once per `HomepageScreen` lifecycle) and `_isDialogShowing` (prevents duplicate dialogs). Skipped on web (`kIsWeb`).
-- Flow: reads local `PackageInfo.buildNumber` -> calls `VersionRepository.checkAppVersion()` (backend `GET /api/v1/app-version`, skip auth, 10s timeout) -> compares local build vs server build. If local < server, shows `VPDialog` with changelog; mandatory if `forceUpdate` or local < `minBuild`.
-- The update dialog offers "later" — on every platform where the update is **not** mandatory — or "now" (launches APK URL via `url_launcher`). Both a barrier tap and the system back gesture are ignored for a mandatory update (`barrierDismissible: false` plus `PopScope(canPop: false)`).
-- `checkVersion` only reports an up-to-date app or a failure when `showNoUpdateToast: true` is passed, which is what the profile screen does; the automatic home check passes no flag and stays silent.
+- `UpdateService` (`lib/core/version/update_service.dart`) is provided once at the app root via `Provider<UpdateService>` in `main.dart`; `SplashScreen` and `ProfileScreen` read that shared instance. The constructor takes an optional `VersionRepository` (`UpdateService({VersionRepository? repository})`), which defaults to `VersionRepository()`.
+- `SplashScreen._checkAuth()` awaits `checkVersionOnStartup(context)` after `AuthState.init()` and before `AuthNavigationUtils.determinePostAuthRouteName` / `pushReplacementNamed`, so every cold launch and every post-auth destination checks once. The startup future is stored on the coordinator, so repeated startup calls/rebuilds share it; a new app launch creates a new coordinator and checks again. `HomepageScreen` no longer runs an automatic check.
+- Flow: reads local `PackageInfo.buildNumber` -> calls `VersionRepository.checkAppVersion()` (backend `GET /api/v1/app-version`, skip auth, 10s timeout) capped by a 5s `UpdateService` timeout -> compares local build number vs server build number (version strings are never part of the decision). If local < server, shows `VPDialog` with changelog and awaits its dismissal before startup navigation continues; mandatory if `forceUpdate` or local < `minBuild`. Skipped on web (`kIsWeb`).
+- The update dialog offers "later" — on every platform where the update is **not** mandatory — or "now" (launches APK URL via `url_launcher`). Both a barrier tap and the system back gesture are ignored for a mandatory update (`barrierDismissible: false` plus `PopScope(canPop: false)`). `_isDialogShowing` prevents duplicate dialogs.
+- Startup failures (timeout, network/5xx, invalid metadata, package-info failure) are logged and return silently so navigation continues normally without a mandatory gate. `checkVersion` only reports an up-to-date app or a failure when `showNoUpdateToast: true` is passed, which is what the profile screen's manual check does on the shared coordinator; the automatic startup check passes no flag and stays silent.
 - Covered by `Flutter/test/version_update_test.dart`.
 
 ---

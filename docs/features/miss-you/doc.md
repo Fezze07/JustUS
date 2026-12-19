@@ -190,25 +190,29 @@ User A (Sender)          HomepageState         Supabase DB         Realtime WS  
 ### Version Check Pipeline
 
 ```
-HomepageScreen.initState()
+SplashScreen._checkAuth()
    │
-   ├── PostFrameCallback: _loadData() [Parallel initialization of homepage, mood, profile, bucket]
+   ├── AuthState.init().timeout(8s)
    │
-   └── PostFrameCallback: _updateService.checkVersion(context)
-            │
-            ├── PackageInfo.fromPlatform() -> Reads local app version & build number
-            │
-            ├── VersionRepository.checkAppVersion() -> GET /api/v1/app-version
-            │                                             │
-            │                                             ▼
-            │                                      Node.js Backend
-            │                                      (versionService.js -> reads app_version.json)
-            │
-            ├── Compares localBuild vs serverBuild
-            │     - If localBuild >= serverBuild: No action needed.
-            │
-            └── Evaluates Mandatory Status:
-                  mandatory = versionInfo.forceUpdate || localBuild < versionInfo.minBuild
+   ├── UpdateService.checkVersionOnStartup(context)  [app-root coordinator, once per launch]
+   │        │
+   │        ├── PackageInfo.fromPlatform() -> Reads local app version & build number
+   │        │
+   │        ├── VersionRepository.checkAppVersion() -> GET /api/v1/app-version  (5s cap)
+   │        │                                             │
+   │        │                                             ▼
+   │        │                                      Node.js Backend
+   │        │                                      (versionService.js -> reads app_version.json)
+   │        │
+   │        ├── Compares localBuild vs serverBuild
+   │        │     - If localBuild >= serverBuild: No action needed.
+   │        │     - Errors/timeout/invalid metadata: silent, continue routing.
+   │        │
+   │        └── Evaluates Mandatory Status:
+   │              mandatory = versionInfo.forceUpdate || localBuild < versionInfo.minBuild
+   │              (shows VPDialog; navigation proceeds after optional dismissal)
+   │
+   └── AuthNavigationUtils.determinePostAuthRouteName(context) -> pushReplacementNamed
 ```
 
 ### Force Update Dialog Behavior
@@ -227,14 +231,13 @@ HomepageScreen.initState()
 
 ## Relationship between Miss You and Version Enforcement
 
-1. **Initialization Concurrency**:
-   - In `HomepageScreen.initState()`, `_loadData()` and `_updateService.checkVersion(context)` are both scheduled in `addPostFrameCallback`.
-   - `_loadData()` initiates Miss You state initialization (`HomepageState.init()`), loading cached counts immediately.
+1. **Initialization Order**:
+   - `SplashScreen._checkAuth()` runs `AuthState.init()`, then the app-scoped `UpdateService.checkVersionOnStartup(context)` (which awaits user dismissal of an optional dialog and stays up for a mandatory update), then resolves the post-auth route.
+   - `HomepageScreen` no longer runs an update check; once the splash navigates, Homepage's existing post-frame `_loadData()` initializes Miss You state and loads cached counts.
 
 2. **Interaction Blocking**:
-   - If a mandatory force update is triggered (`localBuild < minBuild` or `forceUpdate == true`), `_showUpdateDialog()` overlays a modal dialog over `HomepageScreen`.
-   - Because `barrierDismissible = false` and no cancel/later button is rendered, user interaction with `HomepageScreen` and `_MissYouButton` is **completely blocked**.
-   - The user cannot tap Miss You or trigger network RPCs until the application is updated via the provided APK URL.
+   - If a mandatory force update is triggered (`localBuild < minBuild` or `forceUpdate == true`), `_showUpdateDialog()` shows a non-dismissible `VPDialog` while the splash is still active, before Homepage is reached.
+   - Because `barrierDismissible = false` and no cancel/later button is rendered, the user cannot proceed through startup or reach `_MissYouButton` until the application is updated via the provided APK URL.
 
 ---
 
@@ -261,6 +264,6 @@ During reverse-engineering analysis, the following technical findings were ident
 | Realtime Event Broadcast & Sync | **IMPLEMENTED** | `RealtimeSyncService` listens to `missyou` INSERTs |
 | Partner Avatar & Days Together | **IMPLEMENTED** | `VPUserAvatar` + `AppDateUtils.daysSince()` |
 | Local Storage & Cache Checkpoints | **IMPLEMENTED** | `StorageService` + `CacheService` checkpoints |
-| Startup App Version Check | **IMPLEMENTED** | `UpdateService.checkVersion()` via `/api/v1/app-version` |
+| Startup App Version Check | **IMPLEMENTED** | App-root `UpdateService.checkVersionOnStartup()` from `SplashScreen` before post-auth navigation, `GET /api/v1/app-version` |
 | Force Update UI Blocking | **IMPLEMENTED** | Non-dismissible `VPDialog` without "Later" button |
 | Tap Debounce Protection | **IMPLEMENTED** | Client-side 1500ms debounce guard in `HomepageState.sendMissYou()` & `GestureDetector` disabled when `isLoading` |

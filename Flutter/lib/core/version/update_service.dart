@@ -17,28 +17,54 @@ class UpdateService {
   UpdateService({VersionRepository? repository})
       : _repo = repository ?? VersionRepository();
 
+  static const Duration _checkTimeout = Duration(seconds: 5);
+
   bool _isDialogShowing = false;
+  Future<void>? _startupCheck;
+
+  Future<void> checkVersionOnStartup(BuildContext context) {
+    if (kIsWeb) return Future.value();
+    return _startupCheck ??= _checkVersion(context);
+  }
 
   Future<void> checkVersion(BuildContext context,
+      {bool showNoUpdateToast = false}) {
+    if (kIsWeb) return Future.value();
+    return _checkVersion(context, showNoUpdateToast: showNoUpdateToast);
+  }
+
+  Future<void> _checkVersion(BuildContext context,
       {bool showNoUpdateToast = false}) async {
     if (_isDialogShowing) return;
-    if (kIsWeb) return;
 
-    final packageInfo = await PackageInfo.fromPlatform();
-    final localBuild = int.tryParse(packageInfo.buildNumber) ?? 0;
-    AnsiLogger.log(
-      'App locale: version=${packageInfo.version} build=$localBuild',
-      color: AnsiLogger.orange,
-      tag: 'UpdateService',
-    );
+    final int localBuild;
+    try {
+      final packageInfo = await PackageInfo.fromPlatform();
+      localBuild = int.tryParse(packageInfo.buildNumber) ?? 0;
+      AnsiLogger.log(
+        'App locale: version=${packageInfo.version} build=$localBuild',
+        color: AnsiLogger.orange,
+        tag: 'UpdateService',
+      );
+    } catch (e, st) {
+      AnsiLogger.error('Failed to read package info: $e\n$st',
+          tag: 'UpdateService');
+      if (context.mounted) _reportFailure(context, showNoUpdateToast);
+      return;
+    }
 
-    final result = await _repo.checkAppVersion();
+    final ResultWrapper<AppVersionResponse> result;
+    try {
+      result = await _repo.checkAppVersion().timeout(_checkTimeout);
+    } catch (e, st) {
+      AnsiLogger.error('Version check failed: $e\n$st', tag: 'UpdateService');
+      if (context.mounted) _reportFailure(context, showNoUpdateToast);
+      return;
+    }
 
     final versionInfo = result.valueOrNull;
     if (versionInfo == null) {
-      if (showNoUpdateToast && context.mounted) {
-        ErrorHandler.handle(AppError.network(), context: context);
-      }
+      if (context.mounted) _reportFailure(context, showNoUpdateToast);
       return;
     }
 
@@ -62,70 +88,74 @@ class UpdateService {
         versionInfo.forceUpdate || localBuild < versionInfo.minBuild;
 
     if (context.mounted) {
-      _showUpdateDialog(context, versionInfo, mandatory);
+      await _showUpdateDialog(context, versionInfo, mandatory);
     }
   }
 
-  void _showUpdateDialog(
+  void _reportFailure(BuildContext context, bool showNoUpdateToast) {
+    if (showNoUpdateToast) {
+      ErrorHandler.handle(AppError.network(), context: context);
+    }
+  }
+
+  Future<void> _showUpdateDialog(
     BuildContext context,
     AppVersionResponse versionInfo,
     bool mandatory,
-  ) {
+  ) async {
     _isDialogShowing = true;
 
-    unawaited(() async {
-      await showDialog(
-        context: context,
-        barrierDismissible: !mandatory,
-        builder: (context) => PopScope(
-          canPop: !mandatory,
-          child: VPDialog(
-            title: context.loc.update_availableTitle,
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(context.loc.update_newVersion),
-                if (versionInfo.changelog.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    context.loc.update_changelogTitle,
-                    style: AppTypography.body.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: !mandatory,
+      builder: (context) => PopScope(
+        canPop: !mandatory,
+        child: VPDialog(
+          title: context.loc.update_availableTitle,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(context.loc.update_newVersion),
+              if (versionInfo.changelog.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(
+                  context.loc.update_changelogTitle,
+                  style: AppTypography.body.copyWith(
+                    fontWeight: FontWeight.bold,
                   ),
-                  const SizedBox(height: 8),
-                  Text(versionInfo.changelog),
-                ],
-              ],
-            ),
-            actions: [
-              if (!mandatory)
-                TextButton(
-                  onPressed: () {
-                    _isDialogShowing = false;
-                    Navigator.pop(context);
-                  },
-                  child: Text(context.loc.update_later),
                 ),
-              FilledButton(
-                onPressed: () {
-                  unawaited(_launchUpdateUrl(versionInfo.apkUrl));
-                  if (!mandatory) {
-                    _isDialogShowing = false;
-                    Navigator.pop(context);
-                  }
-                },
-                child: Text(context.loc.update_now),
-              ),
+                const SizedBox(height: 8),
+                Text(versionInfo.changelog),
+              ],
             ],
           ),
+          actions: [
+            if (!mandatory)
+              TextButton(
+                onPressed: () {
+                  _isDialogShowing = false;
+                  Navigator.pop(context);
+                },
+                child: Text(context.loc.update_later),
+              ),
+            FilledButton(
+              onPressed: () {
+                unawaited(_launchUpdateUrl(versionInfo.apkUrl));
+                if (!mandatory) {
+                  _isDialogShowing = false;
+                  Navigator.pop(context);
+                }
+              },
+              child: Text(context.loc.update_now),
+            ),
+          ],
         ),
-      );
-      if (!mandatory) {
-        _isDialogShowing = false;
-      }
-    }());
+      ),
+    );
+    if (!mandatory) {
+      _isDialogShowing = false;
+    }
   }
 
   Future<void> _launchUpdateUrl(String url) async {
