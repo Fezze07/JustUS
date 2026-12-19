@@ -202,11 +202,13 @@ jobs:
           aapt="$(find "$sdk_root/build-tools" -type f -name aapt | sort -V | tail -n1)"
           test -n "$apksigner"
           test -n "$aapt"
+
           echo "Verifying APK signature..."
           if ! "$apksigner" verify --verbose "$apk"; then
             echo "::error::APK signature verification failed"
             exit 1
           fi
+
           # Extract the expected SHA-256 directly from the keystore certificate.
           if ! expected="$(
             keytool -exportcert \
@@ -218,35 +220,47 @@ jobs:
             echo "::error::Unable to extract keystore certificate fingerprint"
             exit 1
           fi
+
           # Extract the actual APK signer certificate SHA-256.
-          if ! actual="$(
-            "$apksigner" verify --print-certs "$apk" |
-              awk -F': ' '
-                /^Signer #1 certificate SHA-256 digest:/ {
-                  digest = $2
-                  gsub(/:/, "", digest)
-                  gsub(/[[:space:]]/, "", digest)
-                  print tolower(digest)
-                  found = 1
-                }
-                END {
-                  if (!found) exit 1
+          if ! cert_output="$("$apksigner" verify --print-certs "$apk" 2>&1)"; then
+            echo "::error::Unable to read APK signing certificates"
+            echo "$cert_output"
+            exit 1
+          fi
+
+          # Print raw certificate information for debugging.
+          echo "APK certificate information:"
+          echo "$cert_output"
+          actual="$(
+            printf '%s\n' "$cert_output" |
+              awk '
+                /certificate SHA-256 digest:/ {
+                  sub(/^.*certificate SHA-256 digest:[[:space:]]*/, "")
+                  gsub(/:/, "")
+                  gsub(/[[:space:]]/, "")
+                  print tolower($0)
+                  exit
                 }
               '
-          )"; then
+          )"
+          if [[ -z "$actual" ]]; then
             echo "::error::Unable to extract APK signer fingerprint"
             exit 1
           fi
+
           echo "Keystore SHA-256: $expected"
           echo "APK signer SHA-256: $actual"
+          
           if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
             echo "::error::Invalid keystore SHA-256 fingerprint"
             exit 1
           fi
+
           if [[ ! "$actual" =~ ^[0-9a-f]{64}$ ]]; then
             echo "::error::Invalid APK signer SHA-256 fingerprint"
             exit 1
           fi
+
           if [[ "$actual" != "$expected" ]]; then
             echo "::error::APK signer does not match release keystore"
             exit 1
