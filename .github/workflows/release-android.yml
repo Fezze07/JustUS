@@ -5,16 +5,21 @@ on:
     inputs:
       min_build:
         description: Minimum supported app build
-        required: true
+        required: false
         type: string
       force_update:
         description: Force users to update
-        required: true
+        required: false
         type: boolean
       changelog:
         description: Release changelog
-        required: true
+        required: false
         type: string
+      build_only:
+        description: Build and verify signed APK only, without publishing
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,6 +30,7 @@ concurrency:
 
 jobs:
   validate:
+    if: ${{ !inputs.build_only }}
     name: Validate release
     runs-on: ubuntu-latest
     permissions:
@@ -64,6 +70,7 @@ jobs:
           retention-days: 1
 
   checks:
+    if: ${{ !inputs.build_only }}
     name: Flutter checks
     needs: validate
     runs-on: windows-latest
@@ -99,6 +106,7 @@ jobs:
   build:
     name: Build signed APK
     needs: [validate, checks]
+    if: ${{ always() && (inputs.build_only || (needs.validate.result == 'success' && needs.checks.result == 'success')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -108,6 +116,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: gradle
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
@@ -154,6 +163,23 @@ jobs:
       - name: Resolve Flutter dependencies
         working-directory: Flutter
         run: flutter pub get
+      - name: Read APK version metadata
+        id: apk_meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          version_line="$(sed -n 's/^version:[[:space:]]*//p' Flutter/pubspec.yaml | sed -n '1p')"
+          if [[ "$version_line" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$ ]]; then
+            version_name="${BASH_REMATCH[1]}"
+            build_number="${BASH_REMATCH[2]}"
+          else
+            echo "::error::Invalid Flutter/pubspec.yaml version"
+            exit 1
+          fi
+          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+          echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
+          echo "sentry_release=justus-flutter@${version_name}+${build_number}" >> "$GITHUB_OUTPUT"
+          echo "sentry_dist=$build_number" >> "$GITHUB_OUTPUT"  
       - name: Build signed release APK
         working-directory: Flutter
         run: |
@@ -165,8 +191,8 @@ jobs:
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          VERSION_NAME: ${{ needs.validate.outputs.version_name }}
-          BUILD_NUMBER: ${{ needs.validate.outputs.build_number }}
+          VERSION_NAME: ${{ steps.apk_meta.outputs.version_name }}
+          BUILD_NUMBER: ${{ steps.apk_meta.outputs.build_number }}
         run: |
           set -euo pipefail
           apk="dist/justus.apk"
@@ -176,21 +202,55 @@ jobs:
           aapt="$(find "$sdk_root/build-tools" -type f -name aapt | sort -V | tail -n1)"
           test -n "$apksigner"
           test -n "$aapt"
-          "$apksigner" verify --verbose "$apk" >/dev/null
-          expected="$(keytool -J-Duser.language=en -J-Duser.country=US -list -v \
-            -keystore "$RUNNER_TEMP/release-signing/release.keystore" \
-            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
-            -alias "$ANDROID_KEY_ALIAS" \
-            | sed -n 's/.*SHA256: //p' \
-            | tr -d ':\r ' | tr '[:upper:]' '[:lower:]' \
-            | sed -n '1p')"
-          actual="$("$apksigner" verify --print-certs "$apk" \
-            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' \
-            | tr -d ':\r ' | tr '[:upper:]' '[:lower:]' \
-            | sed -n '1p')"
-          test -n "$expected"
-          test -n "$actual"
-          test "$actual" = "$expected"
+          echo "Verifying APK signature..."
+          if ! "$apksigner" verify --verbose "$apk"; then
+            echo "::error::APK signature verification failed"
+            exit 1
+          fi
+          # Extract the expected SHA-256 directly from the keystore certificate.
+          if ! expected="$(
+            keytool -exportcert \
+              -keystore "$RUNNER_TEMP/release-signing/release.keystore" \
+              -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+              -alias "$ANDROID_KEY_ALIAS" \
+              | sha256sum | awk '{print tolower($1)}'
+          )"; then
+            echo "::error::Unable to extract keystore certificate fingerprint"
+            exit 1
+          fi
+          # Extract the actual APK signer certificate SHA-256.
+          if ! actual="$(
+            "$apksigner" verify --print-certs "$apk" |
+              awk -F': ' '
+                /^Signer #1 certificate SHA-256 digest:/ {
+                  digest = $2
+                  gsub(/:/, "", digest)
+                  gsub(/[[:space:]]/, "", digest)
+                  print tolower(digest)
+                  found = 1
+                }
+                END {
+                  if (!found) exit 1
+                }
+              '
+          )"; then
+            echo "::error::Unable to extract APK signer fingerprint"
+            exit 1
+          fi
+          echo "Keystore SHA-256: $expected"
+          echo "APK signer SHA-256: $actual"
+          if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid keystore SHA-256 fingerprint"
+            exit 1
+          fi
+          if [[ ! "$actual" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid APK signer SHA-256 fingerprint"
+            exit 1
+          fi
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::APK signer does not match release keystore"
+            exit 1
+          fi
           badging="$("$aapt" dump badging "$apk" | sed -n '1p')"
           echo "$badging"
           [[ "$badging" == *"package: name='com.fezze.justus'"* ]]
@@ -203,13 +263,14 @@ jobs:
           sha256sum dist/justus.apk | awk '{print $1}' > dist/justus.apk.sha256
           cat dist/justus.apk.sha256
       - name: Upload Sentry Flutter release artifacts
+        if: ${{ !inputs.build_only }}
         working-directory: Flutter
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_FLUTTER_PROJECT: ${{ vars.SENTRY_FLUTTER_PROJECT }}
-          SENTRY_RELEASE: ${{ needs.validate.outputs.sentry_release }}
-          SENTRY_DIST: ${{ needs.validate.outputs.sentry_dist }}
+          SENTRY_RELEASE: ${{ steps.apk_meta.outputs.sentry_release }}
+          SENTRY_DIST: ${{ steps.apk_meta.outputs.sentry_dist }}
         run: |
           set -euo pipefail
           test -n "$SENTRY_FLUTTER_PROJECT"
@@ -235,6 +296,7 @@ jobs:
 
   publish:
     name: Publish release and update metadata
+    if: ${{ !inputs.build_only }}
     needs: [validate, build]
     runs-on: ubuntu-latest
     permissions:
