@@ -8,6 +8,9 @@ class AppRoutes {
   static const String changePassword = '/change-password';
   static const String localization = '/localization';
   static const String partner = '/partner';
+  static const String onboardingProfile = '/onboarding/profile';
+  static const String onboardingCouple = '/onboarding/couple';
+  static const String onboardingComplete = '/onboarding/complete';
   static const String mainShell = '/main';
   static const String driveItem = '/drive/item';
 }

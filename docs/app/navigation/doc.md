@@ -20,9 +20,9 @@ Everything else (`LocalizationScreen`, `ChangePasswordScreen`, `ProfileScreen` p
 | Mechanism | Used for | Evidence |
 |---|---|---|
 | `MaterialApp.home` | `home: SplashScreen()` | `main.dart` |
-| `MaterialApp.onGenerateRoute` | `AppRoutes` table: `/`, `/login`, `/register`, `/reset-password`, `/change-password`, `/localization`, `/partner`, `/main` (optional integer initial tab), `/drive/item` (integer argument), `/onboarding/complete` | `main.dart` `generateAppRoute` |
+| `MaterialApp.onGenerateRoute` | `AppRoutes` table: `/`, `/login`, `/register`, `/reset-password`, `/change-password`, `/localization`, `/partner`, `/onboarding/profile`, `/onboarding/couple`, `/onboarding/complete`, `/main` (optional integer initial tab), `/drive/item` (integer argument) | `main.dart` `generateAppRoute` |
 | `pushNamed` | `/register`, `/reset-password` (password-recovery event), `/localization`, `/change-password`, `/drive/item` | login_screen.dart, auth_state.dart, profile_screen.dart, drive_screen.dart, favorites_screen.dart |
-| `pushReplacementNamed` | Splash/Login/ResetPassword -> post-auth destination; Profile cancellation request -> PartnerScreen; PartnerScreen restore/decline -> MainShell; Couple Onboarding confirm -> Success Screen | splash_screen.dart, login_screen.dart, reset_password_screen.dart, profile_screen.dart, partner_screen.dart, couple_onboarding_screen.dart |
+| `pushReplacementNamed` | Splash/Login/ResetPassword -> post-auth destination; Profile cancellation request -> PartnerScreen; PartnerScreen restore/decline -> MainShell; Personal Onboarding Continue -> Couple Onboarding; Couple Onboarding confirm -> Success Screen | splash_screen.dart, login_screen.dart, reset_password_screen.dart, profile_screen.dart, partner_screen.dart, personal_onboarding_screen.dart, couple_onboarding_screen.dart |
 | `pushNamedAndRemoveUntil` | Logout -> LoginScreen; reauth -> LoginScreen; runtime partnership loss -> PartnerScreen (`MainShell`/`PartnerState`, through the global navigator); Success Screen actions -> MainShell | logout_utils.dart, error_handler.dart, main_shell.dart, partner_state.dart, onboarding_complete_screen.dart |
 | `pop` | Back buttons, dialogs, register->login footer | register_screen.dart, profile_screen.dart, etc. |
 | `MainShell.of(context)` | Cross-tab jumps from content screens (`MainShellScope`) | main_shell.dart, homepage_screen.dart |
@@ -168,7 +168,7 @@ Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _
 
 ## Named routes and route arguments
 
-Declared in `AppRoutes` and mapped by `generateAppRoute` (main.dart): `/` (splash), `/login`, `/register`, `/reset-password`, `/change-password`, `/localization`, `/partner`, `/main` (MainShell), `/drive/item`, plus `OnboardingCompleteScreen.routeName` (`/onboarding/complete`, Success Screen; the onboarding route constants move to `AppRoutes` in 45.23).
+Declared in `AppRoutes` and mapped by `generateAppRoute` (main.dart): `/` (splash), `/login`, `/register`, `/reset-password`, `/change-password`, `/localization`, `/partner`, `/onboarding/profile` (Personal Onboarding), `/onboarding/couple` (Couple Onboarding), `/onboarding/complete` (Onboarding Success Screen), `/main` (MainShell), `/drive/item`.
 
 `/drive/item` takes a required `int` (or a string that parses to one) and builds `DriveItemScreen(itemId:)`; a missing or non-numeric argument leaves the route unrecognised (`null`). `/main` accepts an optional `int` (or numeric string) `initialTab` argument to open `MainShell` on tabs 0-6; invalid or missing values fall back to tab 0. All other screens take zero-argument `const` constructors and read their data from providers.
 
@@ -306,6 +306,7 @@ There is no `NavigationService` and no router. The decision reads `AuthState.has
 | Lazy tab building | IMPLEMENTED (widgets) |
 | Tab switch-back reload | IMPLEMENTED (all tabs including `HomepageScreen` use `TabScreenMixin`) |
 | Onboarding success navigation | IMPLEMENTED (`/onboarding/complete` shows `OnboardingCompleteScreen`; its three actions open `MainShell` tabs 4/2/0) |
+| Onboarding routes | IMPLEMENTED (`AppRoutes.onboardingProfile` -> `PersonalOnboardingScreen`, `onboardingCouple` -> `CoupleOnboardingScreen`, `onboardingComplete` -> `OnboardingCompleteScreen`) |
 | Forced-update dialog | IMPLEMENTED (external launch) |
 
 ---
@@ -315,5 +316,5 @@ There is no `NavigationService` and no router. The decision reads `AuthState.has
 - All main destination screens are pushed by name; the only `MaterialPageRoute` in `lib/` is the one `generateAppRoute` returns.
 - The **only** navigation that originates outside widgets is `ErrorHandler._showReauthDialog`, the cancellation reverse teleport in `PartnerState`, the password-recovery push in `AuthState`, and logout (`LogoutUtils.performLogout`, through `ErrorHandler.navigatorKey` so it survives the caller's disposal) — all use `ErrorHandler.navigatorKey`. Feature state classes otherwise do not navigate - which is correct. The session-expiry path funnels into that same dialog: the synthetic `"401"` code is classified as `requiresReauth`, so `logout()` (state) is followed by the reauth dialog + redirect to `LoginScreen`.
 - `CaptchaService.getCaptchaToken()` uses `ErrorHandler.navigatorKey.currentContext` to host the Turnstile (Managed-mode) dialog - a second core-layer consumer of the global navigator.
-- `Flutter/test/app_routes_test.dart` covers the route table: a known name builds its real screen, an unknown name returns `null`, and `/drive/item` requires an integer argument.
+- `Flutter/test/app_routes_test.dart` covers the route table: a known name builds its real screen, an unknown name returns `null`, `/drive/item` requires an integer argument, and the three onboarding routes build their matching screens.
 - Recommendation if navigation is ever refactored: introduce a single `go_router` (or a `navigator` service) with auth/partner redirect rules as the single source of truth for "MainShell vs PartnerScreen vs LoginScreen", use `MainShellScope.of(context)` for tab switching, and keep the existing `onNotificationTap` subscription as the content-navigation entry point.

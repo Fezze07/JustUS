@@ -5,7 +5,6 @@ import 'package:justus/all_imports.dart';
 class OnboardingCompleteScreen extends StatelessWidget {
   const OnboardingCompleteScreen({super.key});
 
-  static const String routeName = '/onboarding/complete';
   static const int driveTabIndex = 4;
   static const int moodTabIndex = 2;
   static const int homeTabIndex = 0;

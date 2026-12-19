@@ -10,7 +10,7 @@ import 'package:justus/all_imports.dart';
 class PersonalOnboardingScreen extends StatefulWidget {
   const PersonalOnboardingScreen({super.key});
 
-  static const String coupleOnboardingRoute = '/onboarding/couple';
+  static const String coupleOnboardingRoute = AppRoutes.onboardingCouple;
 
   @override
   State<PersonalOnboardingScreen> createState() =>

@@ -99,9 +99,10 @@ Route<dynamic>? generateAppRoute(RouteSettings settings) {
     AppRoutes.changePassword: (_) => const ChangePasswordScreen(),
     AppRoutes.localization: (_) => const LocalizationScreen(),
     AppRoutes.partner: (_) => const PartnerScreen(),
+    AppRoutes.onboardingProfile: (_) => const PersonalOnboardingScreen(),
+    AppRoutes.onboardingCouple: (_) => const CoupleOnboardingScreen(),
+    AppRoutes.onboardingComplete: (_) => const OnboardingCompleteScreen(),
     AppRoutes.mainShell: (_) => const MainShell(),
-    OnboardingCompleteScreen.routeName: (_) =>
-        const OnboardingCompleteScreen(),
   };
 
   WidgetBuilder? builder = routes[settings.name];

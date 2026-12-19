@@ -59,6 +59,27 @@ void main() {
     expect(generateAppRoute(const RouteSettings(name: '/callback')), isNull);
   });
 
+  testWidgets('onboarding routes build their real screens', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SizedBox.shrink(key: ValueKey('route-probe')),
+      ),
+    );
+    final context = tester.element(find.byKey(const ValueKey('route-probe')));
+    final routes = <String, Type>{
+      AppRoutes.onboardingProfile: PersonalOnboardingScreen,
+      AppRoutes.onboardingCouple: CoupleOnboardingScreen,
+      AppRoutes.onboardingComplete: OnboardingCompleteScreen,
+    };
+
+    for (final entry in routes.entries) {
+      final route = generateAppRoute(RouteSettings(name: entry.key));
+      expect(route, isA<MaterialPageRoute<dynamic>>());
+      final screen = (route! as MaterialPageRoute<dynamic>).builder(context);
+      expect(screen.runtimeType, entry.value);
+    }
+  });
+
   test('the drive item route requires an integer argument', () {
     expect(
       generateAppRoute(
