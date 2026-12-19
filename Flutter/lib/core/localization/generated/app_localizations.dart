@@ -1817,6 +1817,12 @@ abstract class AppLocalizations {
   /// **'Download non riuscito. Controlla la connessione e riprova.'**
   String get update_downloadFailed;
 
+  /// No description provided for @update_verificationFailed.
+  ///
+  /// In it, this message translates to:
+  /// **'Verifica del download non riuscita. Riprova.'**
+  String get update_verificationFailed;
+
   /// No description provided for @update_retry.
   ///
   /// In it, this message translates to:

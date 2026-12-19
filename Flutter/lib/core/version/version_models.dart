@@ -3,6 +3,8 @@
 // =============================================================================
 
 class AppVersionResponse {
+  static final RegExp _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
+
   final String version;
   final int build;
   final int minBuild;
@@ -20,6 +22,8 @@ class AppVersionResponse {
     required this.changelog,
     required this.sha256,
   });
+
+  bool get hasValidSha256 => _sha256Pattern.hasMatch(sha256);
 
   factory AppVersionResponse.fromJson(Map<String, dynamic> json) {
     return AppVersionResponse(

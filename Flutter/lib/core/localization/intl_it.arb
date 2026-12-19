@@ -372,6 +372,7 @@
   },
   "update_downloadComplete": "Aggiornamento scaricato",
   "update_downloadFailed": "Download non riuscito. Controlla la connessione e riprova.",
+  "update_verificationFailed": "Verifica del download non riuscita. Riprova.",
   "update_retry": "Riprova",
   "update_checkTitle": "Controlla aggiornamenti",
   "update_checkSubtitle": "Verifica se è disponibile una versione più recente",

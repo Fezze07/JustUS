@@ -342,6 +342,7 @@
   },
   "update_downloadComplete": "Update downloaded",
   "update_downloadFailed": "Download failed. Check your connection and try again.",
+  "update_verificationFailed": "Download verification failed. Please try again.",
   "update_retry": "Retry",
   "update_checkTitle": "Check for updates",
   "update_checkSubtitle": "Check if a newer version is available",

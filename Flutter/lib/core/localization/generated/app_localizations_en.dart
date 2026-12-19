@@ -922,6 +922,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Download failed. Check your connection and try again.';
 
   @override
+  String get update_verificationFailed =>
+      'Download verification failed. Please try again.';
+
+  @override
   String get update_retry => 'Retry';
 
   @override

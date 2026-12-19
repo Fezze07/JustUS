@@ -930,6 +930,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'Download non riuscito. Controlla la connessione e riprova.';
 
   @override
+  String get update_verificationFailed =>
+      'Verifica del download non riuscita. Riprova.';
+
+  @override
   String get update_retry => 'Riprova';
 
   @override

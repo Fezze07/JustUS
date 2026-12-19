@@ -13,10 +13,18 @@ import 'package:justus/all_imports.dart';
 class UpdateService {
   final VersionRepository _repo;
   final ApkDownloader _downloader;
+  final ApkVerifier _verifier;
+  final ApkInstaller _installer;
 
-  UpdateService({VersionRepository? repository, ApkDownloader? downloader})
-      : _repo = repository ?? VersionRepository(),
-        _downloader = downloader ?? ApkDownloader();
+  UpdateService({
+    VersionRepository? repository,
+    ApkDownloader? downloader,
+    ApkVerifier? verifier,
+    ApkInstaller? installer,
+  })  : _repo = repository ?? VersionRepository(),
+        _downloader = downloader ?? ApkDownloader(),
+        _verifier = verifier ?? const ApkVerifier(),
+        _installer = installer ?? const NoopApkInstaller();
 
   static const Duration _checkTimeout = Duration(seconds: 5);
 
@@ -113,6 +121,8 @@ class UpdateService {
         versionInfo: versionInfo,
         mandatory: mandatory,
         downloader: _downloader,
+        verifier: _verifier,
+        installer: _installer,
       ),
     );
     if (!mandatory) {

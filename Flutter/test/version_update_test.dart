@@ -32,6 +32,15 @@ class _FakeApkClient extends http.BaseClient {
   }
 }
 
+class _RecordingApkInstaller implements ApkInstaller {
+  final List<VerifiedApk> installed = [];
+
+  @override
+  Future<void> install(VerifiedApk apk) async {
+    installed.add(apk);
+  }
+}
+
 /// Returns a canned result, so `UpdateService`'s own decision logic is
 /// exercised without a network round trip.
 class _FakeVersionRepository extends VersionRepository {
@@ -187,7 +196,17 @@ Future<void> _pumpSplashApp(
 }
 
 const String _sha256 =
-    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81';
+const String _sha2561024 =
+    '70fed6959082234eebf9866d43ddc7c9b599c0cea24d1fbef8167e8b2ae3dfad';
+const String _sha2561To8 =
+    '66840dda154e8a113c31dd0ad32f7f3a366a80e8136979d8f5a101d3d29d6f72';
+const String _sha256256Ones =
+    '2661920f2409dd6c8adeb0c44972959f232b6429afa913845d0fd95e7e768234';
+const String _sha25664Threes =
+    '6aa56c4bcd208911792ad24c7681fefb93bed51903afc54860c9bd37e41e5a31';
+const String _sha256999 =
+    'e740a6faf2db65f5853148d75d9a335d7c4b94ab106fe5f237bc34fdcfc74584';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -197,6 +216,7 @@ void main() {
 
   late _FakeVersionRepository repo;
   late UpdateService service;
+  late _RecordingApkInstaller installer;
   late BuildContext checkContext;
   late Directory tempDir;
 
@@ -250,8 +270,10 @@ void main() {
     );
 
     repo = _FakeVersionRepository(result);
+    installer = _RecordingApkInstaller();
     service = UpdateService(
       repository: repo,
+      installer: installer,
       downloader: downloader ??
           ApkDownloader(
             client: _FakeApkClient(
@@ -335,6 +357,23 @@ void main() {
       expect(parsed.apkUrl, 'https://example.test/justus.apk');
       expect(parsed.changelog, 'Fixed the thing');
       expect(parsed.sha256, _sha256);
+      expect(parsed.hasValidSha256, isTrue);
+    });
+
+    test('validates the sha256 format', () {
+      for (final hash in [
+        _sha256,
+        '',
+        'abc',
+        _sha256.toUpperCase(),
+        '${_sha256.substring(0, 63)}g',
+      ]) {
+        expect(
+          AppVersionResponse.fromJson({'sha256': hash}).hasValidSha256,
+          hash == _sha256,
+          reason: hash,
+        );
+      }
     });
 
     test('absent fields fall back to the documented defaults', () {
@@ -677,6 +716,42 @@ void main() {
     });
   });
 
+  group('ApkVerifier', () {
+    test('accepts matching chunked SHA-256 and returns the verified file',
+        () async {
+      final file = File('${tempDir.path}${Platform.pathSeparator}large.apk');
+      file.writeAsBytesSync(List.filled(200000, 0));
+
+      final verified = await const ApkVerifier().verify(
+        file,
+        '4cbbd9be0cba685835755f827758705db5a413c5494c34262cd25946a73e7582',
+      );
+
+      expect(verified.file.path, file.path);
+    });
+
+    test('rejects a mismatched SHA-256', () async {
+      targetFile().writeAsBytesSync(const [1, 2, 3]);
+
+      await expectLater(
+        const ApkVerifier().verify(targetFile(), _sha256999),
+        throwsA(isA<ApkVerificationException>()),
+      );
+    });
+
+    test('rejects missing or malformed metadata before reading the file',
+        () async {
+      for (final hash in ['', 'abc', _sha256.toUpperCase()]) {
+        await expectLater(
+          const ApkVerifier()
+              .verify(File('${tempDir.path}/missing.apk'), hash),
+          throwsA(isA<ApkVerificationException>()),
+          reason: hash,
+        );
+      }
+    });
+  });
+
   group('checkVersion: up-to-date branch', () {
     testWidgets(
         'a local build equal to the server build shows no dialog and '
@@ -947,7 +1022,8 @@ void main() {
       );
       await pumpCheck(
         tester,
-        result: Success(_version(build: 20, minBuild: 5)),
+        result: Success(
+            _version(build: 20, minBuild: 5, sha256: _sha2561024)),
         localBuild: '10',
         downloader: ApkDownloader(
           client: client,
@@ -999,6 +1075,8 @@ void main() {
       expect(bytes!.take(512), everyElement(7));
       expect(bytes.skip(512), everyElement(9));
       expect(File('${targetFile().path}.part').existsSync(), isFalse);
+      expect(installer.installed, hasLength(1));
+      expect(installer.installed.single.file.path, targetFile().path);
       expect(launchedUrls, isEmpty);
     });
 
@@ -1015,7 +1093,8 @@ void main() {
       );
       await pumpCheck(
         tester,
-        result: Success(_version(build: 20, minBuild: 15)),
+        result: Success(
+            _version(build: 20, minBuild: 15, sha256: _sha2561To8)),
         localBuild: '10',
         downloader: ApkDownloader(
           client: client,
@@ -1044,6 +1123,8 @@ void main() {
       expect(find.byType(VPDialog), findsOneWidget);
       expect(find.text('Update now'), findsNothing);
       expect(targetFile().lengthSync(), 8);
+      expect(installer.installed, hasLength(1));
+      expect(installer.installed.single.file.path, targetFile().path);
       expect(launchedUrls, isEmpty);
     });
 
@@ -1056,7 +1137,8 @@ void main() {
       );
       await pumpCheck(
         tester,
-        result: Success(_version(build: 20, minBuild: 5)),
+        result: Success(
+            _version(build: 20, minBuild: 5, sha256: _sha256256Ones)),
         localBuild: '10',
         downloader: ApkDownloader(
           client: client,
@@ -1084,6 +1166,7 @@ void main() {
           .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await pumpUntil(tester, find.text('Update downloaded'));
       expect(targetFile().lengthSync(), 256);
+      expect(installer.installed, hasLength(1));
       expect(launchedUrls, isEmpty);
     });
 
@@ -1102,7 +1185,8 @@ void main() {
       });
       await pumpCheck(
         tester,
-        result: Success(_version(build: 20, minBuild: 5)),
+        result: Success(
+            _version(build: 20, minBuild: 5, sha256: _sha25664Threes)),
         localBuild: '10',
         downloader: ApkDownloader(
           client: client,
@@ -1132,8 +1216,95 @@ void main() {
       expect(find.byType(VPDialog), findsOneWidget);
       expect(find.text('Retry'), findsNothing);
       expect(targetFile().lengthSync(), 64);
+      expect(installer.installed, hasLength(1));
       expect(launchedUrls, isEmpty);
     });
+
+    testWidgets(
+        'a hash mismatch deletes the file, never installs, and Retry succeeds',
+        (tester) async {
+      var attempts = 0;
+      final client = _FakeApkClient((_) async {
+        attempts++;
+        return http.StreamedResponse(
+          Stream.value(attempts == 1 ? const [9, 9, 9] : const [1, 2, 3]),
+          200,
+          contentLength: 3,
+        );
+      });
+      await pumpCheck(
+        tester,
+        result: Success(_version(build: 20, minBuild: 5)),
+        localBuild: '10',
+        downloader: ApkDownloader(
+          client: client,
+          getTemporaryDirectory: () async => tempDir,
+        ),
+      );
+      await runCheck(tester);
+
+      await tester.tap(find.text('Update now'));
+      await pumpUntil(tester, find.text('Retry'));
+
+      expect(
+        find.text('Download verification failed. Please try again.'),
+        findsOneWidget,
+      );
+      expect(installer.installed, isEmpty);
+      expect(targetFile().existsSync(), isFalse);
+      expect(partialFile().existsSync(), isFalse);
+
+      await tester.tap(find.text('Retry'));
+      await tester.pump();
+      await pumpUntil(tester, find.text('Update downloaded'));
+
+      expect(client.requests, hasLength(2));
+      expect(targetFile().readAsBytesSync(), [1, 2, 3]);
+      expect(installer.installed, hasLength(1));
+      expect(installer.installed.single.file.path, targetFile().path);
+      expect(launchedUrls, isEmpty);
+    });
+
+    for (final badHash in <String, String>{
+      'missing': '',
+      'malformed': 'abc',
+      'uppercase': _sha256.toUpperCase(),
+    }.entries) {
+      testWidgets(
+          'metadata with a ${badHash.key} hash fails closed before download',
+          (tester) async {
+        final client = _FakeApkClient(
+          (_) async => http.StreamedResponse(
+            Stream.value(const [1, 2, 3]),
+            200,
+            contentLength: 3,
+          ),
+        );
+        await pumpCheck(
+          tester,
+          result: Success(
+              _version(build: 20, minBuild: 5, sha256: badHash.value)),
+          localBuild: '10',
+          downloader: ApkDownloader(
+            client: client,
+            getTemporaryDirectory: () async => tempDir,
+          ),
+        );
+        await runCheck(tester);
+
+        await tester.tap(find.text('Update now'));
+        await pumpUntil(tester, find.text('Retry'));
+
+        expect(
+          find.text('Download verification failed. Please try again.'),
+          findsOneWidget,
+        );
+        expect(client.requests, isEmpty);
+        expect(installer.installed, isEmpty);
+        expect(targetFile().existsSync(), isFalse);
+        expect(partialFile().existsSync(), isFalse);
+      });
+    }
 
     testWidgets('an empty changelog hides the changelog section',
         (tester) async {
@@ -1664,6 +1835,8 @@ void main() {
           '5 bytes downloaded');
       expect(AppLocalizationsEn().update_downloadFailed,
           'Download failed. Check your connection and try again.');
+      expect(AppLocalizationsEn().update_verificationFailed,
+          'Download verification failed. Please try again.');
 
       expect(AppLocalizationsIt().update_downloading,
           'Download aggiornamento…');
@@ -1676,6 +1849,8 @@ void main() {
           '5 byte scaricati');
       expect(AppLocalizationsIt().update_downloadFailed,
           'Download non riuscito. Controlla la connessione e riprova.');
+      expect(AppLocalizationsIt().update_verificationFailed,
+          'Verifica del download non riuscita. Riprova.');
     });
   });
 }
