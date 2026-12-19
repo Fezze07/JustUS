@@ -170,7 +170,7 @@ This document provides a technical specification and analysis of all **Supabase-
 * **Outputs:** `void`.
 * **Tables Touched:** `public.partnerships` (UPDATE).
 * **Execution Conditions:** Resolves the caller with `public.user_current_id()`; a null id raises `API-VALIDATION-003` / SQLSTATE `42501`. Updates `couple_emojis` where `id = p_partnership_id`, `status = 'accepted'`, and the caller is `user_id_1` or `user_id_2`; zero matching rows raise `API-VALIDATION-007` / SQLSTATE `42501`. Membership, status, cancellation fields, dates and onboarding timestamps are not written (the table's `set_public_partnerships_updated_at` trigger still stamps `updated_at`).
-* **Caller:** none yet; granted to `authenticated` for shared couple-emoji updates.
+* **Caller:** `PartnershipRepository.updateCoupleEmojis` (Flutter client, `authenticated`).
 * **Side Effects:** Emits a `partnerships` UPDATE consumed by realtime handlers.
 
 ---

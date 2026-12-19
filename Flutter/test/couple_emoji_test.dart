@@ -13,12 +13,18 @@ class _MockFrom extends Mock implements sb.SupabaseQueryBuilder {}
 class _MockFilter extends Mock
     implements sb.PostgrestFilterBuilder<sb.PostgrestList> {}
 
-class _FakeEq extends Mock implements sb.PostgrestFilterBuilder<sb.PostgrestList> {
+class _FakeRpc extends Mock implements sb.PostgrestFilterBuilder<dynamic> {
+  _FakeRpc(this.result);
+
+  final Object? result;
+
   @override
-  Future<R> then<R>(Function(sb.PostgrestList value) onValue,
-      {Function? onError}) async {
+  Future<R> then<R>(
+    Function(Object? value) onValue, {
+    Function? onError,
+  }) async {
     try {
-      return await onValue(<Map<String, dynamic>>[]) as R;
+      return await onValue(result) as R;
     } catch (error, stackTrace) {
       if (onError == null) rethrow;
       return onError(error, stackTrace) as R;
@@ -91,27 +97,94 @@ void main() {
   });
 
   group('PartnershipRepository.updateCoupleEmojis', () {
-    test('writes the shared field on the active partnership', () async {
+    test('calls partnership_update_couple_emojis for the active partnership',
+        () async {
       await StorageService.saveUserId(7);
       final client = _MockClient();
       _stubActivePartnership(client, {'partnership_id': 9001});
-      final from = _MockFrom();
-      final eq = _FakeEq();
 
-      when(() => client.from('partnerships')).thenAnswer((_) => from);
-      when(() => from.update({'couple_emojis': '💜'})).thenAnswer((_) => eq);
-      when(() => eq.eq('id', 9001)).thenAnswer((_) => eq);
+      when(
+        () => client.rpc(
+          'partnership_update_couple_emojis',
+          params: {'p_partnership_id': 9001, 'p_couple_emojis': '💜'},
+        ),
+      ).thenAnswer((_) => _FakeRpc(null));
 
       final result = await _ProbePartnershipRepository(client)
           .updateCoupleEmojis('💜');
 
-      expect(result.isSuccess, isTrue);
-      verify(() => client.from('v_active_partnership')).called(1);
-      verify(() => from.update({'couple_emojis': '💜'})).called(1);
-      verify(() => eq.eq('id', 9001)).called(1);
+      expect(result, isA<Success<void>>());
+      verify(
+        () => client.rpc(
+          'partnership_update_couple_emojis',
+          params: {'p_partnership_id': 9001, 'p_couple_emojis': '💜'},
+        ),
+      ).called(1);
+      verifyNever(() => client.from('partnerships'));
     });
 
-    test('fails without writing when there is no active partnership', () async {
+    test('invalidates the cache so the next fetch returns the new emojis',
+        () async {
+      await StorageService.saveUserId(7);
+      final client = _MockClient();
+      final from = _MockFrom();
+      final filter = _MockFilter();
+      final rows = <sb.PostgrestMap>[
+        {'partnership_id': 9001, 'couple_emojis': '💜'},
+        {'partnership_id': 9001, 'couple_emojis': '🔥'},
+      ];
+
+      when(() => client.from('v_active_partnership')).thenAnswer((_) => from);
+      when(() => from.select()).thenAnswer((_) => filter);
+      when(
+        () => filter.maybeSingle(),
+      ).thenAnswer((_) => _MockMaybeSingle(rows.removeAt(0)));
+      when(
+        () => client.rpc(
+          'partnership_update_couple_emojis',
+          params: {'p_partnership_id': 9001, 'p_couple_emojis': '🔥'},
+        ),
+      ).thenAnswer((_) => _FakeRpc(null));
+
+      final repository = _ProbePartnershipRepository(client);
+      final result = await repository.updateCoupleEmojis('🔥');
+      expect(result, isA<Success<void>>());
+
+      final refreshed = await repository.getPartnership();
+
+      expect(refreshed.valueOrNull?.coupleEmojis, '🔥');
+      expect(rows, isEmpty);
+      verify(() => client.from('v_active_partnership')).called(2);
+    });
+
+    test('propagates RPC failures without success', () async {
+      await StorageService.saveUserId(7);
+      final client = _MockClient();
+      _stubActivePartnership(client, {'partnership_id': 9001});
+
+      when(
+        () => client.rpc(
+          'partnership_update_couple_emojis',
+          params: {'p_partnership_id': 9001, 'p_couple_emojis': '💜'},
+        ),
+      ).thenThrow(
+        const sb.PostgrestException(
+          message: 'API-VALIDATION-007: No active partnership found',
+          code: '42501',
+        ),
+      );
+
+      final result = await _ProbePartnershipRepository(client)
+          .updateCoupleEmojis('💜');
+
+      expect(result, isA<GenericError<void>>());
+      expect(result.isSuccess, isFalse);
+      verifyNever(() => client.from('partnerships'));
+    });
+
+    test('fails without calling the RPC when there is no active partnership',
+        () async {
+      await StorageService.saveUserId(7);
       final client = _MockClient();
       _stubActivePartnership(client, null);
 
@@ -119,6 +192,12 @@ void main() {
           .updateCoupleEmojis('💜');
 
       expect(result.isSuccess, isFalse);
+      verifyNever(
+        () => client.rpc(
+          'partnership_update_couple_emojis',
+          params: any(named: 'params'),
+        ),
+      );
       verifyNever(() => client.from('partnerships'));
     });
   });
