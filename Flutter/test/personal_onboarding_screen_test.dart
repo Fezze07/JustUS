@@ -208,7 +208,6 @@ void main() {
     WidgetTester tester, {
     ProfileState? profileState,
     _FakeAuthState? authState,
-    Locale locale = const Locale('it'),
   }) async {
     final profile = profileState ??
         (_FakeProfileState(
@@ -230,25 +229,29 @@ void main() {
           ),
           ChangeNotifierProvider<ThemeProvider>.value(value: themeProvider),
         ],
-        child: MaterialApp(
-          navigatorKey: ErrorHandler.navigatorKey,
-          theme: AppTheme.dark,
-          localizationsDelegates: LanguageHelper.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: locale,
-          home: const PersonalOnboardingScreen(),
-          onGenerateRoute: (settings) {
-            if (settings.name ==
-                PersonalOnboardingScreen.coupleOnboardingRoute) {
-              return MaterialPageRoute(
-                settings: settings,
-                builder: (_) => const Scaffold(
-                  body: Text('couple-onboarding'),
-                ),
-              );
-            }
-            return null;
-          },
+        child: Consumer2<LanguageProvider, ThemeProvider>(
+          builder: (context, watchedLanguage, watchedTheme, _) => MaterialApp(
+            navigatorKey: ErrorHandler.navigatorKey,
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: watchedTheme.mode,
+            localizationsDelegates: LanguageHelper.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: watchedLanguage.locale,
+            home: const PersonalOnboardingScreen(),
+            onGenerateRoute: (settings) {
+              if (settings.name ==
+                  PersonalOnboardingScreen.coupleOnboardingRoute) {
+                return MaterialPageRoute(
+                  settings: settings,
+                  builder: (_) => const Scaffold(
+                    body: Text('couple-onboarding'),
+                  ),
+                );
+              }
+              return null;
+            },
+          ),
         ),
       ),
     );
@@ -381,6 +384,33 @@ void main() {
   });
 
   testWidgets(
+      'tapping language and theme applies and persists immediately before Continue',
+      (tester) async {
+    final harness = await pumpOnboarding(tester);
+
+    final english = find.byKey(const ValueKey('onboarding-language-en'));
+    await scrollTo(tester, english);
+    await tester.tap(english);
+    await tester.pumpAndSettle();
+
+    expect(harness.languageProvider.locale.languageCode, 'en');
+    expect(find.text('Welcome to JustUS'), findsOneWidget);
+    var prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(LanguageHelper.storageKey), 'en');
+
+    final light = find.byKey(const ValueKey('onboarding-theme-light'));
+    await scrollTo(tester, light);
+    await tester.tap(light);
+    await tester.pumpAndSettle();
+
+    expect(harness.themeProvider.mode, ThemeMode.light);
+    prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(ThemeProvider.storageKey), 'light');
+    final screenContext = tester.element(find.byType(VPScaffold));
+    expect(Theme.of(screenContext).brightness, Brightness.light);
+  });
+
+  testWidgets(
       'Continue saves editable name, language and theme, then advances to couple onboarding without a photo',
       (tester) async {
     final harness = await pumpOnboarding(tester);
@@ -396,9 +426,9 @@ void main() {
     final light = find.byKey(const ValueKey('onboarding-theme-light'));
     await scrollTo(tester, light);
     await tester.tap(light);
-    await tester.pump();
+    await tester.pumpAndSettle();
 
-    await tapContinue(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
     await tester.pumpAndSettle();
 
     expect(profile.completedNames, ['Alexis']);

@@ -169,7 +169,7 @@ The Flutter client uses a **hybrid architecture** by design:
 - Returns `{ status: "ok" }` health check.
 
 #### `GET /api/v1/app-version`
-- Reads `data/versions/app_version.json` (via `versionService.js`) for latest app version info and minimum supported build number.
+- Reads `data/versions/app_version.json` (via `versionService.js`) for latest app version info (`version`, `build`, `min_build`, `force_update`, `apk_url`, `changelog`, `sha256`) and minimum supported build number. Requires `version`, `apk_url`, a numeric `build` and a lowercase 64-hex `sha256`; invalid metadata fails closed.
 
 ---
 

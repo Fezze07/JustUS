@@ -34,14 +34,13 @@ class LanguageProvider extends ChangeNotifier {
 
     _locale = resolvedLocale;
     LanguageHelper.setAppLocale(resolvedLocale);
+    notifyListeners();
 
     await Future.wait([
       StorageService.clearCachedGameQuestion(),
       StorageService.clearGameHistory(),
       CacheService.clearCheckpoints([CacheService.kGameAnswers]),
     ]);
-
-    notifyListeners();
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(

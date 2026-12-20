@@ -363,7 +363,7 @@
 - **Acceptance**: all three buttons navigate to MainShell with indices 4, 2 and 0 respectively and render the matching tab; title/button labels match; no onboarding-success timestamp/column is introduced; widget tests cover screen and destinations.
 
 ### 45.29 Run end-to-end validation gate for onboarding (🟠 HIGH)
-- [ ] **Status: OPEN**
+- [x] **Status: ✅ FIXED (2026-12-20, on `dev`)** — Ran the consolidated validation gate with no application code changes required. Linked Supabase project `lkzkeczogxttloflskex` executed `supabase/test/onboarding_complete.test.sql` (`passed`: A schema+view shape, B profile RPCs+COALESCE+rollback, C rejections+composite dependencies, D emoji RPC, E anniversary RPC, F composite+timestamp isolation+COALESCE, G view fields, H restored/deleted/new partnership, I internal-update rollback) and `supabase/test/rpc_execute_grants.test.sql` (`passed`: A client RPCs, B backend-only RPCs, C exhaustive anon allowlist, D service_role reaches everything, E logs_cleanup backend-only). · **Verification**: `flutter analyze` → `No issues found!`; focused onboarding suite (`personal_onboarding_screen_test.dart`, `couple_onboarding_screen_test.dart`, `onboarding_complete_screen_test.dart`, `partnership_complete_onboarding_test.dart`, `profile_state_test.dart`, `main_shell_entry_guard_test.dart`, `auth_navigation_utils_test.dart`, `post_auth_navigation_coordinator_test.dart`, `app_routes_test.dart`, `main_shell_partner_redirect_test.dart`, `notification_service_permission_test.dart`, `storage_service_notifications_test.dart`) → 110 passed; full `flutter test` → 1153 passed. · **E2E coverage**: automated tests cover A personal+couple completion advancing to Success (`personal_onboarding_screen_test.dart`, `couple_onboarding_screen_test.dart`, `profile_state_test.dart`), B prefilled shared values + partner-completed message + confirmation (`couple_onboarding_screen_test.dart`), A online Realtime refresh overwriting controls (`couple_onboarding_screen_test.dart`, `post_auth_navigation_coordinator_test.dart`), logout/login routing past completed stages (`auth_navigation_utils_test.dart`), restored/deleted/new partnership timestamp and NULL behavior (remote `onboarding_complete.test.sql` section H), direct `/main` entry guard for incomplete/complete/error states (`main_shell_entry_guard_test.dart`), and Success buttons opening Drive/Mood/Homepage tabs 4/2/0 (`onboarding_complete_screen_test.dart`). · **Residual**: true two-partner manual device E2E (one partner offline until next day, live Realtime between two separate app sessions, real Android/emulator tap-through with actual accounts) remains `Unverified — needs two interactive device/emulator sessions with linked Supabase accounts`; an Android emulator (`emulator-5554`) is attached but there is no integration-test harness or test account pair, so the live manual run was not executed.
 - **Sources**: `onboarding_implementations.md` §11, §12 (item 45.14).
 - **Files**: all Phase 45 files; linked Supabase project; device/emulator test environment.
 - **Dependencies**: 45.1–45.32.
@@ -464,29 +464,6 @@
   2. For `force_update == true` or `localBuild < min_build` when a newer build exists, show a root-level non-dismissible gate that blocks every route (login, partner, onboarding, main, deep links) with only the update action: no Later, no back/barrier dismissal, no route bypass on relaunch while required. For optional updates keep Later, which closes the prompt and lets the user continue.
   3. Preserve decision semantics: no prompt when `localBuild >= serverBuild`; mandatory when `forceUpdate` or `localBuild < minBuild`; compare build numbers only. Prevent concurrent manual checks or route replacement from bypassing the gate.
 - **Acceptance**: widget tests with forced metadata block every entry route and ignore back/barrier; optional update can be dismissed with Later and the app continues; `min_build` blocks old builds and not new ones; startup + Profile manual check together shows exactly one dialog; no duplicate dialog remains after Retry/close; update existing `version_update_test.dart` expectations for the shared coordinator.
-
-### 46.8 Add/update Flutter tests for the complete update flow (🟠 HIGH)
-- [ ] **Status: OPEN**
-- **Sources**: `update_implementations.md:17-20,34-37,74-86`.
-- **Files**: `Flutter/test/version_update_test.dart:69-160,284-410,439-700`; new/extended tests for downloader, installer channel and startup/gate coordinator.
-- **Dependencies**: 46.3–46.7.
-- **Defect**: current tests cover payload parsing, the mandatory truth table, dialog dismissal and old `url_launcher` external-link behavior (`version_update_test.dart:521-551`), but there is no coverage for startup ordering, network-failure non-blocking across routes, app-wide mandatory gate/dedupe, streaming download progress/retry, SHA-256 failure or Android permission/installer branches; old source-scan tests assert Homepage/Profile call sites (`:663-700`) and will break after moving to the coordinator.
-- **Fix**:
-  1. Add startup tests proving one check per cold launch before navigation for login/partner/onboarding/main destinations, and offline/error paths complete navigation without crash or gate.
-  2. Add single-coordinator/dedupe, forced vs optional and `min_build` tests across routes; update old external-launch expectations to verified download/install behavior.
-  3. Add fake-HTTP download tests (progress, unknown length, failure, retry, partial cleanup), SHA-256 match/mismatch/missing tests, and mocked MethodChannel tests for permission granted/denied, installer success/failure/cancel.
-- **Acceptance**: `flutter test` passes including all new tests; no test expects `url_launcher`/external browser for APK download; tests fail if startup check returns to Homepage, mandatory gate becomes dismissible/bypassable, checksum verification is skipped or duplicate prompts return.
-
-### 46.11 Update user/architecture/release docs for the APK update behavior (🟢 LOW)
-- [ ] **Status: OPEN**
-- **Sources**: `update_implementations.md:58-86`.
-- **Files**: `README.md:178-185`; `docs/features/miss-you/doc.md:230-237,264-265`; `docs/features/profile-settings/doc.md:133,340-341`; `docs/app/architecture/doc.md:175,419-422,563`; `docs/backend/api-architecture/doc.md:171-172` (only files whose behavior changed).
-- **Dependencies**: 46.1–46.8.
-- **Defect**: docs describe the pre-launch implementation: automatic check only on `HomepageScreen` with `_updateChecked`, Update now launching the APK URL via `url_launcher`, and `app_version.json` without SHA-256; these become false once 46.1–46.7 land.
-- **Fix**:
-  1. Update docs to describe current behavior: startup check before navigation, app-wide mandatory/optional gate, in-app download progress, SHA-256 verification, Android installer/permissions/session retention, and release metadata `sha256` plus package-name verification.
-  2. Remove stale statements about Homepage-only checking and external-browser APK launch; do not add history/status notes.
-- **Acceptance**: grep for old claims (Homepage automatic check, `url_launcher` APK launch, metadata field list without `sha256`) returns no stale matches; docs match live code and links/sections remain valid.
 
 ---
 

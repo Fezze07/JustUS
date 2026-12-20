@@ -82,6 +82,30 @@ class _PersonalOnboardingScreenState
     }
   }
 
+  Future<void> _onLanguageSelected(String code) async {
+    if (_isSubmitting) return;
+    setState(() => _languageCode = code);
+    try {
+      await context.read<LanguageProvider>().setLanguageCode(code);
+    } catch (e, st) {
+      if (mounted) {
+        ErrorHandler.handle(e, context: context, stackTrace: st);
+      }
+    }
+  }
+
+  Future<void> _onThemeSelected(ThemeMode mode) async {
+    if (_isSubmitting) return;
+    setState(() => _themeMode = mode);
+    try {
+      await context.read<ThemeProvider>().setThemeMode(mode);
+    } catch (e, st) {
+      if (mounted) {
+        ErrorHandler.handle(e, context: context, stackTrace: st);
+      }
+    }
+  }
+
   Future<void> _pickProfilePhoto() async {
     if (_isSubmitting || _notificationsApplying) return;
     final image = await MediaPickerService.showPickerSheet(
@@ -439,8 +463,8 @@ class _PersonalOnboardingScreenState
                           : palette.accentBlue,
                       onTap: _isSubmitting
                           ? null
-                          : () => setState(
-                                () => _languageCode = languages[i].code,
+                          : () => unawaited(
+                                _onLanguageSelected(languages[i].code),
                               ),
                     ),
                     if (i < languages.length - 1) const VPDivider(),
@@ -475,7 +499,9 @@ class _PersonalOnboardingScreenState
                         : palette.accentBlue,
                     onTap: _isSubmitting
                         ? null
-                        : () => setState(() => _themeMode = ThemeMode.light),
+                        : () => unawaited(
+                              _onThemeSelected(ThemeMode.light),
+                            ),
                   ),
                   const VPDivider(),
                   VPSettingTile(
@@ -496,7 +522,9 @@ class _PersonalOnboardingScreenState
                         : palette.accentBlue,
                     onTap: _isSubmitting
                         ? null
-                        : () => setState(() => _themeMode = ThemeMode.dark),
+                        : () => unawaited(
+                              _onThemeSelected(ThemeMode.dark),
+                            ),
                   ),
                   const VPDivider(),
                   VPSettingTile(
