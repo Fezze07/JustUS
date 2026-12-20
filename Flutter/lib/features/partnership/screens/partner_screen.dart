@@ -37,6 +37,19 @@ class _PartnerScreenState extends State<PartnerScreen>
     });
   }
 
+  Future<void> _navigateToPostAuthDestination() async {
+    String routeName;
+    try {
+      routeName = await AuthNavigationUtils.determinePostAuthRouteName(context);
+    } catch (e, st) {
+      if (!mounted) return;
+      ErrorHandler.handle(e, context: context, stackTrace: st);
+      routeName = AuthNavigationUtils.fallbackPostAuthRouteName(context);
+    }
+    if (!mounted) return;
+    unawaited(Navigator.pushReplacementNamed(context, routeName));
+  }
+
   @override
   Widget build(BuildContext context) {
     return VPScaffold(
@@ -132,8 +145,7 @@ class _PartnerScreenState extends State<PartnerScreen>
                                               .refreshPartnershipFromRealtime();
                                           await partnerState.fetchPartnership();
                                           if (!context.mounted) return;
-                                          Navigator.pushReplacementNamed(
-                                              context, AppRoutes.mainShell);
+                                          await _navigateToPostAuthDestination();
                                         } else {
                                           ErrorHandler.handle(res,
                                               context: context);
@@ -246,8 +258,7 @@ class _PartnerScreenState extends State<PartnerScreen>
                                         .refreshPartnershipFromRealtime();
                                     await partnerState.fetchPartnership();
                                     if (!context.mounted) return;
-                                    Navigator.pushReplacementNamed(
-                                        context, AppRoutes.mainShell);
+                                    await _navigateToPostAuthDestination();
                                   } else {
                                     ErrorHandler.handle(res, context: context);
                                   }
@@ -271,10 +282,7 @@ class _PartnerScreenState extends State<PartnerScreen>
                                 name: partner.username,
                                 imageUrl: partner.profilePicUrl,
                                 onTap: () {
-                                  unawaited(Navigator.pushReplacementNamed(
-                                    context,
-                                    AppRoutes.mainShell,
-                                  ));
+                                  unawaited(_navigateToPostAuthDestination());
                                 },
                               )
                             else if (sentInvitations.isEmpty)
@@ -500,10 +508,7 @@ class _PartnerScreenState extends State<PartnerScreen>
                     await context.read<ProfileState>().loadProfile(force: true);
                   }
                   if (mounted) {
-                    unawaited(Navigator.pushReplacementNamed(
-                      context,
-                      AppRoutes.mainShell,
-                    ));
+                    unawaited(_navigateToPostAuthDestination());
                   }
                 }
               },

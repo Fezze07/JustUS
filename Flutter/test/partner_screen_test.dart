@@ -111,6 +111,9 @@ class _FakeAuthState extends AuthState {
   int? get partnershipId => 5;
 
   @override
+  int? get userId => 1;
+
+  @override
   Future<void> fetchInvitations() async {
     invitationFetches += 1;
   }
@@ -125,14 +128,24 @@ class _FakeAuthState extends AuthState {
 class _FakeProfileState extends ProfileState {
   int loads = 0;
 
+  static final _completedAt = DateTime.utc(2026);
+
   @override
-  User? get userProfile =>
-      User(id: 1, displayName: 'Me', partnershipCode: 'CODE12');
+  User? get userProfile => User(
+        id: 1,
+        displayName: 'Me',
+        partnershipCode: 'CODE12',
+        profileOnboardingCompletedAt: _completedAt,
+      );
 
   @override
   Future<void> loadProfile({bool force = false}) async {
     loads += 1;
   }
+
+  @override
+  Future<ResultWrapper<User>> fetchProfileForRouting() async =>
+      Success(userProfile!);
 }
 
 // ---------------------------------------------------------------------------
@@ -145,6 +158,10 @@ PartnershipResponse _partnershipWithAlex() => PartnershipResponse(
       status: 'accepted',
       partnershipId: 5,
       partner: User(id: 7, displayName: 'Alex'),
+      userIdA: 1,
+      userIdB: 7,
+      coupleOnboardingUser1CompletedAt: DateTime.utc(2026, 1, 2),
+      coupleOnboardingUser2CompletedAt: DateTime.utc(2026, 1, 2),
     );
 
 PartnershipCancellation _cancellationByMe() => PartnershipCancellation(
@@ -242,6 +259,7 @@ void main() {
   //   1. initState → fetchPartnership()           getPartnership[0] + getCancellation[0]
   //   2. revertCancellation internal fetch        getPartnership[1] + getCancellation[1]
   //   3. screen success fetch                     getPartnership[2] + getCancellation[2]
+  //   4. post-auth resolver fetch                 getPartnership[3]
   // -------------------------------------------------------------------------
   testWidgets('requested by me shows the waiting card, restore and logout only',
       (tester) async {
@@ -250,6 +268,7 @@ void main() {
         _emptyPartnership(), // 1 — initState
         _partnershipWithAlex(), // 2 — revert internal
         _partnershipWithAlex(), // 3 — screen success fetch
+        _partnershipWithAlex(), // 4 — post-auth resolver
       ],
       cancellationResponses: [
         _cancellationByMe(), // 1 — initState
@@ -287,6 +306,7 @@ void main() {
   //   1. initState → fetchPartnership()           getPartnership[0] + getCancellation[0]
   //   2. revertCancellation internal fetch        getPartnership[1] + getCancellation[1]
   //   3. screen success fetch                     getPartnership[2] + getCancellation[2]
+  //   4. post-auth resolver fetch                 getPartnership[3]
   // -------------------------------------------------------------------------
   testWidgets('requested by partner offers decline that restores the pair',
       (tester) async {
@@ -295,6 +315,7 @@ void main() {
         _emptyPartnership(), // 1 — initState
         _partnershipWithAlex(), // 2 — revert internal
         _partnershipWithAlex(), // 3 — screen success fetch
+        _partnershipWithAlex(), // 4 — post-auth resolver
       ],
       cancellationResponses: [
         _cancellationByPartner(), // 1 — initState
