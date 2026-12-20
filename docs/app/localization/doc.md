@@ -72,15 +72,17 @@ When a push notification arrives while the app is killed/backgrounded:
 
 ## Runtime Locale Switching & Persistence
 
-1. User opens Settings -> Language Screen ([localization_screen.dart](file:///f:/JustUS/Flutter/lib/features/settings/screens/localization_screen.dart)) and taps a language option (e.g., English), or selects a language in `PersonalOnboardingScreen` and taps Continue (both call `LanguageProvider.setLanguageCode`).
+1. User opens Settings -> Language Screen ([localization_screen.dart](file:///f:/JustUS/Flutter/lib/features/settings/screens/localization_screen.dart)) and taps a language option (e.g., English), or taps a language in `PersonalOnboardingScreen` (both call `LanguageProvider.setLanguageCode` immediately).
 2. Executes `context.read<LanguageProvider>().setLanguageCode('en')`.
 3. `setLocale()` executes:
    - Validates if target language differs from current language.
    - Updates `_locale` state.
    - Updates `LanguageHelper.setAppLocale(resolvedLocale)`.
-   - Calls `notifyListeners()`.
+   - Calls `notifyListeners()` immediately so the UI switches language without waiting for storage I/O.
+   - Clears the cached game question/history and the `kGameAnswers` checkpoint.
    - Asynchronously persists `'en'` to `SharedPreferences` (`app_language_code`).
 4. `MaterialApp` rebuilds reactively via `Selector2` without requiring an app restart.
+5. `GameState` records the locale change without network calls; its read-only question/history refresh runs once when the Games tab is next activated.
 
 ---
 

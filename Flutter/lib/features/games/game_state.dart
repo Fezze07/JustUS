@@ -8,9 +8,6 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
       : _repo = repository ?? GameRepository(),
         _languageProvider = languageProvider,
         _handledLanguageCode = languageProvider?.locale.languageCode {
-    // Refetch the active question in the new locale right after a language
-    // change (G3). Uses `fetchActiveQuestion` — read-only, so it never
-    // inserts a new question nor notifies the partner.
     _languageProvider?.addListener(_onLanguageChanged);
     WidgetsBinding.instance.addObserver(this);
   }
@@ -18,6 +15,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
   final GameRepository _repo;
   final LanguageProvider? _languageProvider;
   String? _handledLanguageCode;
+  bool _localeRefreshPending = false;
 
   @override
   void dispose() {
@@ -47,38 +45,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
     final code = _languageProvider?.locale.languageCode;
     if (code == null || code == _handledLanguageCode) return;
     _handledLanguageCode = code;
-    unawaited(_refreshForLocaleChange());
-  }
-
-  Future<void> _refreshForLocaleChange() async {
-    final epoch = CacheService.checkpointEpoch;
-    final token = _beginCheckpointToken();
-    final result = await _repo.fetchActiveQuestion();
-    switch (result) {
-      case Success<GameNewQuestionResponse?>(:final value):
-        if (value != null) {
-          _currentQuestion = value;
-          _noQuestionAvailable = false;
-          _allQuestionsCompleted = false;
-          await StorageService.saveGameQuestion(value);
-        } else {
-          _currentQuestion = null;
-          _noQuestionAvailable = true;
-          await StorageService.clearCachedGameQuestion();
-          await _checkQuestionAvailability();
-        }
-        notifyListeners();
-      default:
-        // Keep the previous question: a silent locale refresh should not
-        // clobber state on a transient failure.
-        break;
-    }
-
-    // setLocale already cleared the history cache and the kGameAnswers
-    // checkpoint, so the in-memory history keeps the previous language until
-    // the next init(). Refetch it here in the new language (with checkpoint)
-    // so the change is visible immediately, even while the Game tab is open.
-    await fetchHistory(epoch: epoch, token: token);
+    _localeRefreshPending = true;
   }
 
   GameNewQuestionResponse? _currentQuestion;
@@ -142,6 +109,8 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
 
   Future<void> init() async {
     final epoch = CacheService.checkpointEpoch;
+    final localeRefresh = _localeRefreshPending;
+    _localeRefreshPending = false;
     final uid = await StorageService.getUserId();
     _syncReminderCacheUser(uid);
     _currentUserId = uid;
@@ -149,7 +118,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
     unawaited(_syncReminderCooldown());
     await loadWithChangeDetection(
       loadFromCache: _loadFromCache,
-      hasChanges: _hasGameChanges,
+      hasChanges: () async => localeRefresh || await _hasGameChanges(),
       fetchFromNetwork: () => _fetchAllInBackground(epoch: epoch),
     );
   }
@@ -855,6 +824,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
     _reminderCountdownTimer?.cancel();
     _reminderCountdownTimer = null;
     _isSendingReminder = false;
+    _localeRefreshPending = false;
     notifyListeners();
   }
 }

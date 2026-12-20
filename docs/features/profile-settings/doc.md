@@ -65,8 +65,9 @@ Profile Screen → Tap Language → LocalizationScreen
 ### Personal Onboarding Continue Flow
 ```
 Personal Onboarding Screen → Edit/prefill Display Name, optional photo, language, theme, notifications toggle
+  → tapping language/theme applies and persists immediately via LanguageProvider.setLanguageCode + ThemeProvider.setThemeMode
   → Continue → validate trimmed non-empty name (empty shows inline validation, stays on screen)
-  → LanguageProvider.setLanguageCode + ThemeProvider.setThemeMode (persist both keys)
+  → ensures selected language + theme are persisted (no-op if already applied)
   → if notifications toggle ON and not already applied by the toggle: NotificationService.applyNotificationToggle(true)
       → granted: store ON + sync backend; denied: force OFF and skip sync (toggle action itself applies the shared flow)
   → if selected photo: ProfileState.uploadProfilePhoto(croppedPath) → R2 upload + profile update; delete temp crop

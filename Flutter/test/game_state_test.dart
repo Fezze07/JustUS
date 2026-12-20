@@ -849,13 +849,18 @@ void main() {
   });
 
   test(
-      'setLocale refetches question and history in the new language without '
-      'restart and without inserting/notifying the partner', () async {
+      'setLocale defers the read-only question and history refresh until the '
+      'Games tab init', () async {
     final languageProvider = LanguageProvider();
     await languageProvider.loadSavedLocale();
     final repo = LocaleRefreshGameRepository();
     final state =
         GameState(repository: repo, languageProvider: languageProvider);
+    addTearDown(state.dispose);
+
+    await StorageService.saveUserId(42);
+    await StorageService.savePartner(77, 'Claretta');
+    await StorageService.savePartnershipId(9001);
 
     // Cache an active question in the old language.
     await StorageService.saveGameQuestion(GameNewQuestionResponse(
@@ -866,35 +871,65 @@ void main() {
         userIdA: 42,
         userIdB: 77,
         status: 'pending'));
-    await StorageService.saveUserId(42);
-    await StorageService.savePartner(77, 'Claretta');
 
     await state.init();
     expect(state.currentQuestion?.id, 101);
+    expect(repo.activeQuestionFetches, 0);
+    expect(repo.historyFetches, 0);
 
-    // Change locale: the GameState listener refetches the active question in
-    // the new language. No insert and no partner notification happen.
+    // A language change only marks the refresh pending: no background calls.
     await languageProvider.setLocale(const Locale('en'));
+    expect(repo.activeQuestionFetches, 0);
+    expect(repo.historyFetches, 0);
+    expect(repo.inserts, 0);
 
-    // The question branch — including its cache write — finishes before the
-    // locale refresh starts the history fetch, so this repository signal also
-    // proves the in-memory and cached question moved to English.
+    // The next Games tab activation refreshes once in the new language.
+    await state.init();
     await _settled(repo.historyStarted);
+    await _settled(repo.gameQuestionsCheckpointFetched);
+    await _settled(repo.gameAnswersCheckpointFetched);
 
-    expect(repo.activeQuestionFetches, greaterThan(0));
+    expect(repo.activeQuestionFetches, 1);
     expect(repo.inserts, 0);
     expect(state.currentQuestion?.id, 101);
     expect(state.currentQuestion?.question, _enQuestion);
     expect(
         (await StorageService.getCachedGameQuestion())?.question, _enQuestion);
-
-    // B2: the history is already in English in memory right after setLocale —
-    // no game-tab re-activation (init()) needed. The game_answers checkpoint
-    // probe fires only after the history cache write, so it gates this.
-    await _settled(repo.gameAnswersCheckpointFetched);
     expect(state.history, hasLength(1));
     expect(state.history.single.question, _enQuestion);
-    expect(repo.historyFetches, greaterThan(0));
+    expect(repo.historyFetches, 1);
+  });
+
+  test('multiple language changes before opening Games coalesce into one refresh',
+      () async {
+    final languageProvider = LanguageProvider();
+    await languageProvider.loadSavedLocale();
+    final repo = LocaleRefreshGameRepository();
+    final state =
+        GameState(repository: repo, languageProvider: languageProvider);
+    addTearDown(state.dispose);
+    await StorageService.saveUserId(42);
+    await StorageService.savePartner(77, 'Claretta');
+    await StorageService.savePartnershipId(9001);
+
+    await state.init();
+    expect(repo.activeQuestionFetches, 0);
+    expect(repo.historyFetches, 0);
+
+    await languageProvider.setLocale(const Locale('en'));
+    await languageProvider.setLocale(const Locale('it'));
+    await languageProvider.setLocale(const Locale('en'));
+    expect(repo.activeQuestionFetches, 0);
+    expect(repo.historyFetches, 0);
+
+    await state.init();
+    await _settled(repo.historyStarted);
+    await _settled(repo.gameQuestionsCheckpointFetched);
+    await _settled(repo.gameAnswersCheckpointFetched);
+
+    expect(repo.activeQuestionFetches, 1);
+    expect(repo.historyFetches, 1);
+    expect(state.currentQuestion?.question, _enQuestion);
   });
 
   test(
@@ -1062,6 +1097,7 @@ class LocaleRefreshGameRepository extends GameRepository {
   int historyFetches = 0;
 
   final Completer<void> historyStarted = Completer<void>();
+  final Completer<void> gameQuestionsCheckpointFetched = Completer<void>();
   final Completer<void> gameAnswersCheckpointFetched = Completer<void>();
 
   @override
@@ -1141,6 +1177,10 @@ class LocaleRefreshGameRepository extends GameRepository {
     String? filterColumn,
     List<Object> filterValues = const [],
   }) async {
+    if (table == 'game_questions' &&
+        !gameQuestionsCheckpointFetched.isCompleted) {
+      gameQuestionsCheckpointFetched.complete();
+    }
     if (table == 'game_answers' && !gameAnswersCheckpointFetched.isCompleted) {
       gameAnswersCheckpointFetched.complete();
     }
