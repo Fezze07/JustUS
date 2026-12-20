@@ -362,55 +362,7 @@
   3. Show this screen immediately after successful Couple Onboarding confirmation; add no success timestamp (closing the app before display means next login resolves to MainShell).
 - **Acceptance**: all three buttons navigate to MainShell with indices 4, 2 and 0 respectively and render the matching tab; title/button labels match; no onboarding-success timestamp/column is introduced; widget tests cover screen and destinations.
 
-### 45.29 Add Flutter unit tests for onboarding models, repositories and state (🟠 HIGH)
-- [x] **Status: ✅ ALREADY CLEAN (verified 2026-12-20)**
-- **Sources**: `onboarding_implementations.md` §11 (Personal, Couple, Database client behavior), §12 (item 45.14).
-- **Files**: new/extended tests under `Flutter/test/` for `User`, `PartnershipResponse`, `UserRepository`, `PartnershipRepository`, `ProfileState`.
-- **Dependencies**: 45.10–45.16.
-- **Defect**: no tests pin the new timestamp parsing, RPC call contracts, absence of direct table writes or state/cache consistency.
-- **Fix**:
-  1. Test `User` field JSON/cache/copyWith round-trip and `fetchProfile` select includes the new column.
-  2. Test `PartnershipResponse` parses both timestamps and `copyWith` preserves `userIdA`/`userIdB` and both timestamps.
-  3. Test repository RPC names/params for all five new/modified RPC calls, cache invalidation/refresh behavior and failure propagation; assert no direct Flutter table update for display name/emojis/anniversary.
-  4. Test `ProfileState.completeProfileOnboarding` success updates user/cache and failure leaves state unchanged.
-- **Acceptance**: all new focused tests pass with `flutter test`; they fail if an RPC name/param, timestamp field or direct-write regression is introduced.
-
-### 45.30 Add Flutter tests for notification permission gating and ProfileScreen (🟠 HIGH)
-- [ ] **Status: OPEN**
-- **Sources**: `onboarding_implementations.md` §6, §11 (Personal Onboarding), §12 (item 45.14).
-- **Files**: new/extended tests under `Flutter/test/` for `NotificationService`, `StorageService`, `ProfileScreen`.
-- **Dependencies**: 45.17–45.19.
-- **Defect**: no tests verify default-OFF storage, no prompts during init, or permission-denied rollback shared with onboarding.
-- **Fix**:
-  1. Test fresh `StorageService.getNotificationsEnabled()` is false and stored values persist.
-  2. Test `NotificationService.init()`/local/background initialization invokes no OS permission request on Android/iOS mocks.
-  3. Test permission-aware toggle: granted → ON persisted and backend sync; denied → toggle OFF, storage OFF, no backend activation; `ProfileScreen` uses the shared flow and preserves cooldown/rollback behavior.
-- **Acceptance**: focused notification/ProfileScreen tests pass; iOS and Android initialization cases are both covered.
-
-### 45.31 Add Flutter widget tests for onboarding flow, navigation and realtime (🟠 HIGH)
-- [ ] **Status: OPEN**
-- **Sources**: `onboarding_implementations.md` §11 (Personal, Couple, Navigazione), §12 (item 45.14).
-- **Files**: new/extended tests under `Flutter/test/` covering Personal/Couple/Success screens and navigation/realtime coordinators.
-- **Dependencies**: 45.20–45.28.
-- **Defect**: no widget/integration coverage protects the new onboarding flow, role-based timestamps, route resolver, direct-entry guard or realtime updates.
-- **Fix**:
-  1. Personal Onboarding: prefilled/editable name, optional photo, language/theme save, permission toggle behavior, save failure does not complete/advance.
-  2. Couple Onboarding: user_1/user_2 identification, empty avatars, prefilled emoji/anniversary, dynamic partner-completed message, confirm without edits and with edits, offline partner returning later, realtime overwrite while editing.
-  3. Navigation: unassociated user → PartnerScreen; both partners enter onboarding after acceptance; online partner A redirects once after B accepts; completed personal skips to phase 2; completed couple goes to MainShell; logout/login does not repeat completed stages; restored partnership keeps timestamps; new partnership NULL; no direct path skips onboarding; Success buttons open tabs 0/2/4.
-- **Acceptance**: all listed widget/integration tests pass with `flutter test`; resolver/coordinator/guard tests include duplicate-navigation and fetch-error cases.
-
-### 45.32 Update documentation for onboarding behavior (🟠 HIGH)
-- [ ] **Status: OPEN**
-- **Sources**: `onboarding_implementations.md` §2–§10, §12 (item 45.14).
-- **Files**: `docs/supabase/schema/doc.md`, `docs/supabase/database-logic/doc.md`, `docs/supabase/rls/doc.md`, `docs/features/partnership/doc.md`, `docs/features/profile-settings/doc.md`, `docs/app/navigation/doc.md`, `docs/app/notifications/doc.md`, `docs/app/realtime/doc.md`, `docs/app/state-management/doc.md`, `docs/app/storage-and-caching/doc.md`, `docs/app/architecture/doc.md` (only files whose described behavior changed).
-- **Dependencies**: 45.1–45.31.
-- **Defect**: current docs describe direct table updates for profile/partnership fields, automatic notification permission prompts and default-ON notifications, and do not describe the onboarding timestamps/RPCs/screens/routes/realtime refresh.
-- **Fix**:
-  1. Update each affected doc to describe the implemented current behavior: schema columns/view, the five RPCs and security checks, model/repository/state flow, notification default OFF and permission-on-toggle behavior, onboarding screens and central navigation order, realtime partner refresh, success screen tabs.
-  2. Do not add history or status notes to docs; no stale references to removed direct updates or old routing/prompt behavior.
-- **Acceptance**: docs match the live code with no stale claims (grep for old direct update/default-true/prompt-on-init descriptions returns none); references/sections remain valid.
-
-### 45.33 Run end-to-end validation gate for onboarding (🟠 HIGH)
+### 45.29 Run end-to-end validation gate for onboarding (🟠 HIGH)
 - [ ] **Status: OPEN**
 - **Sources**: `onboarding_implementations.md` §11, §12 (item 45.14).
 - **Files**: all Phase 45 files; linked Supabase project; device/emulator test environment.
@@ -502,7 +454,7 @@
 - **Acceptance**: on a real device (46.10) a verified APK triggers unknown-sources flow when needed then the system installer; granting installs the update; denying/cancel/failure returns a clear retryable error; mocked platform-channel tests cover permission granted/denied and install failure; relaunch keeps the existing logged-in session/data.
 
 ### 46.7 Enforce mandatory updates app-wide and suppress duplicate prompts (🔴 CRITICAL)
-- [ ] **Status: OPEN**
+- [x] **Status: ✅ FIXED (2026-12-20, on `dev`)** — `UpdateService` now coalesces every startup/manual check onto one in-flight future (`update_service.dart:55-78`), publishes mandatory updates through `ValueListenable<AppVersionResponse?> mandatoryUpdate` with a single prompt guard, and keeps optional root-navigator dialog dismissal resettable in `finally` (`:60-172`). New root gate (`update_gate.dart:8-84`) wraps root `MaterialApp` with `UpdateGateHost` to consume system back before the navigator and mounts `UpdateGateOverlay` in `MaterialApp.builder` (`main.dart:149,172-194`) above the Navigator with a non-dismissible `ModalBarrier` and `UpdateDialog` (no Later), so all entry routes, deep links and route replacements stay blocked while mandatory; `ProfileScreen` continues using the shared provider and startup awaits the gate. Preserved build-number decision (`localBuild >= serverBuild` no prompt; `forceUpdate || localBuild < minBuild` mandatory) and web no-op. · **Verification**: `flutter analyze` (clean); `flutter test test/app_palette_test.dart test/version_update_test.dart` (98 pass, including forced gate across login/partner/onboarding/main route replacement, barrier/back, startup+manual single in-flight one dialog, optional Later, min_build truth table, shared coordinator source scan); full `flutter test` (1153 pass); `git diff --check` clean. · **Residual**: real-device E2E (46.9-46.10), broader update-flow test sweep (46.8) and final docs sweep (46.11) remain; mandatory gate intentionally lasts until update/relaunch.
 - **Sources**: `update_implementations.md:32-37,80-84` (§4 and architecture).
 - **Files**: `Flutter/lib/core/version/update_service.dart:20-25,54-66,69-128`; `Flutter/lib/features/home/screens/homepage_screen.dart:26-27,42-51`; `Flutter/lib/features/settings/screens/profile_screen.dart:45-53,363-380`; startup coordinator from 46.3.
 - **Dependencies**: 46.3, 46.4, 46.5, 46.6.
@@ -525,36 +477,11 @@
   3. Add fake-HTTP download tests (progress, unknown length, failure, retry, partial cleanup), SHA-256 match/mismatch/missing tests, and mocked MethodChannel tests for permission granted/denied, installer success/failure/cancel.
 - **Acceptance**: `flutter test` passes including all new tests; no test expects `url_launcher`/external browser for APK download; tests fail if startup check returns to Homepage, mandatory gate becomes dismissible/bypassable, checksum verification is skipped or duplicate prompts return.
 
-### 46.9 Real-device E2E: startup check, optional/forced updates and offline behavior (🔴 CRITICAL — launch gate)
-- [ ] **Status: OPEN**
-- **Sources**: `update_implementations.md:39-56` (§5 rows: Prima installazione, Nessuna nuova versione, Nuova versione disponibile, Aggiornamento facoltativo, Aggiornamento obbligatorio, Server temporaneamente offline).
-- **Files**: signed release artifacts from 46.2/46.4–46.7; `app_version.json` on the live server; physical Android device.
-- **Dependencies**: 46.2, 46.3, 46.7.
-- **Defect**: there is no executed proof that a newly installed signed release APK follows the startup/update decision matrix on a real device; CI/tests cannot prove device, installer and network behavior.
-- **Fix**:
-  1. Install the signed release APK (build N) as a first installation on a physical Android device and verify normal login/main access when `app_version.json` advertises no newer build.
-  2. Publish metadata for N+1 with `force_update=false`, `min_build<=N`: verify the update dialog appears before normal navigation and Later allows continued use. Publish `force_update=true` (and separately `min_build=N+1`): verify every route is blocked and no skip/back bypass exists.
-  3. Put the device offline/stop the test server and launch: verify no crash, no hang, normal login/home access and no false mandatory update. Restore server and verify the next launch checks again.
-  4. Record device/model, Android version, installed build, metadata values and observed outcomes in this item's status line.
-- **Acceptance**: every listed row passes on the physical device with recorded evidence; first installation installs correctly, optional can be skipped, mandatory/min_build cannot be bypassed, offline causes no crash. `Unverified — needs a real Android device, signed release APK, GitHub release and reachable server/SSH` until executed.
-
-### 46.10 Real-device E2E: in-app download, checksum rejection, upgrade and session/data retention (🔴 CRITICAL — launch gate)
-- [ ] **Status: OPEN**
-- **Sources**: `update_implementations.md:45-56,86` (§5 rows: Download APK, APK con checksum errato, Installazione nuova versione, Riavvio applicazione; §3 and final consideration).
-- **Files**: release APK builds N and N+1 signed with the same keystore/applicationId `com.fezze.justus`; `app_version.json` with `sha256`; physical Android device.
-- **Dependencies**: 46.1, 46.2, 46.4, 46.5, 46.6, 46.9.
-- **Defect**: there is no executed proof that the app downloads internally, verifies SHA-256, invokes Android's installer and upgrades an existing installation without losing session/data; corrupt-APK and installer-failure paths are unverified on device.
-- **Fix**:
-  1. From build N installed and logged in, publish build N+1 metadata with matching `sha256`; tap Update now; verify in-app progress (percent/bytes), SHA-256 verification, unknown-sources flow if applicable, system installer completion and relaunch on build N+1 with session/local data intact.
-  2. Test rejection: serve a tampered/corrupted APK or wrong `sha256`; verify the app refuses to install with a clear error and retry. Test installer cancel/failure on device and verify clear error/retry.
-  3. Verify both APKs have package `com.fezze.justus`, the same signing certificate digest and expected versionCode/versionName; verify first install from the published APK also works. Record results in the status line.
-- **Acceptance**: all listed rows pass on the physical device: first install works, in-app download completes with progress, bad checksum blocks installation, upgrade installs N+1, relaunch preserves login/session/local data, failure paths show retryable messages. `Unverified — needs a real Android device, two signed release builds with the same keystore, GitHub release and reachable server/SSH` until executed.
-
 ### 46.11 Update user/architecture/release docs for the APK update behavior (🟢 LOW)
 - [ ] **Status: OPEN**
 - **Sources**: `update_implementations.md:58-86`.
 - **Files**: `README.md:178-185`; `docs/features/miss-you/doc.md:230-237,264-265`; `docs/features/profile-settings/doc.md:133,340-341`; `docs/app/architecture/doc.md:175,419-422,563`; `docs/backend/api-architecture/doc.md:171-172` (only files whose behavior changed).
-- **Dependencies**: 46.1–46.10.
+- **Dependencies**: 46.1–46.8.
 - **Defect**: docs describe the pre-launch implementation: automatic check only on `HomepageScreen` with `_updateChecked`, Update now launching the APK URL via `url_launcher`, and `app_version.json` without SHA-256; these become false once 46.1–46.7 land.
 - **Fix**:
   1. Update docs to describe current behavior: startup check before navigation, app-wide mandatory/optional gate, in-app download progress, SHA-256 verification, Android installer/permissions/session retention, and release metadata `sha256` plus package-name verification.

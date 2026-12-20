@@ -233,11 +233,11 @@ SplashScreen._checkAuth()
 ## Relationship between Miss You and Version Enforcement
 
 1. **Initialization Order**:
-   - `SplashScreen._checkAuth()` runs `AuthState.init()`, then the app-scoped `UpdateService.checkVersionOnStartup(context)` (which awaits user dismissal of an optional dialog and stays up for a mandatory update), then resolves the post-auth route.
+   - `SplashScreen._checkAuth()` runs `AuthState.init()`, then the app-scoped `UpdateService.checkVersionOnStartup(context)` (which awaits user dismissal of an optional dialog and stays up for a mandatory update; startup and Profile manual checks share one in-flight request and one prompt), then resolves the post-auth route.
    - `HomepageScreen` no longer runs an update check; once the splash navigates, Homepage's existing post-frame `_loadData()` initializes Miss You state and loads cached counts.
 
 2. **Interaction Blocking**:
-   - If a mandatory force update is triggered (`localBuild < minBuild` or `forceUpdate == true`), `_showUpdateDialog()` shows a non-dismissible `VPDialog` while the splash is still active, before Homepage is reached.
+   - If a mandatory force update is triggered (`localBuild < minBuild` or `forceUpdate == true`), `UpdateService` publishes a root-level non-dismissible `VPDialog` through `UpdateGateOverlay` above the Navigator while the splash is still active, before Homepage is reached and awaiting its dismissal so no route push/replacement can bypass the gate.
    - Because `barrierDismissible = false` and no cancel/later button is rendered, the user cannot proceed through startup or reach `_MissYouButton` until the application downloads, SHA-256-verifies and hands the APK to the Android installer; denial/cancel/failure shows a localized Retryable error (real-device E2E pending 46.10).
 
 ---
@@ -266,5 +266,5 @@ During reverse-engineering analysis, the following technical findings were ident
 | Partner Avatar & Days Together | **IMPLEMENTED** | `VPUserAvatar` + `AppDateUtils.daysSince()` |
 | Local Storage & Cache Checkpoints | **IMPLEMENTED** | `StorageService` + `CacheService` checkpoints |
 | Startup App Version Check | **IMPLEMENTED** | App-root `UpdateService.checkVersionOnStartup()` from `SplashScreen` before post-auth navigation, `GET /api/v1/app-version` |
-| Force Update UI Blocking | **IMPLEMENTED** | Non-dismissible `VPDialog` without "Later" button; in-app APK streaming download with progress/retry, SHA-256 gate before installer boundary, and Android package installer permission/launch flow with localized Retry on denial/cancel/failure (real-device E2E pending 46.10) |
+| Force Update UI Blocking | **IMPLEMENTED** | Root-level non-dismissible `VPDialog` without "Later" button, ignoring barrier/back and blocking route replacement; shared single in-flight check/one prompt; in-app APK streaming download with progress/retry, SHA-256 gate before installer boundary, and Android package installer permission/launch flow with localized Retry on denial/cancel/failure (real-device E2E pending 46.10) |
 | Tap Debounce Protection | **IMPLEMENTED** | Client-side 1500ms debounce guard in `HomepageState.sendMissYou()` & `GestureDetector` disabled when `isLoading` |

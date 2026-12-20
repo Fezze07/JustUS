@@ -169,27 +169,32 @@ class JustUsApp extends StatelessWidget {
               themeMode: tp.mode,
             ),
             builder: (context, data, _) {
-              return MaterialApp(
-                onGenerateTitle: (context) => context.loc.appTitle,
-                debugShowCheckedModeBanner: false,
-                navigatorKey: ErrorHandler.navigatorKey,
-                navigatorObservers: [
-                  navigationObserver,
-                  if (analytics != null)
-                    FirebaseAnalyticsObserver(analytics: analytics!),
-                ],
-                themeMode: data.themeMode,
-                locale: data.locale,
-                supportedLocales: AppLocalizations.supportedLocales,
-                localizationsDelegates: LanguageHelper.localizationsDelegates,
-                localeResolutionCallback: LanguageHelper.localeResolutionCallback,
-                theme: AppTheme.light,
-                darkTheme: AppTheme.dark,
-                builder: (context, child) => AuthMessageHost(
-                  child: child ?? const SizedBox.shrink(),
+              return UpdateGateHost(
+                child: MaterialApp(
+                  onGenerateTitle: (context) => context.loc.appTitle,
+                  debugShowCheckedModeBanner: false,
+                  navigatorKey: ErrorHandler.navigatorKey,
+                  navigatorObservers: [
+                    navigationObserver,
+                    if (analytics != null)
+                      FirebaseAnalyticsObserver(analytics: analytics!),
+                  ],
+                  themeMode: data.themeMode,
+                  locale: data.locale,
+                  supportedLocales: AppLocalizations.supportedLocales,
+                  localizationsDelegates: LanguageHelper.localizationsDelegates,
+                  localeResolutionCallback:
+                      LanguageHelper.localeResolutionCallback,
+                  theme: AppTheme.light,
+                  darkTheme: AppTheme.dark,
+                  builder: (context, child) => AuthMessageHost(
+                    child: UpdateGateOverlay(
+                      child: child ?? const SizedBox.shrink(),
+                    ),
+                  ),
+                  home: const SplashScreen(),
+                  onGenerateRoute: generateAppRoute,
                 ),
-                home: const SplashScreen(),
-                onGenerateRoute: generateAppRoute,
               );
             },
           ),

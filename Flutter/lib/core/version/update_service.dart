@@ -33,16 +33,48 @@ class UpdateService {
 
   bool _isDialogShowing = false;
   Future<void>? _startupCheck;
+  Future<void>? _checkInFlight;
+  final ValueNotifier<AppVersionResponse?> _mandatoryUpdate =
+      ValueNotifier<AppVersionResponse?>(null);
+
+  ValueListenable<AppVersionResponse?> get mandatoryUpdate => _mandatoryUpdate;
+
+  Widget buildUpdateDialog(
+    AppVersionResponse versionInfo, {
+    required bool mandatory,
+  }) {
+    return UpdateDialog(
+      versionInfo: versionInfo,
+      mandatory: mandatory,
+      downloader: _downloader,
+      verifier: _verifier,
+      installer: _installer,
+    );
+  }
 
   Future<void> checkVersionOnStartup(BuildContext context) {
     if (kIsWeb) return Future.value();
-    return _startupCheck ??= _checkVersion(context);
+    return _startupCheck ??= _startCheck(context);
   }
 
   Future<void> checkVersion(BuildContext context,
       {bool showNoUpdateToast = false}) {
-    if (kIsWeb) return Future.value();
-    return _checkVersion(context, showNoUpdateToast: showNoUpdateToast);
+    if (kIsWeb || _isDialogShowing) return Future.value();
+    return _startCheck(context, showNoUpdateToast: showNoUpdateToast);
+  }
+
+  Future<void> _startCheck(BuildContext context,
+      {bool showNoUpdateToast = false}) {
+    final active = _checkInFlight;
+    if (active != null) return active;
+
+    late final Future<void> check;
+    check = _checkVersion(context, showNoUpdateToast: showNoUpdateToast)
+        .whenComplete(() {
+      if (identical(_checkInFlight, check)) _checkInFlight = null;
+    });
+    _checkInFlight = check;
+    return check;
   }
 
   Future<void> _checkVersion(BuildContext context,
@@ -99,7 +131,16 @@ class UpdateService {
     final bool mandatory =
         versionInfo.forceUpdate || localBuild < versionInfo.minBuild;
 
-    if (context.mounted) {
+    if (mandatory) {
+      if (_isDialogShowing) return;
+      _isDialogShowing = true;
+      _mandatoryUpdate.value = versionInfo;
+      // Mandatory updates are only cleared by installing and relaunching.
+      await Completer<void>().future;
+      return;
+    }
+
+    if (context.mounted && !_isDialogShowing) {
       await _showUpdateDialog(context, versionInfo, mandatory);
     }
   }
@@ -117,18 +158,14 @@ class UpdateService {
   ) async {
     _isDialogShowing = true;
 
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: !mandatory,
-      builder: (context) => UpdateDialog(
-        versionInfo: versionInfo,
-        mandatory: mandatory,
-        downloader: _downloader,
-        verifier: _verifier,
-        installer: _installer,
-      ),
-    );
-    if (!mandatory) {
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: !mandatory,
+        builder: (context) =>
+            buildUpdateDialog(versionInfo, mandatory: mandatory),
+      );
+    } finally {
       _isDialogShowing = false;
     }
   }

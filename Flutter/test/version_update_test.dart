@@ -196,21 +196,27 @@ Future<void> _pumpSplashApp(
         ChangeNotifierProvider<PartnerState>.value(value: partner),
         ChangeNotifierProvider<ProfileState>.value(value: profile),
       ],
-      child: MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: const Locale('en'),
-        home: const SplashScreen(),
-        routes: {
-          AppRoutes.login: (_) => const Scaffold(body: Text('login-route')),
-          AppRoutes.partner: (_) => const Scaffold(body: Text('partner-route')),
-          AppRoutes.onboardingProfile: (_) =>
-              const Scaffold(body: Text('onboarding-profile-route')),
-          AppRoutes.onboardingCouple: (_) =>
-              const Scaffold(body: Text('onboarding-couple-route')),
-          AppRoutes.mainShell: (_) =>
-              const Scaffold(body: Text('main-shell-route')),
-        },
+      child: UpdateGateHost(
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+          builder: (context, child) => UpdateGateOverlay(
+            child: child ?? const SizedBox.shrink(),
+          ),
+          home: const SplashScreen(),
+          routes: {
+            AppRoutes.login: (_) => const Scaffold(body: Text('login-route')),
+            AppRoutes.partner: (_) =>
+                const Scaffold(body: Text('partner-route')),
+            AppRoutes.onboardingProfile: (_) =>
+                const Scaffold(body: Text('onboarding-profile-route')),
+            AppRoutes.onboardingCouple: (_) =>
+                const Scaffold(body: Text('onboarding-couple-route')),
+            AppRoutes.mainShell: (_) =>
+                const Scaffold(body: Text('main-shell-route')),
+          },
+        ),
       ),
     ),
   );
@@ -281,6 +287,7 @@ void main() {
     String localVersion = '1.0.0',
     bool showNoUpdateToast = false,
     ApkDownloader? downloader,
+    UpdateService? serviceOverride,
   }) async {
     PackageInfo.setMockInitialValues(
       appName: 'JustUS',
@@ -292,39 +299,47 @@ void main() {
 
     repo = _FakeVersionRepository(result);
     installer = _RecordingApkInstaller();
-    service = UpdateService(
-      repository: repo,
-      installer: installer,
-      downloader: downloader ??
-          ApkDownloader(
-            client: _FakeApkClient(
-              (_) async => http.StreamedResponse(
-                Stream.value(const [1, 2, 3]),
-                200,
-                contentLength: 3,
-              ),
-            ),
-            getTemporaryDirectory: () async => tempDir,
-          ),
-    );
+    service = serviceOverride ??
+        UpdateService(
+            repository: repo,
+            installer: installer,
+            downloader: downloader ??
+                ApkDownloader(
+                  client: _FakeApkClient(
+                    (_) async => http.StreamedResponse(
+                      Stream.value(const [1, 2, 3]),
+                      200,
+                      contentLength: 3,
+                    ),
+                  ),
+                  getTemporaryDirectory: () async => tempDir,
+                ));
 
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: const Locale('en'),
-        home: Scaffold(
-          body: Builder(
-            builder: (context) {
-              checkContext = context;
-              return TextButton(
-                onPressed: () => service.checkVersion(
-                  context,
-                  showNoUpdateToast: showNoUpdateToast,
-                ),
-                child: const Text('check'),
-              );
-            },
+      Provider<UpdateService>.value(
+        value: service,
+        child: UpdateGateHost(
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            builder: (context, child) => UpdateGateOverlay(
+              child: child ?? const SizedBox.shrink(),
+            ),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  checkContext = context;
+                  return TextButton(
+                    onPressed: () => service.checkVersion(
+                      context,
+                      showNoUpdateToast: showNoUpdateToast,
+                    ),
+                    child: const Text('check'),
+                  );
+                },
+              ),
+            ),
           ),
         ),
       ),
@@ -2020,6 +2035,110 @@ void main() {
       expect(find.text('login-route'), findsOneWidget);
     });
 
+    testWidgets(
+        'startup and manual checks share one in-flight request and one dialog',
+        (tester) async {
+      final gatedRepo = _GatedVersionRepository();
+      final gatedService = UpdateService(repository: gatedRepo);
+      await pumpCheck(
+        tester,
+        result: Success(_version(build: 20, minBuild: 5)),
+        localBuild: '10',
+        serviceOverride: gatedService,
+      );
+
+      final startup = gatedService.checkVersionOnStartup(checkContext);
+      final manual = gatedService.checkVersion(
+        checkContext,
+        showNoUpdateToast: true,
+      );
+      await tester.pump();
+      expect(gatedRepo.checkAppVersionCalls, 1);
+
+      gatedRepo.gate.complete(Success(_version(build: 20, minBuild: 5)));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VPDialog), findsOneWidget);
+      expect(gatedRepo.checkAppVersionCalls, 1);
+
+      await tester.tap(find.text('Later'));
+      await tester.pumpAndSettle();
+      await startup;
+      await manual;
+
+      expect(find.byType(VPDialog), findsNothing);
+      expect(gatedRepo.checkAppVersionCalls, 1);
+    });
+
+    testWidgets('a mandatory startup gate blocks routes, back and barrier',
+        (tester) async {
+      PackageInfo.setMockInitialValues(
+        appName: 'JustUS',
+        packageName: 'com.fezze.justus',
+        version: '1.0.0',
+        buildNumber: '10',
+        buildSignature: '',
+      );
+      final repo = _FakeVersionRepository(
+        Success(_version(build: 20, minBuild: 15)),
+      );
+      final service = UpdateService(repository: repo);
+      final partnershipRepo =
+          _FakePartnershipRepository(Success(PartnershipResponse(success: true)));
+      final userRepo = _FakeUserRepository(Success(User(id: 42)));
+      final auth = _NoopInitAuthState(
+        partnershipRepo: partnershipRepo,
+        userRepo: userRepo,
+      );
+
+      await _pumpSplashApp(
+        tester,
+        service: service,
+        auth: auth,
+        partner: PartnerState(repository: partnershipRepo),
+        profile: ProfileState(
+          partnershipRepo: partnershipRepo,
+          userRepo: userRepo,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(VPDialog), findsOneWidget);
+      expect(find.text('Later'), findsNothing);
+      expect(find.byType(SplashScreen), findsOneWidget);
+      expect(find.text('login-route'), findsNothing);
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(VPDialog), findsOneWidget);
+      expect(find.byType(SplashScreen), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(VPDialog), findsOneWidget);
+      expect(find.byType(SplashScreen), findsOneWidget);
+
+      final navigator = Navigator.of(tester.element(find.byType(SplashScreen)));
+      for (final route in [
+        AppRoutes.login,
+        AppRoutes.partner,
+        AppRoutes.onboardingProfile,
+        AppRoutes.onboardingCouple,
+        AppRoutes.mainShell,
+      ]) {
+        unawaited(navigator.pushReplacementNamed(route));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(VPDialog), findsOneWidget, reason: route);
+        expect(find.text('Later'), findsNothing, reason: route);
+
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(VPDialog), findsOneWidget, reason: route);
+      }
+    });
+
     testWidgets('repeated startup calls share one in-flight check',
         (tester) async {
       await pumpCheck(
@@ -2088,6 +2207,8 @@ void main() {
             'Provider<UpdateService>(create: (_) => UpdateService())'),
         isTrue,
       );
+      expect(source.contains('UpdateGateHost('), isTrue);
+      expect(source.contains('UpdateGateOverlay('), isTrue);
     });
 
     test('the profile manual check uses the shared coordinator with feedback',

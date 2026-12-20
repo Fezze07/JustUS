@@ -144,6 +144,7 @@ export 'package:justus/shared/widgets/tab_screen.dart';
 export 'package:justus/core/theme/theme_provider.dart';
 export 'package:justus/core/realtime/trailing_edge_debounce.dart';
 export 'package:justus/core/version/update_dialog.dart';
+export 'package:justus/core/version/update_gate.dart';
 export 'package:justus/core/version/update_service.dart';
 export 'package:justus/core/error_handling/user_feedback_dialog.dart';
 export 'package:justus/features/settings/user_repository.dart';
