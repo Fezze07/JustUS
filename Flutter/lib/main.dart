@@ -161,35 +161,38 @@ class JustUsApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => DriveState()),
         ChangeNotifierProvider(create: (_) => ProfileState()),
       ],
-      child: RealtimeSyncScope(
-        child: Selector2<LanguageProvider, ThemeProvider, _AppThemeData>(
-          selector: (_, lp, tp) => _AppThemeData(
-            locale: lp.locale,
-            themeMode: tp.mode,
+      child: PostAuthNavigationCoordinator(
+        builder: (context, navigationObserver) => RealtimeSyncScope(
+          child: Selector2<LanguageProvider, ThemeProvider, _AppThemeData>(
+            selector: (_, lp, tp) => _AppThemeData(
+              locale: lp.locale,
+              themeMode: tp.mode,
+            ),
+            builder: (context, data, _) {
+              return MaterialApp(
+                onGenerateTitle: (context) => context.loc.appTitle,
+                debugShowCheckedModeBanner: false,
+                navigatorKey: ErrorHandler.navigatorKey,
+                navigatorObservers: [
+                  navigationObserver,
+                  if (analytics != null)
+                    FirebaseAnalyticsObserver(analytics: analytics!),
+                ],
+                themeMode: data.themeMode,
+                locale: data.locale,
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: LanguageHelper.localizationsDelegates,
+                localeResolutionCallback: LanguageHelper.localeResolutionCallback,
+                theme: AppTheme.light,
+                darkTheme: AppTheme.dark,
+                builder: (context, child) => AuthMessageHost(
+                  child: child ?? const SizedBox.shrink(),
+                ),
+                home: const SplashScreen(),
+                onGenerateRoute: generateAppRoute,
+              );
+            },
           ),
-          builder: (context, data, _) {
-            return MaterialApp(
-              onGenerateTitle: (context) => context.loc.appTitle,
-              debugShowCheckedModeBanner: false,
-              navigatorKey: ErrorHandler.navigatorKey,
-              navigatorObservers: [
-                if (analytics != null)
-                  FirebaseAnalyticsObserver(analytics: analytics!),
-              ],
-              themeMode: data.themeMode,
-              locale: data.locale,
-              supportedLocales: AppLocalizations.supportedLocales,
-              localizationsDelegates: LanguageHelper.localizationsDelegates,
-              localeResolutionCallback: LanguageHelper.localeResolutionCallback,
-              theme: AppTheme.light,
-              darkTheme: AppTheme.dark,
-              builder: (context, child) => AuthMessageHost(
-                child: child ?? const SizedBox.shrink(),
-              ),
-              home: const SplashScreen(),
-              onGenerateRoute: generateAppRoute,
-            );
-          },
         ),
       ),
     );

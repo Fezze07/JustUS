@@ -19,6 +19,7 @@ export 'package:justus/core/localization/generated/app_localizations_it.dart';
 export 'package:justus/core/theme/app_palette.dart';
 export 'package:justus/core/theme/app_radius.dart';
 export 'package:justus/core/navigation/app_routes.dart';
+export 'package:justus/core/navigation/post_auth_navigation_coordinator.dart';
 export 'package:justus/core/theme/app_theme.dart';
 export 'package:justus/core/theme/app_typography.dart';
 export 'package:justus/features/auth/auth_models.dart';

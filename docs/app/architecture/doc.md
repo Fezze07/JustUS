@@ -58,16 +58,18 @@ MultiProvider(
   ChangeNotifierProvider(GameState)
   ChangeNotifierProvider(DriveState)
   ChangeNotifierProvider(ProfileState)
-  child: RealtimeSyncScope(
-    child: Selector2<LanguageProvider, ThemeProvider, _AppThemeData>(
-      MaterialApp(
-        navigatorKey: ErrorHandler.navigatorKey,
-        navigatorObservers: [FirebaseAnalyticsObserver?],
-        themeMode / locale / supportedLocales / localizationsDelegates,
-        theme: AppTheme.light, darkTheme: AppTheme.dark,
-        home: SplashScreen(),
-        onGenerateRoute: generateAppRoute, // AppRoutes -> screen table
-      )))
+  child: PostAuthNavigationCoordinator(
+    builder: (context, navigationObserver) => RealtimeSyncScope(
+      child: Selector2<LanguageProvider, ThemeProvider, _AppThemeData>(
+        MaterialApp(
+          navigatorKey: ErrorHandler.navigatorKey,
+          navigatorObservers: [navigationObserver, FirebaseAnalyticsObserver?],
+          themeMode / locale / supportedLocales / localizationsDelegates,
+          theme: AppTheme.light, darkTheme: AppTheme.dark,
+          home: SplashScreen(),
+          onGenerateRoute: generateAppRoute, // AppRoutes -> screen table
+        )))
+  )
 )
 ```
 
@@ -86,6 +88,8 @@ All ten providers are created **eagerly at startup**, regardless of which screen
   2. Destination is resolved by `AuthNavigationUtils.determinePostAuthRouteName`: not logged in -> `AppRoutes.login`; logged in with no accepted partnership -> `AppRoutes.partner`; accepted partnership with `profileOnboardingCompletedAt == null` -> `AppRoutes.onboardingProfile`; own couple timestamp `null` (selected from `userIdA`/`userIdB`) -> `AppRoutes.onboardingCouple`; otherwise `AppRoutes.mainShell`. The screen resolves the route name this way and calls `Navigator.pushReplacementNamed`.
 
 `LoginScreen` (`lib/features/auth/screens/login_screen.dart`), `ResetPasswordScreen` and `PartnerScreen` completion paths (`lib/features/partnership/screens/partner_screen.dart`: invitation accept, existing-partner card tap, cancellation restore/decline) resolve the same post-auth destination; routing fetch errors are reported via `ErrorHandler.handle` and fall back through `AuthNavigationUtils.fallbackPostAuthRouteName` without routing to onboarding.
+
+`PostAuthNavigationCoordinator` (`lib/core/navigation/post_auth_navigation_coordinator.dart`) wraps `RealtimeSyncScope`/`MaterialApp` with a `PostAuthNavigationObserver` and listens to `AuthState`/`PartnerState`. When the Realtime partnership refresh makes the pair accepted while `/partner` is the current route (e.g. partner B accepted while A is online), it detects the transition edge and runs the same `AuthNavigationUtils.determinePostAuthRouteName` resolver, falling back via `ErrorHandler.handle` + `fallbackPostAuthRouteName` on fetch errors. `PostAuthNavigationGuard` serializes attempts with `PartnerScreen`, current-route idempotence skips duplicate navigations, and repeated accepted events are ignored.
 
 `RegisterScreen` (`lib/features/auth/screens/register_screen.dart`): on success it shows a "confirm your email" dialog and returns to Login (email verification is mandatory).
 
@@ -521,6 +525,7 @@ Flutter test files live in `Flutter/test/` and use `mocktail`:
 | `partner_screen_test.dart` | `PartnerScreen` cancellation UI: requester waiting/restore, partner decline, accept confirm/end, lost accept response and failed accept; signed-out presentation case |
 | `partner_screen_production_test.dart` | `PartnerScreen` startup through real `AuthState`/`ProfileState`/`PartnerState`: authenticated load of profile, partner, invitations and partnership; signed-out session issues no private request and keeps no stored identity |
 | `partner_screen_routing_test.dart` | `PartnerScreen` completion paths through the central resolver: invitation accept, existing-partner card, requester restore and partner decline land on personal or couple onboarding when incomplete and `MainShell` only when complete; resolver fetch error falls back without onboarding |
+| `post_auth_navigation_coordinator_test.dart` | Root `PostAuthNavigationCoordinator` on `/partner`: simulated accepted Realtime refresh routes once to Personal/Couple Onboarding when incomplete and `MainShell` only when complete; repeated accepted events and in-flight resolves add no duplicate route; resolver fetch error falls back without onboarding; local `PartnerScreen` acceptance with the coordinator mounted navigates once |
 | `partner_state_test.dart` | Partner state management, including cancellation fetch, requested-by-me/partner states, lost accept response vs expiry, and the `ErrorHandler.navigatorKey` redirect from a pushed route |
 | `partnership_cancellation_test.dart` | `PartnershipCancellation.fromJson`, the four repository cancellation calls (RPC names/params, signed backend endpoint, null read mapping), and push-once behaviour |
 | `profile_screen_test.dart` | `ProfileScreen` presentation: version from platform, avatar picker options, couple-emoji picker and shared header, cancellation entry hidden without a partner, confirm dialog, success navigation, cooldown stays, logout button wrapping. Profile photo flow: picking a photo opens the crop screen with no upload yet, confirming uploads the 512x512 cropped PNG (not the picked file) and deletes the temp crop, cancelling uploads nothing, and the picker is called without a resize. Notification toggle: permission-gated enable/deny through the shared flow, repeat toggle reusing granted permission, cooldown, rollback and `Retry-After` behavior |

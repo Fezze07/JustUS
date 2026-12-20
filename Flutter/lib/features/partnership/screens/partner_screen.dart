@@ -37,17 +37,24 @@ class _PartnerScreenState extends State<PartnerScreen>
     });
   }
 
-  Future<void> _navigateToPostAuthDestination() async {
-    String routeName;
-    try {
-      routeName = await AuthNavigationUtils.determinePostAuthRouteName(context);
-    } catch (e, st) {
-      if (!mounted) return;
-      ErrorHandler.handle(e, context: context, stackTrace: st);
-      routeName = AuthNavigationUtils.fallbackPostAuthRouteName(context);
-    }
-    if (!mounted) return;
-    unawaited(Navigator.pushReplacementNamed(context, routeName));
+  Future<void> _navigateToPostAuthDestination() {
+    return PostAuthNavigationGuard.run(() async {
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      String routeName;
+      try {
+        routeName = await AuthNavigationUtils.determinePostAuthRouteName(
+          context,
+        );
+      } catch (e, st) {
+        if (!mounted) return;
+        ErrorHandler.handle(e, context: context, stackTrace: st);
+        if (!mounted) return;
+        routeName = AuthNavigationUtils.fallbackPostAuthRouteName(context);
+      }
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      if (ModalRoute.of(context)?.settings.name == routeName) return;
+      unawaited(Navigator.pushReplacementNamed(context, routeName));
+    });
   }
 
   @override
