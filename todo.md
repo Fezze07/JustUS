@@ -363,7 +363,7 @@
 - **Acceptance**: all three buttons navigate to MainShell with indices 4, 2 and 0 respectively and render the matching tab; title/button labels match; no onboarding-success timestamp/column is introduced; widget tests cover screen and destinations.
 
 ### 45.29 Add Flutter unit tests for onboarding models, repositories and state (🟠 HIGH)
-- [ ] **Status: OPEN**
+- [x] **Status: ✅ ALREADY CLEAN (verified 2026-12-20)**
 - **Sources**: `onboarding_implementations.md` §11 (Personal, Couple, Database client behavior), §12 (item 45.14).
 - **Files**: new/extended tests under `Flutter/test/` for `User`, `PartnershipResponse`, `UserRepository`, `PartnershipRepository`, `ProfileState`.
 - **Dependencies**: 45.10–45.16.
