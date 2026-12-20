@@ -204,9 +204,12 @@ void main() {
       await tester.tap(find.byType(VPButton));
       await _pumpFrames(tester);
 
-      // Login lookup failed first, the route-time lookup then succeeded.
-      expect(repo.served, hasLength(2));
+      // Login lookup failed first, the route-time resolver lookup then
+      // succeeded, and the guarded MainShell entry re-resolved to MainShell.
+      expect(repo.served, hasLength(3));
       expect(repo.served.first, isA<NetworkError<PartnershipResponse>>());
+      expect(repo.served[1], isA<Success<PartnershipResponse>>());
+      expect(repo.served[2], isA<Success<PartnershipResponse>>());
       expect(authState.isLoggedIn, isTrue);
       expect(authState.hasPartner, isTrue);
       expect(authState.partnerId, 77);

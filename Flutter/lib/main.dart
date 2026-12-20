@@ -110,7 +110,7 @@ Route<dynamic>? generateAppRoute(RouteSettings settings) {
     final tab = settings.arguments is int
         ? settings.arguments as int
         : int.tryParse(settings.arguments?.toString() ?? '');
-    if (tab != null) builder = (_) => MainShell(initialTab: tab);
+    builder = (_) => MainShellEntryGuard(initialTab: tab ?? 0);
   }
   if (settings.name == AppRoutes.driveItem) {
     final id = settings.arguments is int

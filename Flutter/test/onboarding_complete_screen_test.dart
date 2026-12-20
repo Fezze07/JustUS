@@ -41,6 +41,32 @@ class _NoopProfileState extends ProfileState {
 
   @override
   String get coupleEmojis => '❤️';
+
+  @override
+  Future<ResultWrapper<User>> fetchProfileForRouting() async => Success(
+        User(
+          id: 1,
+          displayName: 'Me',
+          profileOnboardingCompletedAt: DateTime.utc(2026, 1, 2),
+        ),
+      );
+}
+
+class _CompletedPartnerState extends PartnerState {
+  @override
+  Future<ResultWrapper<PartnershipResponse>> fetchPartnershipForRouting() async =>
+      Success(
+        PartnershipResponse(
+          success: true,
+          partnershipId: 5,
+          status: 'accepted',
+          partner: User(id: 7, displayName: 'Alex'),
+          userIdA: 1,
+          userIdB: 7,
+          coupleOnboardingUser1CompletedAt: DateTime.utc(2026, 1, 2),
+          coupleOnboardingUser2CompletedAt: DateTime.utc(2026, 1, 2),
+        ),
+      );
 }
 
 class _NoopDriveState extends DriveState {
@@ -73,7 +99,9 @@ Future<void> _pumpSuccessScreen(WidgetTester tester) async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider<AuthState>.value(value: auth),
-        ChangeNotifierProvider<PartnerState>(create: (_) => PartnerState()),
+        ChangeNotifierProvider<PartnerState>(
+          create: (_) => _CompletedPartnerState(),
+        ),
         ChangeNotifierProvider<ProfileState>(
           create: (_) => _NoopProfileState(),
         ),

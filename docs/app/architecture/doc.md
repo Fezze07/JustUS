@@ -89,6 +89,8 @@ All ten providers are created **eagerly at startup**, regardless of which screen
 
 `LoginScreen` (`lib/features/auth/screens/login_screen.dart`), `ResetPasswordScreen` and `PartnerScreen` completion paths (`lib/features/partnership/screens/partner_screen.dart`: invitation accept, existing-partner card tap, cancellation restore/decline) resolve the same post-auth destination; routing fetch errors are reported via `ErrorHandler.handle` and fall back through `AuthNavigationUtils.fallbackPostAuthRouteName` without routing to onboarding.
 
+The `/main` route builds `MainShellEntryGuard` (`lib/core/navigation/main_shell_entry_guard.dart`) instead of `MainShell` directly: it re-runs `AuthNavigationUtils.determinePostAuthRouteName` on entry, replaces `/main` with the resolved onboarding/login/partner route when needed, renders `MainShell` (preserving `initialTab`) when the target is `/main` or already current so it cannot loop, and on resolver errors reports via `ErrorHandler.handle` then falls back through `fallbackPostAuthRouteName` (never onboarding).
+
 `PostAuthNavigationCoordinator` (`lib/core/navigation/post_auth_navigation_coordinator.dart`) wraps `RealtimeSyncScope`/`MaterialApp` with a `PostAuthNavigationObserver` and listens to `AuthState`/`PartnerState`. When the Realtime partnership refresh makes the pair accepted while `/partner` is the current route (e.g. partner B accepted while A is online), it detects the transition edge and runs the same `AuthNavigationUtils.determinePostAuthRouteName` resolver, falling back via `ErrorHandler.handle` + `fallbackPostAuthRouteName` on fetch errors. `PostAuthNavigationGuard` serializes attempts with `PartnerScreen`, current-route idempotence skips duplicate navigations, and repeated accepted events are ignored.
 
 `RegisterScreen` (`lib/features/auth/screens/register_screen.dart`): on success it shows a "confirm your email" dialog and returns to Login (email verification is mandatory).
@@ -103,7 +105,7 @@ All ten providers are created **eagerly at startup**, regardless of which screen
 ### Failure behavior
 
 - `_checkAuth()` wraps `init()` in a `try/catch`; an exception (including the 8 s timeout) is logged via `AnsiLogger` and navigation still follows the same post-auth decision instead of forcing `LoginScreen`. Only a session state with no in-memory auth marker routes there, so a transient network failure no longer logs a still-valid user out. The timed-out `init()` future keeps running and still stores a late binding secret.
-- The resolver call is separately wrapped in `try/catch` by `SplashScreen`, `LoginScreen`, `ResetPasswordScreen` and `PartnerScreen`: a fetch failure or timeout is reported via `ErrorHandler.handle` and the caller navigates to `fallbackPostAuthRouteName` (never an onboarding route).
+- The resolver call is separately wrapped in `try/catch` by `SplashScreen`, `LoginScreen`, `ResetPasswordScreen`, `PartnerScreen` and `MainShellEntryGuard`: a fetch failure or timeout is reported via `ErrorHandler.handle` and the caller navigates to `fallbackPostAuthRouteName` (never an onboarding route).
 - `handleGlobal` defers UI to a post-frame callback specifically because it is invoked from build/error phases (see Error Handling).
 
 ### Can initialization run more than once?
@@ -236,7 +238,7 @@ gotrue's internal `_pendingRefreshes` map makes both sources share a single netw
 
 - **Root navigator key**: `ErrorHandler.navigatorKey` (global static). `CaptchaService` and the reauth dialog rely on it.
 - **Named routes** are the only route mechanism: `AppRoutes` declares the names and `generateAppRoute` maps them to screens (`/login`, `/register`, `/reset-password`, `/change-password`, `/localization`, `/partner`, `/onboarding/profile`, `/onboarding/couple`, `/onboarding/complete`, `/main`, `/drive/item`, `/`). Startup, login and reset-password resolve the destination through `AuthNavigationUtils` and push it by name; the reauth dialog uses `pushNamedAndRemoveUntil('/login', ...)`. Unknown names return `null`.
-- **`MainShell`** is reached by the `/main` name; it publishes `MainShellScope`, and descendants switch tabs with `MainShell.of(context)?.switchToTab(...)`. The `/main` route accepts an optional integer initial-tab argument that seeds `MainShell.initialTab`.
+- **`MainShell`** is reached by the `/main` name through `MainShellEntryGuard`, which reuses `AuthNavigationUtils` before rendering the shell; it publishes `MainShellScope`, and descendants switch tabs with `MainShell.of(context)?.switchToTab(...)`. The `/main` route accepts an optional integer initial-tab argument that seeds `MainShell.initialTab` once the guard allows entry.
 
 ### MainShell - 7-tab IndexedStack
 
@@ -523,6 +525,7 @@ Flutter test files live in `Flutter/test/` and use `mocktail`:
 | `mood_screen_test.dart` | Mood screen rendering |
 | `mood_state_test.dart` | Mood state management |
 | `partner_screen_test.dart` | `PartnerScreen` cancellation UI: requester waiting/restore, partner decline, accept confirm/end, lost accept response and failed accept; signed-out presentation case |
+| `main_shell_entry_guard_test.dart` | Direct `/main` entry through `generateAppRoute`: logged out -> Login, no accepted partnership -> Partner, incomplete personal onboarding -> PersonalOnboardingScreen, incomplete own couple onboarding -> CoupleOnboardingScreen, complete onboarding -> MainShell with initial tab and no replacement, resolver fetch errors -> MainShell fallback without onboarding |
 | `partner_screen_production_test.dart` | `PartnerScreen` startup through real `AuthState`/`ProfileState`/`PartnerState`: authenticated load of profile, partner, invitations and partnership; signed-out session issues no private request and keeps no stored identity |
 | `partner_screen_routing_test.dart` | `PartnerScreen` completion paths through the central resolver: invitation accept, existing-partner card, requester restore and partner decline land on personal or couple onboarding when incomplete and `MainShell` only when complete; resolver fetch error falls back without onboarding |
 | `post_auth_navigation_coordinator_test.dart` | Root `PostAuthNavigationCoordinator` on `/partner`: simulated accepted Realtime refresh routes once to Personal/Couple Onboarding when incomplete and `MainShell` only when complete; repeated accepted events and in-flight resolves add no duplicate route; resolver fetch error falls back without onboarding; local `PartnerScreen` acceptance with the coordinator mounted navigates once |
