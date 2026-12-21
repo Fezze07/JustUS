@@ -192,12 +192,12 @@ This document provides a technical specification and analysis of all **Supabase-
 ### `partnership_complete_onboarding(p_partnership_id integer, p_couple_emojis text, p_anniversary_date date)`
 * **SQL Source:** `supabase/schemas/public/functions/partnership_complete_onboarding.sql`
 * **Purpose:** Atomically saves the shared couple emojis and anniversary date and records the calling member's individual couple onboarding confirmation.
-* **Security Context:** `SECURITY INVOKER`, `SET search_path TO 'public'`; RLS keeps every `UPDATE` scoped to the two members.
-  - **Execution Grants:** Revoked from `PUBLIC`, `anon`. Granted to `authenticated`, `postgres`, `service_role`.
+* **Security Context:** `SECURITY INVOKER`, `SET search_path TO 'public'`; the internal emoji/anniversary RPCs still run with the caller's RLS and column-level `UPDATE` grants, while the final timestamp write runs through `private.partnership_stamp_onboarding(p_partnership_id)`.
+  - **Execution Grants:** Revoked from `PUBLIC`, `anon`. Granted to `authenticated`, `postgres`, `service_role`. The helper is `SECURITY DEFINER`, `SET search_path = public`, revoked from `PUBLIC`/`anon`, and granted to `authenticated`, `postgres`, `service_role` (`private` schema `USAGE` to `authenticated`/`service_role`).
 * **Inputs:** `p_partnership_id` (`integer`), `p_couple_emojis` (`text`), `p_anniversary_date` (`date`).
 * **Outputs:** `void`.
-* **Tables Touched:** `public.partnerships` (SELECT, UPDATE).
-* **Execution Conditions:** Resolves the caller with `public.user_current_id()`; a null id raises `API-VALIDATION-003` / SQLSTATE `42501`. Requires an accepted partnership containing the caller; otherwise raises `API-VALIDATION-007` / SQLSTATE `42501`. Calls `public.partnership_update_couple_emojis(p_partnership_id, p_couple_emojis)` and `public.partnership_update_anniversary_date(p_partnership_id, p_anniversary_date)`, then sets `couple_onboarding_user_1_completed_at = COALESCE(existing, now())` when the caller is `user_id_1` or `couple_onboarding_user_2_completed_at = COALESCE(existing, now())` when `user_id_2`. The partner's timestamp, membership, status and cancellation fields are not written; failure in either internal call rolls back the whole statement (the `set_public_partnerships_updated_at` trigger still stamps `updated_at`).
+* **Tables Touched:** `public.partnerships` (SELECT, UPDATE via the two internal RPCs and the helper).
+* **Execution Conditions:** Resolves the caller with `public.user_current_id()`; a null id raises `API-VALIDATION-003` / SQLSTATE `42501`. Requires an accepted partnership containing the caller; otherwise raises `API-VALIDATION-007` / SQLSTATE `42501`. Calls `public.partnership_update_couple_emojis(p_partnership_id, p_couple_emojis)` and `public.partnership_update_anniversary_date(p_partnership_id, p_anniversary_date)`, then calls `private.partnership_stamp_onboarding(p_partnership_id)`, which re-validates the caller and accepted membership and sets only the caller's own timestamp (`couple_onboarding_user_1_completed_at` when `user_id_1`, or `couple_onboarding_user_2_completed_at` when `user_id_2`) via `COALESCE(existing, now())`. The partner's timestamp, membership, status and cancellation fields are not written; failure in either internal call or the helper rolls back the whole statement (the `set_public_partnerships_updated_at` trigger still stamps `updated_at`). Table-level `UPDATE` is revoked from client roles and the protected timestamps are outside the `authenticated` column `UPDATE` grant, so direct client `PATCH`es fail with `42501`.
 * **Caller:** `PartnershipRepository.completeCoupleOnboarding` (Flutter client, `authenticated`).
 * **Side Effects:** Emits `partnerships` UPDATEs consumed by realtime handlers.
 
@@ -260,7 +260,7 @@ This document provides a technical specification and analysis of all **Supabase-
 ### `profile_update_display_name(p_display_name text)`
 * **SQL Source:** `supabase/schemas/public/functions/profile_update_display_name.sql`
 * **Purpose:** Updates only the authenticated caller's `user_profiles.display_name`.
-* **Security Context:** `SECURITY INVOKER`, `SET search_path TO 'public'`; the existing `profiles_update_self` RLS policy keeps the update scoped to the caller's row.
+* **Security Context:** `SECURITY INVOKER`, `SET search_path TO 'public'`; the `profiles_update_self` RLS policy keeps the update scoped to the caller's row, and `authenticated` holds the column-level `UPDATE` grant on `display_name` (and `profile_pic_url`) with table-level `UPDATE` revoked.
   - **Execution Grants:** Revoked from `PUBLIC`, `anon`. Granted to `authenticated`, `postgres`, `service_role`.
 * **Inputs:** `p_display_name` (`text`).
 * **Outputs:** `void`.
@@ -274,12 +274,12 @@ This document provides a technical specification and analysis of all **Supabase-
 ### `profile_complete_onboarding(p_display_name text)`
 * **SQL Source:** `supabase/schemas/public/functions/profile_complete_onboarding.sql`
 * **Purpose:** Atomically completes the authenticated caller's personal onboarding by updating `user_profiles.display_name` and stamping `profile_onboarding_completed_at` on the same row.
-* **Security Context:** `SECURITY INVOKER`, `SET search_path TO 'public'`; relies on the existing `profiles_update_self` RLS policy for both writes.
-  - **Execution Grants:** Revoked from `PUBLIC`, `anon`. Granted to `authenticated`, `postgres`, `service_role`.
+* **Security Context:** `SECURITY INVOKER`, `SET search_path TO 'public'`; the display-name write runs through `public.profile_update_display_name` with the caller's RLS and column-level grant, then `private.profile_stamp_onboarding()` runs as a fixed-path `SECURITY DEFINER` helper for the timestamp write.
+  - **Execution Grants:** Revoked from `PUBLIC`, `anon`. Granted to `authenticated`, `postgres`, `service_role`. The helper is revoked from `PUBLIC`/`anon` and granted to `authenticated`, `postgres`, `service_role` (`private` schema `USAGE` to `authenticated`/`service_role`).
 * **Inputs:** `p_display_name` (`text`).
 * **Outputs:** `void`.
-* **Tables Touched:** `public.user_profiles` (UPDATE via `profile_update_display_name`, UPDATE for `profile_onboarding_completed_at`).
-* **Execution Conditions:** Calls `public.profile_update_display_name(p_display_name)`, which resolves the caller with `public.user_current_id()` and raises `API-VALIDATION-003` / SQLSTATE `42501` when null. Then resolves `user_current_id()` and sets `profile_onboarding_completed_at = COALESCE(profile_onboarding_completed_at, now())` where `user_id = caller` (missing profile row is a no-op). Both writes run in the caller's transaction, so a failure in either rolls back both; repeated completion preserves the original timestamp. No other profile attribute is written by the function (the table's `set_public_user_profiles_updated_at` trigger still stamps `updated_at`).
+* **Tables Touched:** `public.user_profiles` (UPDATE via `profile_update_display_name`, UPDATE via `private.profile_stamp_onboarding`).
+* **Execution Conditions:** Calls `public.profile_update_display_name(p_display_name)`, which resolves the caller with `public.user_current_id()` and raises `API-VALIDATION-003` / SQLSTATE `42501` when null. Then calls `private.profile_stamp_onboarding()`, which resolves `user_current_id()` (raising `API-VALIDATION-003` / `42501` when null) and sets `profile_onboarding_completed_at = COALESCE(profile_onboarding_completed_at, now())` where `user_id = caller` (missing profile row is a no-op). Both writes run in the caller's transaction, so a failure in either rolls back both; repeated completion preserves the original timestamp. No other profile attribute is written by the function (the table's `set_public_user_profiles_updated_at` trigger still stamps `updated_at`). Since `profile_onboarding_completed_at` is outside the client column `UPDATE` grant, direct client `UPDATE`s fail with `42501`.
 * **Caller:** none yet; granted to `authenticated` for personal onboarding completion.
 * **Side Effects:** Emits up to two `user_profiles` UPDATEs consumed by realtime handlers.
 

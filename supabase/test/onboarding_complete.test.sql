@@ -19,7 +19,9 @@
 --   * rejection of unresolved callers, strangers, pending/cancelled members,
 --     accepted non-members and anon;
 --   * full rollback when an internal update fails;
---   * restored, deleted and new partnership timestamp behaviour.
+--   * restored, deleted and new partnership timestamp behaviour;
+--   * direct client writes to the onboarding timestamps denied at the
+--     column-privilege layer while privileged roles keep access.
 -- =============================================================================
 
 BEGIN;
@@ -1237,6 +1239,183 @@ END $$;
 
 DROP TRIGGER test_onb_fail_partnership_timestamps ON public.partnerships;
 
+-- ---------------------------------------------------------------------------
+-- J. Onboarding timestamps are not client-writable columns
+-- ---------------------------------------------------------------------------
+-- J1. The column grants expose only the legitimate write columns, the
+--     timestamp-stamping helpers are SECURITY DEFINER with a fixed search_path,
+--     and privileged roles keep write access.
+DO $$
+DECLARE
+  v_state text;
+BEGIN
+  IF has_table_privilege('authenticated', 'public.user_profiles', 'UPDATE')
+     OR has_table_privilege('anon', 'public.user_profiles', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.partnerships', 'UPDATE')
+     OR has_table_privilege('anon', 'public.partnerships', 'UPDATE') THEN
+    RAISE EXCEPTION 'J1 failed: a client role still holds table-level UPDATE';
+  END IF;
+
+  IF has_column_privilege('authenticated', 'public.user_profiles', 'profile_onboarding_completed_at', 'UPDATE')
+     OR has_column_privilege('anon', 'public.user_profiles', 'profile_onboarding_completed_at', 'UPDATE') THEN
+    RAISE EXCEPTION 'J1 failed: profile_onboarding_completed_at is client-writable';
+  END IF;
+
+  IF has_column_privilege('authenticated', 'public.partnerships', 'couple_onboarding_user_1_completed_at', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.partnerships', 'couple_onboarding_user_2_completed_at', 'UPDATE')
+     OR has_column_privilege('anon', 'public.partnerships', 'couple_onboarding_user_1_completed_at', 'UPDATE')
+     OR has_column_privilege('anon', 'public.partnerships', 'couple_onboarding_user_2_completed_at', 'UPDATE') THEN
+    RAISE EXCEPTION 'J1 failed: a couple onboarding timestamp is client-writable';
+  END IF;
+
+  IF has_column_privilege('anon', 'public.user_profiles', 'display_name', 'UPDATE')
+     OR has_column_privilege('anon', 'public.partnerships', 'status', 'UPDATE') THEN
+    RAISE EXCEPTION 'J1 failed: anon still holds a column UPDATE grant';
+  END IF;
+
+  IF NOT has_column_privilege('authenticated', 'public.user_profiles', 'display_name', 'UPDATE')
+     OR NOT has_column_privilege('authenticated', 'public.user_profiles', 'profile_pic_url', 'UPDATE')
+     OR NOT has_column_privilege('authenticated', 'public.partnerships', 'couple_emojis', 'UPDATE')
+     OR NOT has_column_privilege('authenticated', 'public.partnerships', 'anniversary_date', 'UPDATE')
+     OR NOT has_column_privilege('authenticated', 'public.partnerships', 'status', 'UPDATE')
+     OR NOT has_column_privilege('authenticated', 'public.partnerships', 'cancel_requested_by', 'UPDATE')
+     OR NOT has_column_privilege('authenticated', 'public.partnerships', 'cancel_expires_at', 'UPDATE')
+     OR NOT has_column_privilege('authenticated', 'public.partnerships', 'cancel_declined_at', 'UPDATE') THEN
+    RAISE EXCEPTION 'J1 failed: a necessary client UPDATE column lost its grant';
+  END IF;
+
+  IF NOT has_column_privilege('service_role', 'public.user_profiles', 'profile_onboarding_completed_at', 'UPDATE')
+     OR NOT has_column_privilege('service_role', 'public.partnerships', 'couple_onboarding_user_1_completed_at', 'UPDATE')
+     OR NOT has_column_privilege('service_role', 'public.partnerships', 'couple_onboarding_user_2_completed_at', 'UPDATE')
+     OR NOT has_column_privilege('postgres', 'public.user_profiles', 'profile_onboarding_completed_at', 'UPDATE')
+     OR NOT has_column_privilege('postgres', 'public.partnerships', 'couple_onboarding_user_1_completed_at', 'UPDATE')
+     OR NOT has_column_privilege('postgres', 'public.partnerships', 'couple_onboarding_user_2_completed_at', 'UPDATE') THEN
+    RAISE EXCEPTION 'J1 failed: a privileged role lost UPDATE on an onboarding timestamp';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'private'
+       AND p.proname = 'profile_stamp_onboarding'
+       AND p.prosecdef
+       AND p.proconfig @> ARRAY['search_path=public']
+  ) OR NOT EXISTS (
+    SELECT 1
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'private'
+       AND p.proname = 'partnership_stamp_onboarding'
+       AND p.prosecdef
+       AND p.proconfig @> ARRAY['search_path=public']
+  ) THEN
+    RAISE EXCEPTION 'J1 failed: onboarding stamping helpers are not fixed-path SECURITY DEFINER';
+  END IF;
+
+  IF NOT has_function_privilege('authenticated', 'private.profile_stamp_onboarding()', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'private.partnership_stamp_onboarding(integer)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'private.profile_stamp_onboarding()', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'private.partnership_stamp_onboarding(integer)', 'EXECUTE')
+     OR has_function_privilege('anon', 'private.profile_stamp_onboarding()', 'EXECUTE')
+     OR has_function_privilege('anon', 'private.partnership_stamp_onboarding(integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'J1 failed: private stamping helper grants are wrong';
+  END IF;
+
+  IF NOT has_schema_privilege('service_role', 'private', 'USAGE')
+     OR NOT has_schema_privilege('authenticated', 'private', 'USAGE')
+     OR has_schema_privilege('anon', 'private', 'USAGE') THEN
+    RAISE EXCEPTION 'J1 failed: private schema USAGE grants are wrong';
+  END IF;
+END $$;
+
+-- J2. An authenticated user cannot stamp their own profile or another user's
+--     profile directly, even alongside an allowed column.
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000007012","role":"authenticated"}', true);
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000007012', true);
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.onb_expect_fail(
+  $q$UPDATE public.user_profiles SET profile_onboarding_completed_at = now() + interval '1 day' WHERE user_id = 9712$q$,
+  '42501', NULL::text, 'direct own profile onboarding timestamp'
+);
+SELECT pg_temp.onb_expect_fail(
+  $q$UPDATE public.user_profiles SET profile_onboarding_completed_at = now() WHERE user_id = 9713$q$,
+  '42501', NULL::text, 'direct other profile onboarding timestamp'
+);
+SELECT pg_temp.onb_expect_fail(
+  $q$UPDATE public.user_profiles SET display_name = 'Should Not Save', profile_onboarding_completed_at = now() WHERE user_id = 9712$q$,
+  '42501', NULL::text, 'mixed profile update including onboarding timestamp'
+);
+RESET ROLE;
+
+DO $$
+DECLARE
+  v_ts text;
+BEGIN
+  SELECT v INTO v_ts FROM onb_state WHERE k = 'profile_ts_9712';
+  IF (SELECT profile_onboarding_completed_at FROM public.user_profiles WHERE user_id = 9712)::text IS DISTINCT FROM v_ts
+     OR (SELECT display_name FROM public.user_profiles WHERE user_id = 9712) <> 'Onb Profile Completed'
+     OR (SELECT profile_onboarding_completed_at FROM public.user_profiles WHERE user_id = 9713)
+        IS DISTINCT FROM TIMESTAMPTZ '2025-01-15T10:00:00Z' THEN
+    RAISE EXCEPTION 'J2 failed: a denied direct profile update changed profile state';
+  END IF;
+END $$;
+
+-- J3. A member cannot stamp either partnership onboarding timestamp directly,
+--     including the partner's column or a mixed update with an allowed column.
+INSERT INTO onb_state
+SELECT 'partnership_9750_emojis', couple_emojis
+FROM public.partnerships WHERE id = 9750;
+
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000007002","role":"authenticated"}', true);
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000007002', true);
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.onb_expect_fail(
+  $q$UPDATE public.partnerships SET couple_onboarding_user_1_completed_at = now() WHERE id = 9750$q$,
+  '42501', NULL::text, 'partner sets user_1 onboarding timestamp'
+);
+SELECT pg_temp.onb_expect_fail(
+  $q$UPDATE public.partnerships SET couple_onboarding_user_2_completed_at = now() + interval '1 day' WHERE id = 9750$q$,
+  '42501', NULL::text, 'direct own couple onboarding timestamp'
+);
+SELECT pg_temp.onb_expect_fail(
+  $q$UPDATE public.partnerships SET couple_emojis = 'xx', couple_onboarding_user_1_completed_at = now() WHERE id = 9750$q$,
+  '42501', NULL::text, 'mixed partnership update including onboarding timestamp'
+);
+RESET ROLE;
+
+DO $$
+BEGIN
+  IF (SELECT couple_onboarding_user_1_completed_at FROM public.partnerships WHERE id = 9750)
+        IS DISTINCT FROM TIMESTAMPTZ '2019-01-01T00:00:00Z'
+     OR (SELECT couple_onboarding_user_2_completed_at FROM public.partnerships WHERE id = 9750)
+        IS DISTINCT FROM TIMESTAMPTZ '2020-01-01T00:00:00Z'
+     OR (SELECT couple_emojis FROM public.partnerships WHERE id = 9750)
+        IS DISTINCT FROM (SELECT v FROM onb_state WHERE k = 'partnership_9750_emojis') THEN
+    RAISE EXCEPTION 'J3 failed: a denied direct partnership update changed partnership state';
+  END IF;
+END $$;
+
+-- J4. service_role keeps its direct write path for the protected timestamps.
+SET LOCAL ROLE service_role;
+UPDATE public.partnerships
+   SET couple_onboarding_user_1_completed_at = TIMESTAMPTZ '2025-12-12T00:00:00Z'
+ WHERE id = 9756;
+UPDATE public.user_profiles
+   SET profile_onboarding_completed_at = TIMESTAMPTZ '2025-12-12T00:00:00Z'
+ WHERE user_id = 9712;
+RESET ROLE;
+
+DO $$
+BEGIN
+  IF (SELECT couple_onboarding_user_1_completed_at FROM public.partnerships WHERE id = 9756)
+        IS DISTINCT FROM TIMESTAMPTZ '2025-12-12T00:00:00Z'
+     OR (SELECT profile_onboarding_completed_at FROM public.user_profiles WHERE user_id = 9712)
+        IS DISTINCT FROM TIMESTAMPTZ '2025-12-12T00:00:00Z' THEN
+    RAISE EXCEPTION 'J4 failed: service_role could not update a protected onboarding timestamp';
+  END IF;
+END $$;
+
 -- Final fixture integrity before the rollback.
 DO $$
 BEGIN
@@ -1266,4 +1445,4 @@ END $$;
 
 ROLLBACK;
 
-SELECT 'onboarding-complete: passed (A schema+view shape, B profile RPCs+COALESCE+rollback, C rejections+composite dependencies, D emoji RPC, E anniversary RPC, F composite+timestamp isolation+COALESCE, G view fields, H restored/deleted/new partnership, I internal-update rollback)' AS result;
+SELECT 'onboarding-complete: passed (A schema+view shape, B profile RPCs+COALESCE+rollback, C rejections+composite dependencies, D emoji RPC, E anniversary RPC, F composite+timestamp isolation+COALESCE, G view fields, H restored/deleted/new partnership, I internal-update rollback, J protected timestamp column grants and privileged access)' AS result;

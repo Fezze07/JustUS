@@ -192,11 +192,11 @@ The Profile & Settings subsystem crosses all architectural layers:
 
 ### Tables
 - `public.users`: Holds core account details (`id`, `email`, `auth_id`, `created_at`).
-- `public.user_profiles`: Holds profile attributes (`user_id`, `display_name`, `profile_pic_url`, `partnership_code`, `profile_onboarding_completed_at`, `created_at`, `updated_at`).
+- `public.user_profiles`: Holds profile attributes (`user_id`, `display_name`, `profile_pic_url`, `partnership_code`, `profile_onboarding_completed_at`, `created_at`, `updated_at`). Table-level `UPDATE` is revoked from `anon`/`authenticated`; `authenticated` holds column-level `UPDATE` only on `display_name` and `profile_pic_url`, while `profile_onboarding_completed_at` is stamped only through the onboarding RPC's `SECURITY DEFINER` helper.
 
 ### Stored Procedures & RPCs
-- `profile_update_display_name(p_display_name text)`: `SECURITY INVOKER` RPC that updates only the authenticated caller's `user_profiles.display_name` (no-op if the profile row is missing; raises `API-VALIDATION-003` / SQLSTATE `42501` when the caller cannot be resolved). Revoked from `PUBLIC`/`anon`; granted to `authenticated`, `postgres`, `service_role`. Called by `UserRepository.updateDisplayName`.
-- `profile_complete_onboarding(p_display_name text)`: `SECURITY INVOKER` RPC that calls `profile_update_display_name(p_display_name)` and then sets `user_profiles.profile_onboarding_completed_at = COALESCE(profile_onboarding_completed_at, now())` on the caller's row in the same transaction, so failures leave no partial completion and repeated calls preserve the original timestamp. Revoked from `PUBLIC`/`anon`; granted to `authenticated`, `postgres`, `service_role`. Called by `UserRepository.completeProfileOnboarding` via `ProfileState.completeProfileOnboarding`.
+- `profile_update_display_name(p_display_name text)`: `SECURITY INVOKER` RPC that updates only the authenticated caller's `user_profiles.display_name` (no-op if the profile row is missing; raises `API-VALIDATION-003` / SQLSTATE `42501` when the caller cannot be resolved), using the self-update RLS policy and the `authenticated` column-level `UPDATE` grant. Revoked from `PUBLIC`/`anon`; granted to `authenticated`, `postgres`, `service_role`. Called by `UserRepository.updateDisplayName`.
+- `profile_complete_onboarding(p_display_name text)`: `SECURITY INVOKER` RPC that calls `profile_update_display_name(p_display_name)` and then calls `private.profile_stamp_onboarding()` (`SECURITY DEFINER`, fixed `search_path`, revoked from `PUBLIC`/`anon`) to set `user_profiles.profile_onboarding_completed_at = COALESCE(profile_onboarding_completed_at, now())` on the caller's row in the same transaction, so failures leave no partial completion, repeated calls preserve the original timestamp, and direct client updates to the timestamp fail with `42501`. Revoked from `PUBLIC`/`anon`; granted to `authenticated`, `postgres`, `service_role`. Called by `UserRepository.completeProfileOnboarding` via `ProfileState.completeProfileOnboarding`.
 - `debug_wipe_couple_data(p_user_id integer)`: Debug-only administrative stored procedure executing the per-couple data reset. It resolves the caller's `accepted` partnership, deletes that couple's shared rows and both members' user-scoped rows, and keeps the `partnerships` row; a caller with no accepted partnership clears only their own user-scoped rows. Pending/cancelled invitations are not a couple and are left untouched. Configured with `SECURITY DEFINER` and restricted execution rights (revoked from `PUBLIC`/`anon`/`authenticated`, granted to `postgres`/`service_role` only, invoked by the backend via `adminSupabase`).
 
 ---
@@ -359,7 +359,7 @@ The Profile & Settings subsystem crosses all architectural layers:
 ## Database Objects
 
 - `public.users`: User accounts table.
-- `public.user_profiles`: User profile metadata table (`user_id`, `display_name`, `profile_pic_url`, `partnership_code`, `profile_onboarding_completed_at`).
+- `public.user_profiles`: User profile metadata table (`user_id`, `display_name`, `profile_pic_url`, `partnership_code`, `profile_onboarding_completed_at`). Client `authenticated` may only `UPDATE` `display_name`/`profile_pic_url` (table-level `UPDATE` revoked; `profile_onboarding_completed_at` set only through the onboarding RPC's `private.profile_stamp_onboarding()` helper).
 - `debug_wipe_couple_data`: Stored procedure purging user domain records.
 
 ---

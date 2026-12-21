@@ -29,7 +29,7 @@
 --     restore, the service-role expiry path and every other update preserve
 --     it, so a client cannot clear or forge the cooldown;
 --   * a member may raw-`DELETE` only a `pending` row: an accepted or
---     cancelled row is left untouched, and `anon` holds no `DELETE`/`TRUNCATE`;
+--     cancelled row is left untouched, and `anon` holds no UPDATE/DELETE/TRUNCATE;
 --   * `partnership_request_cancel` performs the request for either member,
 --     rejects a non-member and an `anon` caller, and refuses a retry inside
 --     the 24h cooldown (`API-VALIDATION-013`);
@@ -240,7 +240,7 @@ BEGIN
   END IF;
 END $$;
 
--- A4. anon cannot request either.
+-- A4. anon cannot request either: it has no UPDATE privilege on partnerships.
 RESET request.jwt.claims;
 SET LOCAL ROLE anon;
 DO $$
@@ -253,8 +253,9 @@ BEGIN
            cancel_requested_by = 9101,
            cancel_expires_at = now() + interval '7 days'
      WHERE user_id_1 = 9101 AND user_id_2 = 9102$q$);
-  IF v_state IS NOT NULL THEN
-    RAISE EXCEPTION 'A4 failed: the anon update gave %, expected no error and no rows', v_state;
+  IF v_state IS DISTINCT FROM '42501' THEN
+    RAISE EXCEPTION 'A4 failed: the anon update gave %, expected 42501',
+      coalesce(v_state, 'no error (the update was attempted)');
   END IF;
 END $$;
 
@@ -1098,8 +1099,9 @@ RESET ROLE;
 DO $$
 BEGIN
   IF has_table_privilege('anon', 'public.partnerships', 'DELETE')
-     OR has_table_privilege('anon', 'public.partnerships', 'TRUNCATE') THEN
-    RAISE EXCEPTION 'B4 failed: anon still holds DELETE or TRUNCATE';
+     OR has_table_privilege('anon', 'public.partnerships', 'TRUNCATE')
+     OR has_table_privilege('anon', 'public.partnerships', 'UPDATE') THEN
+    RAISE EXCEPTION 'B4 failed: anon still holds DELETE, TRUNCATE or UPDATE';
   END IF;
 
   IF NOT has_table_privilege('authenticated', 'public.partnerships', 'DELETE') THEN
@@ -1724,4 +1726,4 @@ END $$;
 
 ROLLBACK;
 
-SELECT 'partnership-cancellation: passed (A request by either member, A RPC request by either member/non-member/anon/second request, A-post non-member/anon unchanged, B accepted/cancelled delete denied for both members, B pending delete works, B anon denied/no anon DELETE or TRUNCATE, C requester/partner revert via RPC, C partner decline timestamp, C raw PATCH cannot clear/forge it, C non-member denied raw/RPC, C revert of non-cancelled denied raw/RPC, C service-role revert keeps it, C requester restore keeps it, D cooldown blocks then allows, E tamper denied, E ordinary update allowed, G expiry reverts only expired, G expiry backend-only, K requester/partner read, K non-member empty, K lazy expiry, L push partner both ways/NULL/client denied, F requester cannot accept, F partner accepts and cascades, F expired accept rejected, J mood cascade, J mood_set partnership attach/null, J mood policy foreign/pending rejected, I paired recipient cannot accept a second request, I paired sender cannot be accepted by the recipient, I cancelled sender cannot start a new pairing, I paired/cancelled recipient cannot be invited, M auth.users delete cascade, final state)' AS result;
+SELECT 'partnership-cancellation: passed (A request by either member, A RPC request by either member/non-member/anon/second request, A-post non-member/anon unchanged, B accepted/cancelled delete denied for both members, B pending delete works, B anon denied/no anon UPDATE, DELETE or TRUNCATE, C requester/partner revert via RPC, C partner decline timestamp, C raw PATCH cannot clear/forge it, C non-member denied raw/RPC, C revert of non-cancelled denied raw/RPC, C service-role revert keeps it, C requester restore keeps it, D cooldown blocks then allows, E tamper denied, E ordinary update allowed, G expiry reverts only expired, G expiry backend-only, K requester/partner read, K non-member empty, K lazy expiry, L push partner both ways/NULL/client denied, F requester cannot accept, F partner accepts and cascades, F expired accept rejected, J mood cascade, J mood_set partnership attach/null, J mood policy foreign/pending rejected, I paired recipient cannot accept a second request, I paired sender cannot be accepted by the recipient, I cancelled sender cannot start a new pairing, I paired/cancelled recipient cannot be invited, M auth.users delete cascade, final state)' AS result;

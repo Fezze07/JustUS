@@ -38,3 +38,7 @@ CREATE POLICY "profiles_update_self" ON "public"."user_profiles"
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."user_profiles" TO "anon", "authenticated", "postgres", "service_role";
 
 REVOKE TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON TABLE "public"."user_profiles" FROM "anon", "authenticated";
+
+REVOKE UPDATE ON TABLE "public"."user_profiles" FROM "anon", "authenticated";
+
+GRANT UPDATE (display_name, profile_pic_url) ON TABLE "public"."user_profiles" TO "authenticated";

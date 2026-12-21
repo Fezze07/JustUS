@@ -91,6 +91,8 @@
     "public/functions/partnership_update_couple_emojis.sql",
     "public/functions/partnership_update_anniversary_date.sql",
     "public/functions/partnership_complete_onboarding.sql",
+    "private/functions/partnership_stamp_onboarding.sql",
+    "private/functions/profile_stamp_onboarding.sql",
     "_cluster/publications.sql"
   ],
   "profile": "supabase",
@@ -103,6 +105,8 @@
     "private/functions/current_profile_id.sql",
     "private/functions/is_related_user.sql",
     "private/functions/partnership_active_conflict.sql",
+    "private/functions/partnership_stamp_onboarding.sql",
+    "private/functions/profile_stamp_onboarding.sql",
     "private/schema.sql",
     "public/default_privileges.sql",
     "public/functions/debug_wipe_couple_data.sql",

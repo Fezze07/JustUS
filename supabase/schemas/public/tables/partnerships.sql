@@ -62,3 +62,7 @@ GRANT INSERT ON TABLE "public"."partnerships" TO "authenticated", "postgres", "s
 REVOKE DELETE, TRUNCATE ON TABLE "public"."partnerships" FROM "anon";
 
 REVOKE TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON TABLE "public"."partnerships" FROM "anon", "authenticated";
+
+REVOKE UPDATE ON TABLE "public"."partnerships" FROM "anon", "authenticated";
+
+GRANT UPDATE (status, anniversary_date, couple_emojis, cancel_requested_by, cancel_expires_at, cancel_declined_at) ON TABLE "public"."partnerships" TO "authenticated";

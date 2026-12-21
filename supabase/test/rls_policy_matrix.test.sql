@@ -1037,11 +1037,14 @@ END $$;
 --     These are the tables where RLS, not the grant layer, is the control:
 --     authenticated keeps the DML its policies expose (partnerships has no
 --     INSERT policy, user_profiles no DELETE policy, so those grants are not
---     required). anon keeps SELECT because its read path is RLS-filtered, not
---     privilege-denied. None of the client roles may hold TRUNCATE, REFERENCES,
---     TRIGGER or MAINTAIN: TRUNCATE bypasses RLS entirely, and none of the four
---     is used by any client flow. service_role/postgres keep the full set for
---     the backend, triggers and migrations.
+--     required). user_profiles and partnerships revoke table-level UPDATE and
+--     grant only the necessary columns to authenticated, so the onboarding
+--     timestamps are never client-writable. anon keeps SELECT because its read
+--     path is RLS-filtered, not privilege-denied, and holds no UPDATE. None of
+--     the client roles may hold TRUNCATE, REFERENCES, TRIGGER or MAINTAIN:
+--     TRUNCATE bypasses RLS entirely, and none of the four is used by any
+--     client flow. service_role/postgres keep the full set for the backend,
+--     triggers and migrations.
 -- ---------------------------------------------------------------------------
 DO $$
 DECLARE
@@ -1056,8 +1059,8 @@ BEGIN
       ('drive_item_reactions', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
       ('favorites',            ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
       ('game_answers',         ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
-      ('user_profiles',        ARRAY['SELECT', 'INSERT', 'UPDATE']),
-      ('partnerships',         ARRAY['SELECT', 'UPDATE', 'DELETE'])
+      ('user_profiles',        ARRAY['SELECT', 'INSERT']),
+      ('partnerships',         ARRAY['SELECT', 'DELETE'])
     ) AS t(tbl, wanted)
   LOOP
     FOREACH v_priv IN ARRAY r.wanted::text[]
@@ -1099,6 +1102,56 @@ BEGIN
   END IF;
 END $$;
 
+-- 15b: column-level UPDATE grants keep onboarding timestamps closed to clients.
+DO $$
+DECLARE
+  v_col text;
+  v_bad text := '';
+BEGIN
+  FOREACH v_col IN ARRAY ARRAY['display_name', 'profile_pic_url']
+  LOOP
+    IF NOT has_column_privilege('authenticated', 'public.user_profiles', v_col, 'UPDATE') THEN
+      v_bad := v_bad || 'user_profiles authenticated missing column UPDATE ' || v_col || ', ';
+    END IF;
+  END LOOP;
+
+  FOREACH v_col IN ARRAY ARRAY['status', 'anniversary_date', 'couple_emojis',
+                               'cancel_requested_by', 'cancel_expires_at',
+                               'cancel_declined_at']
+  LOOP
+    IF NOT has_column_privilege('authenticated', 'public.partnerships', v_col, 'UPDATE') THEN
+      v_bad := v_bad || 'partnerships authenticated missing column UPDATE ' || v_col || ', ';
+    END IF;
+  END LOOP;
+
+  IF has_column_privilege('authenticated', 'public.user_profiles', 'profile_onboarding_completed_at', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.partnerships', 'couple_onboarding_user_1_completed_at', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.partnerships', 'couple_onboarding_user_2_completed_at', 'UPDATE')
+     OR has_column_privilege('anon', 'public.user_profiles', 'profile_onboarding_completed_at', 'UPDATE')
+     OR has_column_privilege('anon', 'public.partnerships', 'couple_onboarding_user_1_completed_at', 'UPDATE')
+     OR has_column_privilege('anon', 'public.partnerships', 'couple_onboarding_user_2_completed_at', 'UPDATE') THEN
+    v_bad := v_bad || 'a client role can UPDATE an onboarding timestamp, ';
+  END IF;
+
+  IF has_column_privilege('anon', 'public.user_profiles', 'display_name', 'UPDATE')
+     OR has_column_privilege('anon', 'public.partnerships', 'status', 'UPDATE') THEN
+    v_bad := v_bad || 'anon still holds a column UPDATE grant, ';
+  END IF;
+
+  IF NOT has_column_privilege('service_role', 'public.user_profiles', 'profile_onboarding_completed_at', 'UPDATE')
+     OR NOT has_column_privilege('service_role', 'public.partnerships', 'couple_onboarding_user_1_completed_at', 'UPDATE')
+     OR NOT has_column_privilege('service_role', 'public.partnerships', 'couple_onboarding_user_2_completed_at', 'UPDATE')
+     OR NOT has_column_privilege('postgres', 'public.user_profiles', 'profile_onboarding_completed_at', 'UPDATE')
+     OR NOT has_column_privilege('postgres', 'public.partnerships', 'couple_onboarding_user_1_completed_at', 'UPDATE')
+     OR NOT has_column_privilege('postgres', 'public.partnerships', 'couple_onboarding_user_2_completed_at', 'UPDATE') THEN
+    v_bad := v_bad || 'privileged roles lost onboarding timestamp UPDATE, ';
+  END IF;
+
+  IF v_bad <> '' THEN
+    RAISE EXCEPTION '15 failed: column-scoped UPDATE grant mismatch: %', v_bad;
+  END IF;
+END $$;
+
 DROP FUNCTION public.rls_default_acl_probe_fn();
 DROP SEQUENCE public.rls_default_acl_probe_seq;
 DROP TABLE public.rls_default_acl_probe_table;
@@ -1106,4 +1159,4 @@ DROP SCHEMA rls_default_acl_probe CASCADE;
 
 ROLLBACK;
 
-SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only, 11 identity policies authenticated-only, 12 backend-only tables and sequence closed to clients, 13 read-only tables/views/sequence, 13b Drive views authenticated-only and security_invoker, 14 restrictive postgres defaults and platform supabase_admin baseline, 15 client-writable tables keep DML only)' AS result;
+SELECT 'rls-policy-matrix: passed (1 RLS enabled everywhere, 2 no policy-less tables, 3 every FOR ALL has WITH CHECK, 4 public catalogs allowlisted, 5 anon policies identity-gated, 6 service_role bypass, 7 partnerships DELETE is pending-only, 8 user_devices backend-only, 9 drive_items read-only, 10 game_questions/missyou/moods/emojis read-only, 11 identity policies authenticated-only, 12 backend-only tables and sequence closed to clients, 13 read-only tables/views/sequence, 13b Drive views authenticated-only and security_invoker, 14 restrictive postgres defaults and platform supabase_admin baseline, 15 client-writable tables keep DML only with column-scoped UPDATE)' AS result;

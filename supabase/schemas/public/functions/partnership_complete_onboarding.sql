@@ -31,20 +31,7 @@ BEGIN
   PERFORM public.partnership_update_couple_emojis(p_partnership_id, p_couple_emojis);
   PERFORM public.partnership_update_anniversary_date(p_partnership_id, p_anniversary_date);
 
-  UPDATE public.partnerships
-     SET couple_onboarding_user_1_completed_at = CASE
-           WHEN user_id_1 = v_caller_id
-             THEN COALESCE(couple_onboarding_user_1_completed_at, now())
-           ELSE couple_onboarding_user_1_completed_at
-         END,
-         couple_onboarding_user_2_completed_at = CASE
-           WHEN user_id_2 = v_caller_id
-             THEN COALESCE(couple_onboarding_user_2_completed_at, now())
-           ELSE couple_onboarding_user_2_completed_at
-         END
-   WHERE id = p_partnership_id
-     AND status = 'accepted'
-     AND (user_id_1 = v_caller_id OR user_id_2 = v_caller_id);
+  PERFORM private.partnership_stamp_onboarding(p_partnership_id);
 END;
 $function$;
 
