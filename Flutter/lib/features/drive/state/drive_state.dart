@@ -48,6 +48,7 @@ class DriveState extends BaseState {
 
   int? _selectedItemId;
   bool _isUploading = false;
+  final Set<Future<void>> _inFlightUploads = <Future<void>>{};
   bool _initialLoading = false;
   int _realtimeRefreshRevision = 0;
 
@@ -122,6 +123,16 @@ class DriveState extends BaseState {
     }
   }
 
+  bool containsItem(int id) => _mutations.contains(id);
+
+  /// Resolves once every local upload in flight has inserted its item or
+  /// failed.
+  Future<void> waitForInFlightUploads() async {
+    while (_inFlightUploads.isNotEmpty) {
+      await Future.wait(_inFlightUploads.toList());
+    }
+  }
+
   /// Shared tombstone path for realtime batches: removes the IDs from the
   /// drive and favorites lists, their persisted caches and the media cache.
   /// IDs received while a sync runs are buffered and drained by that sync.
@@ -153,23 +164,38 @@ class DriveState extends BaseState {
     _isUploading = true;
     notifyListeners();
 
+    final upload = _runUpload(
+      filePath: filePath,
+      type: type,
+      mimeType: mimeType,
+    );
+    _inFlightUploads.add(upload);
     try {
-      await runSafe(() async {
-        setMessage(LanguageHelper.appLoc.drive_uploadInProgress);
-
-        final item = await _mutations.upload(
-          filePath: filePath,
-          type: type,
-          mimeType: mimeType,
-        );
-        if (item != null) {
-          setMessage(LanguageHelper.appLoc.drive_uploadComplete);
-        }
-      }, showLoading: false);
+      await upload;
     } finally {
-      _isUploading = false;
+      _inFlightUploads.remove(upload);
+      _isUploading = _inFlightUploads.isNotEmpty;
       notifyListeners();
     }
+  }
+
+  Future<void> _runUpload({
+    required String filePath,
+    required MediaType type,
+    String? mimeType,
+  }) async {
+    await runSafe(() async {
+      setMessage(LanguageHelper.appLoc.drive_uploadInProgress);
+
+      final item = await _mutations.upload(
+        filePath: filePath,
+        type: type,
+        mimeType: mimeType,
+      );
+      if (item != null) {
+        setMessage(LanguageHelper.appLoc.drive_uploadComplete);
+      }
+    }, showLoading: false);
   }
 
   /// Optimistically removes the item, then confirms with the server. Returns

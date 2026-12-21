@@ -5,10 +5,12 @@ import 'package:justus/all_imports.dart';
 /// [DriveTombstoneBatch].
 ///
 /// A soft-delete UPDATE (`deleted_at` non-null) or a permanent DELETE becomes a
-/// tombstone; an active item change or a reaction sets the burst's refresh
-/// flag. The batch keeps the session generation it was collected under, so a
-/// flush that started before `configure()` can never refresh for, or apply
-/// stale tombstones to, another identity.
+/// tombstone; a `drive_items` INSERT with a parseable id is buffered as an
+/// insert id so the uploader's own row can be recognized locally; an active
+/// update or a reaction sets the burst's refresh flag. The batch keeps the
+/// session generation it was collected under, so a flush that started before
+/// `configure()` can never refresh for, or apply stale tombstones to, another
+/// identity.
 class DriveRealtimeHandler extends RealtimeHandler {
   DriveRealtimeHandler({
     required super.session,
@@ -35,9 +37,17 @@ class DriveRealtimeHandler extends RealtimeHandler {
     }
 
     final eventType = payload.eventType;
-    if (eventType == sb.PostgresChangeEvent.insert ||
-        (eventType == sb.PostgresChangeEvent.update &&
-            payload.newRecord['deleted_at'] == null)) {
+    if (eventType == sb.PostgresChangeEvent.insert) {
+      final id = rowInt(payload.newRecord, 'id');
+      if (id == null) {
+        _batch.markRefresh();
+      } else {
+        _batch.addInsert(id);
+      }
+      return;
+    }
+    if (eventType == sb.PostgresChangeEvent.update &&
+        payload.newRecord['deleted_at'] == null) {
       _batch.markRefresh();
       return;
     }
@@ -52,6 +62,7 @@ class DriveRealtimeHandler extends RealtimeHandler {
 
   Future<void> _applyBatch(
     List<DriveItemTombstone> tombstones,
+    List<int> insertIds,
     bool refresh,
     int generation,
   ) async {
@@ -59,8 +70,18 @@ class DriveRealtimeHandler extends RealtimeHandler {
 
     if (tombstones.isNotEmpty) {
       await _driveState.applyTombstones(tombstones);
+      if (generation != session.configGeneration) return;
     }
-    if (!refresh) return;
+
+    var syncNeeded = refresh;
+    if (insertIds.isNotEmpty) {
+      await _driveState.waitForInFlightUploads();
+      if (generation != session.configGeneration) return;
+      if (insertIds.any((id) => !_driveState.containsItem(id))) {
+        syncNeeded = true;
+      }
+    }
+    if (!syncNeeded) return;
 
     if (generation != session.configGeneration) return;
     await _driveState.refreshFromRealtime();

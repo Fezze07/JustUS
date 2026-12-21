@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -89,6 +90,19 @@ class _FakeDriveRepository extends DriveRepository {
   Future<ResultWrapper<void>> deleteDriveItem(int id) async {
     deletedIds.add(id);
     return deleteResult;
+  }
+
+  Completer<ResultWrapper<DriveItem>>? uploadGate;
+
+  @override
+  Future<ResultWrapper<DriveItem>> uploadDriveItemToR2({
+    required String filePath,
+    required MediaType type,
+    String? mimeType,
+  }) async {
+    final gate = uploadGate;
+    if (gate != null) return await gate.future;
+    return const GenericError<DriveItem>(message: 'no upload fixture', code: 500);
   }
 }
 
@@ -227,6 +241,75 @@ void main() {
     await state.toggleFavorite(1);
     await state.initialLoad();
     expect(repo.probeCalls, 2);
+
+    state.clear();
+  });
+
+  test('waitForInFlightUploads waits for the upload and its local insertion',
+      () async {
+    final repo = _FakeDriveRepository()
+      ..serverCount = 0
+      ..maxUpdatedAt = '2026-01-31T00:00:00.000Z';
+    final gate = Completer<ResultWrapper<DriveItem>>();
+    repo.uploadGate = gate;
+    final uploaded = _item(5, 'uploads/5/a.png', '2026-02-01T00:00:00.000Z');
+    final state = DriveState(repository: repo);
+
+    final upload = state.addFileItemR2(
+      filePath: 'local.png',
+      mimeType: 'image/png',
+    );
+    await settleMicrotasks();
+    expect(state.isUploading, isTrue);
+    expect(state.containsItem(5), isFalse);
+
+    var waited = false;
+    final wait = state.waitForInFlightUploads().then((_) => waited = true);
+    await settleMicrotasks();
+    expect(waited, isFalse);
+
+    gate.complete(Success(uploaded));
+    await upload;
+    await wait;
+
+    expect(waited, isTrue);
+    expect(state.isUploading, isFalse);
+    expect(state.containsItem(5), isTrue);
+    expect(state.driveItems.map((item) => item.id), contains(5));
+
+    state.clear();
+  });
+
+  test(
+      'waitForInFlightUploads resolves after a failed upload without a local '
+      'item', () async {
+    final repo = _FakeDriveRepository()
+      ..serverCount = 0
+      ..maxUpdatedAt = '2026-01-31T00:00:00.000Z';
+    final gate = Completer<ResultWrapper<DriveItem>>();
+    repo.uploadGate = gate;
+    final state = DriveState(repository: repo);
+
+    final upload = state.addFileItemR2(
+      filePath: 'local.png',
+      mimeType: 'image/png',
+    );
+    await settleMicrotasks();
+    var waited = false;
+    final wait = state.waitForInFlightUploads().then((_) => waited = true);
+    await settleMicrotasks();
+    expect(waited, isFalse);
+
+    gate.complete(
+      const GenericError<DriveItem>(message: 'upload failed', code: 500),
+    );
+    await upload;
+    await wait;
+
+    expect(waited, isTrue);
+    expect(state.isUploading, isFalse);
+    expect(state.containsItem(5), isFalse);
+    expect(state.driveItems, isEmpty);
 
     state.clear();
   });

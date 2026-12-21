@@ -99,6 +99,9 @@ void main() {
   late List<List<DriveItemTombstone>> applied;
   late int refreshes;
   late Completer<void>? applyGate;
+  late Set<int> loadedIds;
+  late int uploadWaits;
+  late Completer<void>? uploadGate;
 
   DriveRealtimeHandler build() => DriveRealtimeHandler(
         session: session,
@@ -114,6 +117,9 @@ void main() {
     applied = [];
     refreshes = 0;
     applyGate = null;
+    loadedIds = <int>{};
+    uploadWaits = 0;
+    uploadGate = null;
 
     when(() => driveState.applyTombstones(any())).thenAnswer((invocation) async {
       applied.add(
@@ -125,6 +131,15 @@ void main() {
       return true;
     });
     when(driveState.refreshFromRealtime).thenAnswer((_) async => refreshes++);
+    when(() => driveState.containsItem(any())).thenAnswer(
+      (invocation) =>
+          loadedIds.contains(invocation.positionalArguments[0] as int),
+    );
+    when(driveState.waitForInFlightUploads).thenAnswer((_) async {
+      uploadWaits++;
+      final gate = uploadGate;
+      if (gate != null) await gate.future;
+    });
   });
 
   group('DriveRealtimeHandler tombstone batching (41.8)', () {
@@ -187,8 +202,8 @@ void main() {
       });
     });
 
-    test('active inserts, updates and reactions collapse into one refresh '
-        'without a tombstone batch', () {
+    test('partner inserts, active updates and reactions collapse into one '
+        'refresh without a tombstone batch', () {
       fakeAsync((async) {
         final handler = build();
         handler.handle(_insert(10));
@@ -199,11 +214,139 @@ void main() {
         async.flushMicrotasks();
 
         expect(applied, isEmpty);
+        expect(uploadWaits, 1);
         expect(refreshes, 1);
       });
     });
 
-    test('a mixed burst applies its tombstones and performs one refresh', () {
+    test('an INSERT whose id is already local performs no refresh', () {
+      fakeAsync((async) {
+        loadedIds.add(10);
+        final handler = build();
+        handler.handle(_insert(10));
+
+        async.elapse(const Duration(milliseconds: 150));
+        async.flushMicrotasks();
+
+        expect(applied, isEmpty);
+        expect(uploadWaits, 1);
+        expect(refreshes, 0);
+      });
+    });
+
+    test('an INSERT arriving before its upload completes waits and then '
+        'recognizes the local item', () {
+      fakeAsync((async) {
+        uploadGate = Completer<void>();
+        final handler = build();
+        handler.handle(_insert(20));
+
+        async.elapse(const Duration(milliseconds: 150));
+        async.flushMicrotasks();
+        expect(uploadWaits, 1);
+        expect(refreshes, 0);
+
+        loadedIds.add(20);
+        uploadGate!.complete();
+        async.flushMicrotasks();
+
+        expect(refreshes, 0);
+      });
+    });
+
+    test('an INSERT not local after its upload settles triggers one refresh',
+        () {
+      fakeAsync((async) {
+        uploadGate = Completer<void>();
+        final handler = build();
+        handler.handle(_insert(21));
+
+        async.elapse(const Duration(milliseconds: 150));
+        async.flushMicrotasks();
+        expect(uploadWaits, 1);
+        expect(refreshes, 0);
+
+        uploadGate!.complete();
+        async.flushMicrotasks();
+
+        expect(refreshes, 1);
+      });
+    });
+
+    test('a burst of local and remote INSERT ids produces one refresh', () {
+      fakeAsync((async) {
+        loadedIds.addAll([1, 2]);
+        final handler = build();
+        handler.handle(_insert(1));
+        handler.handle(_insert(2));
+        handler.handle(_insert(3, at: DateTime.utc(2026, 3, 2)));
+        handler.handle(_insert(4, at: DateTime.utc(2026, 3, 3)));
+        handler.handle(_insert(4, at: DateTime.utc(2026, 3, 4)));
+
+        async.elapse(const Duration(milliseconds: 150));
+        async.flushMicrotasks();
+
+        expect(uploadWaits, 1);
+        expect(refreshes, 1);
+      });
+    });
+
+    test('an INSERT without a parseable id falls back to a refresh', () {
+      fakeAsync((async) {
+        final handler = build();
+        handler.handle(realtimePayload(
+          table: 'drive_items',
+          eventType: sb.PostgresChangeEvent.insert,
+          newRecord: {'partnership_id': 9001, 'name': 'uploads/unknown.png'},
+          commitTimestamp: DateTime.utc(2026, 6),
+        ));
+
+        async.elapse(const Duration(milliseconds: 150));
+        async.flushMicrotasks();
+
+        expect(uploadWaits, 0);
+        expect(refreshes, 1);
+      });
+    });
+
+    test('a parseable string id is checked like a numeric id', () {
+      fakeAsync((async) {
+        loadedIds.add(15);
+        final handler = build();
+        handler.handle(realtimePayload(
+          table: 'drive_items',
+          eventType: sb.PostgresChangeEvent.insert,
+          newRecord: {'id': '15', 'partnership_id': 9001},
+          commitTimestamp: DateTime.utc(2026, 6, 2),
+        ));
+
+        async.elapse(const Duration(milliseconds: 150));
+        async.flushMicrotasks();
+
+        expect(uploadWaits, 1);
+        expect(refreshes, 0);
+      });
+    });
+
+    test('a mixed burst with a local insert applies tombstones without '
+        'refreshing', () {
+      fakeAsync((async) {
+        loadedIds.add(12);
+        final handler = build();
+        handler.handle(_softDelete(4));
+        handler.handle(_insert(12));
+
+        async.elapse(const Duration(milliseconds: 150));
+        async.flushMicrotasks();
+
+        expect(applied.single.map((t) => t.id), [4]);
+        expect(uploadWaits, 1);
+        expect(refreshes, 0);
+      });
+    });
+
+    test('a mixed burst with a partner insert applies its tombstones and '
+        'performs one refresh', () {
       fakeAsync((async) {
         final handler = build();
         handler.handle(_softDelete(4));
@@ -213,6 +356,7 @@ void main() {
         async.flushMicrotasks();
 
         expect(applied.single.map((t) => t.id), [4]);
+        expect(uploadWaits, 1);
         expect(refreshes, 1);
       });
     });
@@ -292,16 +436,19 @@ void main() {
       fakeAsync((async) {
         final cleared = build();
         cleared.handle(_softDelete(1));
+        cleared.handle(_insert(11));
         cleared.clear();
 
         final disposed = build();
         disposed.handle(_softDelete(2));
+        disposed.handle(_insert(12));
         disposed.dispose();
 
         async.elapse(const Duration(milliseconds: 300));
         async.flushMicrotasks();
 
         expect(applied, isEmpty);
+        expect(uploadWaits, 0);
         expect(refreshes, 0);
       });
     });
@@ -327,6 +474,48 @@ void main() {
 
         expect(applied, isEmpty);
         expect(refreshes, 0);
+      });
+    });
+  });
+
+  group('DriveTombstoneBatch insert ids', () {
+    test('a failed flush re-buffers tombstones, insert ids and refresh', () {
+      fakeAsync((async) {
+        final calls = <List<Object?>>[];
+        var fail = true;
+        final batch = DriveTombstoneBatch(
+          sink: (tombstones, insertIds, refresh, generation) async {
+            calls.add([
+              tombstones.map((t) => t.id).toList(),
+              insertIds,
+              refresh,
+            ]);
+            if (fail) throw StateError('flush failed');
+          },
+        );
+        batch
+          ..useGeneration(1)
+          ..addTombstone(const DriveItemTombstone(id: 4))
+          ..addInsert(10)
+          ..addInsert(10)
+          ..markRefresh();
+        async.elapse(const Duration(milliseconds: 150));
+        async.flushMicrotasks();
+
+        expect(calls, hasLength(1));
+        expect(calls.single[0], [4]);
+        expect(calls.single[1], [10]);
+        expect(calls.single[2], isTrue);
+
+        fail = false;
+        batch.addInsert(11);
+        async.elapse(const Duration(milliseconds: 150));
+        async.flushMicrotasks();
+
+        expect(calls, hasLength(2));
+        expect(calls.last[0], [4]);
+        expect(calls.last[1], [10, 11]);
+        expect(calls.last[2], isTrue);
       });
     });
   });

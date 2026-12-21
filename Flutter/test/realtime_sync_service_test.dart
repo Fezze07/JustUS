@@ -215,6 +215,8 @@ void main() {
     when(driveState.refreshFromRealtime).thenAnswer((_) async {});
     when(() => driveState.applyTombstones(any()))
         .thenAnswer((_) async => true);
+    when(driveState.waitForInFlightUploads).thenAnswer((_) async {});
+    when(() => driveState.containsItem(any())).thenReturn(false);
     profileState = _MockProfileState();
     when(() => profileState.loadProfile(force: any(named: 'force')))
         .thenAnswer((_) async {});
@@ -475,7 +477,8 @@ void main() {
       verifyNever(driveState.refreshFromRealtime);
     });
 
-    test('a mixed tombstone and insert burst refreshes exactly once', () async {
+    test('a mixed tombstone and partner insert burst refreshes exactly once',
+        () async {
       await connect();
       clearInteractions(driveState);
 
@@ -489,7 +492,23 @@ void main() {
       await Future<void>.delayed(_afterDebounce);
 
       verify(() => driveState.applyTombstones(any())).called(1);
+      verify(driveState.waitForInFlightUploads).called(1);
       verify(driveState.refreshFromRealtime).called(1);
+    });
+
+    test('an own upload INSERT burst performs no refresh', () async {
+      when(() => driveState.containsItem(4)).thenReturn(true);
+      await connect();
+      clearInteractions(driveState);
+
+      emit('drive_items', sb.PostgresChangeEvent.insert,
+          newRecord: {'id': 4, 'partnership_id': 9001, 'name': 'uploads/4.png'},
+          at: DateTime.utc(2026, 3, 3));
+      await Future<void>.delayed(_afterDebounce);
+
+      verify(driveState.waitForInFlightUploads).called(1);
+      verifyNever(() => driveState.applyTombstones(any()));
+      verifyNever(driveState.refreshFromRealtime);
     });
 
     test('suppress() drops a pending tombstone batch', () async {
