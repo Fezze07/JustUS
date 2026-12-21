@@ -690,7 +690,14 @@ class DriveScreenState extends State<DriveScreen>
   }
 
   Future<void> _pickFile() async {
-    final XFile? file = await MediaPickerService.showPickerSheet(context);
+    final realtime = context.read<RealtimeSyncService>();
+    XFile? file;
+    realtime.beginExternalActivity();
+    try {
+      file = await MediaPickerService.showPickerSheet(context);
+    } finally {
+      realtime.endExternalActivity();
+    }
     if (file == null || !mounted) return;
 
     final mimeType = file.mimeType ?? MediaService.inferMimeFromPath(file.path);

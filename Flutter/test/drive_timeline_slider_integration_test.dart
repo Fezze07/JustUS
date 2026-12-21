@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:justus/all_imports.dart';
 import 'test_helpers/mock_path_provider.dart';
 import 'test_helpers/mock_secure_storage.dart';
+import 'test_helpers/recording_realtime_sync_service.dart';
 import 'test_helpers/settle_helpers.dart';
 
 class _FakeDriveRepository extends DriveRepository {
@@ -101,15 +102,19 @@ Future<({DriveState state, _FakeDriveRepository repository})> _pumpDrive(
     await settleMicrotasks();
   });
 
+  final realtime = RecordingRealtimeSyncService();
   await tester.pumpWidget(
-    ChangeNotifierProvider<DriveState>.value(
-      value: state,
-      child: MaterialApp(
-        theme: AppTheme.dark,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: const Locale('it'),
-        home: DriveScreen(tabIndex: 4, tabNotifier: TabIndexNotifier()),
+    Provider<RealtimeSyncService>.value(
+      value: realtime,
+      child: ChangeNotifierProvider<DriveState>.value(
+        value: state,
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('it'),
+          home: DriveScreen(tabIndex: 4, tabNotifier: TabIndexNotifier()),
+        ),
       ),
     ),
   );

@@ -644,6 +644,113 @@ void main() {
       verifyNever(profileState.refreshFromRealtime);
     });
 
+    testWidgets(
+        'a drive picker resume reconnects without the global refresh and syncs only Drive',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+      clearInteractions(client);
+      clearInteractions(authState);
+      clearInteractions(partnerState);
+      clearInteractions(profileState);
+      clearInteractions(driveState);
+      final moodCallsBefore = moodRepository.fetchPartnerMoodCalls;
+
+      service.beginExternalActivity();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      verify(() => client.removeChannel(channel)).called(1);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 1400));
+      verify(() => client.channel('justus-sync-42-2')).called(1);
+      service.endExternalActivity();
+
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump();
+
+      verify(driveState.refreshFromRealtime).called(1);
+      verifyNever(partnerState.refreshFromRealtime);
+      verifyNever(authState.refreshPartnershipFromRealtime);
+      verifyNever(profileState.refreshFromRealtime);
+      expect(moodRepository.fetchPartnerMoodCalls, moodCallsBefore);
+    });
+
+    testWidgets('an external-activity picker without suspension adds no sync',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+      clearInteractions(client);
+      clearInteractions(driveState);
+
+      service.beginExternalActivity();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(seconds: 5));
+      service.endExternalActivity();
+
+      verifyNever(() => client.channel(any()));
+      verifyNever(driveState.refreshFromRealtime);
+    });
+
+    testWidgets(
+        'a drive picker scope does not suppress a later normal resume refresh',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+      clearInteractions(driveState);
+
+      service.beginExternalActivity();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 1400));
+      service.endExternalActivity();
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump();
+      verify(driveState.refreshFromRealtime).called(1);
+
+      clearInteractions(client);
+      clearInteractions(partnerState);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 1400));
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump();
+
+      verify(partnerState.refreshFromRealtime).called(1);
+    });
+
+    testWidgets('an identity change clears a pending external-activity scope',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+
+      service.beginExternalActivity();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      service.configure(userId: 42, partnerId: 78, partnershipId: 9002);
+      clearInteractions(client);
+      clearInteractions(partnerState);
+      clearInteractions(driveState);
+      callbacks.clear();
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 1400));
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump();
+
+      verify(partnerState.refreshFromRealtime).called(1);
+      service.endExternalActivity();
+    });
+
     testWidgets('returning from hidden reconnects and refreshes exactly once',
         (tester) async {
       service.start();

@@ -16,12 +16,14 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
     required this._session,
     required this._bindingsForMode,
     required this._refreshAll,
+    required this._syncDrive,
   });
 
   final sb.SupabaseClient _client;
   final RealtimeSyncSession _session;
   final List<RealtimeTableBinding> Function() _bindingsForMode;
   final Future<void> Function() _refreshAll;
+  final Future<void> Function() _syncDrive;
 
   sb.RealtimeChannel? _channel;
   Future<void>? _inFlightUnsubscribe;
@@ -37,6 +39,9 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
   /// `resumed` only reconnects after a real suspension (not after the
   /// `inactive -> resumed` round trip of a system picker).
   bool _suspended = false;
+  int _externalActivityDepth = 0;
+  bool _suspendedInExternalActivity = false;
+  bool _driveSyncOnNextSubscribe = false;
   bool _subscribing = false;
   bool _resubscribePending = false;
   bool _pendingRefreshAfterSubscribe = false;
@@ -78,6 +83,28 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
         scheduleReconnect();
       }
     });
+  }
+
+  /// Marks the start of an app-initiated system picker/camera round trip that
+  /// may suspend the app without being a real background leave.
+  void beginExternalActivity() {
+    if (_disposed) return;
+    _externalActivityDepth++;
+  }
+
+  /// Ends the active external-activity scope.
+  void endExternalActivity() {
+    if (_externalActivityDepth == 0) return;
+    _externalActivityDepth--;
+    if (_externalActivityDepth == 0) {
+      _suspendedInExternalActivity = false;
+    }
+  }
+
+  void resetExternalActivity() {
+    _externalActivityDepth = 0;
+    _suspendedInExternalActivity = false;
+    _driveSyncOnNextSubscribe = false;
   }
 
   /// Stops every Realtime activity as soon as the user signs out. The session
@@ -122,6 +149,12 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
         // A picker/dialog only reports `inactive -> resumed`: the channel was
         // never torn down, so reconnecting and refreshing would be wasted work.
         if (wasSuspended && _session.userId != null) {
+          if (_suspendedInExternalActivity) {
+            _suspendedInExternalActivity = false;
+            _driveSyncOnNextSubscribe = true;
+          } else {
+            _driveSyncOnNextSubscribe = false;
+          }
           schedule();
         }
       case AppLifecycleState.paused:
@@ -129,6 +162,9 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
       case AppLifecycleState.hidden:
         _foreground = false;
         _suspended = true;
+        if (_externalActivityDepth > 0) {
+          _suspendedInExternalActivity = true;
+        }
         cancelPending();
         unawaited(unsubscribe());
       case AppLifecycleState.inactive:
@@ -320,7 +356,12 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
               deactivatePollingFallback();
             }
             if (refreshAfterSubscribe) {
-              unawaited(_refreshAll());
+              if (_driveSyncOnNextSubscribe) {
+                _driveSyncOnNextSubscribe = false;
+                unawaited(_syncDrive());
+              } else {
+                unawaited(_refreshAll());
+              }
             }
             return;
           }
@@ -405,6 +446,7 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
     if (_disposed) return;
 
     _disposed = true;
+    resetExternalActivity();
     WidgetsBinding.instance.removeObserver(this);
     cancelPending();
     _reconnectTimer?.cancel();

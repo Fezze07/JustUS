@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:justus/all_imports.dart';
 import 'test_helpers/mock_path_provider.dart';
 import 'test_helpers/mock_secure_storage.dart';
+import 'test_helpers/recording_realtime_sync_service.dart';
 import 'test_helpers/root_background.dart';
 import 'test_helpers/settle_helpers.dart';
 import 'test_helpers/test_png.dart';
@@ -55,7 +56,9 @@ DriveItem _item(int id, String type, {int isFavorite = 0}) {
 }
 
 Future<void> _pumpDrive(WidgetTester tester, List<DriveItem> items,
-    {DriveState? state, ThemeData? theme}) async {
+    {DriveState? state,
+    ThemeData? theme,
+    RealtimeSyncService? realtime}) async {
   final driveState =
       state ?? DriveState(repository: _FakeDriveRepository(items));
 
@@ -72,14 +75,17 @@ Future<void> _pumpDrive(WidgetTester tester, List<DriveItem> items,
   });
 
   await tester.pumpWidget(
-    ChangeNotifierProvider<DriveState>.value(
-      value: driveState,
-      child: MaterialApp(
-        theme: theme ?? AppTheme.dark,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: const Locale('it'),
-        home: DriveScreen(tabIndex: 4, tabNotifier: TabIndexNotifier()),
+    Provider<RealtimeSyncService>.value(
+      value: realtime ?? RecordingRealtimeSyncService(),
+      child: ChangeNotifierProvider<DriveState>.value(
+        value: driveState,
+        child: MaterialApp(
+          theme: theme ?? AppTheme.dark,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('it'),
+          home: DriveScreen(tabIndex: 4, tabNotifier: TabIndexNotifier()),
+        ),
       ),
     ),
   );
@@ -290,16 +296,20 @@ void main() {
 
     final state =
         _RecordingDriveState(repository: _FakeDriveRepository(const []));
-    await _pumpDrive(tester, const [], state: state);
+    final realtime = RecordingRealtimeSyncService();
+    await _pumpDrive(tester, const [], state: state, realtime: realtime);
 
     await tester.tap(find.byIcon(Icons.add_photo_alternate));
     await tester.pumpAndSettle();
+    expect(realtime.scopeEvents, ['begin']);
     await tester.tap(find.text('Dalla galleria'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.byType(PhotoCropScreen), findsOneWidget);
+    expect(realtime.scopeEvents, ['begin', 'end'],
+        reason: 'the picker scope must close when the sheet returns');
     expect(state.uploads, isEmpty,
         reason: 'nothing is uploaded before the crop is confirmed');
 
@@ -320,5 +330,20 @@ void main() {
 
     expect(state.uploads.single, isNot(source.path));
     expect(state.uploads.single, endsWith('.png'));
+  });
+
+  testWidgets('a cancelled drive picker closes the external-activity scope',
+      (tester) async {
+    final realtime = RecordingRealtimeSyncService();
+    await _pumpDrive(tester, const [], realtime: realtime);
+
+    await tester.tap(find.byIcon(Icons.add_photo_alternate));
+    await tester.pumpAndSettle();
+    expect(realtime.scopeEvents, ['begin']);
+
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+
+    expect(realtime.scopeEvents, ['begin', 'end']);
   });
 }

@@ -85,6 +85,7 @@ class RealtimeSyncService {
       client: _client,
       session: _session,
       refreshAll: _refreshAll,
+      syncDrive: _syncDrive,
       bindingsForMode: _bindingsForCurrentMode,
     );
   }
@@ -142,6 +143,10 @@ class RealtimeSyncService {
     }
   }
 
+  void beginExternalActivity() => _connection.beginExternalActivity();
+
+  void endExternalActivity() => _connection.endExternalActivity();
+
   Future<void> refreshChannel() async {
     AnsiLogger.realtime(
         'refreshChannel() - replacing channel to drop stale events');
@@ -177,6 +182,7 @@ class RealtimeSyncService {
     if (!changed) return;
 
     _connection.resetRetryCounters();
+    _connection.resetExternalActivity();
     _session.userId = userId;
     _session.partnerId = partnerId;
     _session.partnershipId = partnershipId;
@@ -250,6 +256,15 @@ class RealtimeSyncService {
       _profileState.refreshFromRealtime(),
     ]);
     AnsiLogger.realtime('_refreshAll() - done');
+  }
+
+  Future<void> _syncDrive() async {
+    if (_session.mode != RealtimeSyncMode.paired) {
+      await _refreshAll();
+      return;
+    }
+    AnsiLogger.realtime('_syncDrive() - refreshing drive after external activity');
+    await _driveState.refreshFromRealtime();
   }
 
   Future<void> dispose() async {

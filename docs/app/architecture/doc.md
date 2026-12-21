@@ -275,14 +275,14 @@ gotrue's internal `_pendingRefreshes` map makes both sources share a single netw
 - `RealtimeSyncScope` sits between `MultiProvider` and `MaterialApp`, so it can read all states.
 - `didChangeDependencies` -> creates `RealtimeSyncService(all states).start()` once.
 - A `Consumer2<AuthState, PartnerState>` schedules exactly **one post-frame `configure()`** per dependency pass via `_configureScheduled`, and only when the identity changed; `resolveRealtimeIdentity()` prefers an accepted `PartnerState.partnershipInfo`, falls back to the accepted `AuthState` ids, then to `PartnerState.cancellation` while a cancellation is pending (the pair is hidden from `v_active_partnership` but the channel must keep receiving the resolution event).
-- The service is exposed as `Provider<RealtimeSyncService>.value` (consumed by e.g. `ProfileScreen._showWipeConfirmation`).
+- The service is exposed as `Provider<RealtimeSyncService>.value` (consumed by e.g. `ProfileScreen._showWipeConfirmation` and `DriveScreen._pickFile`, which wraps the media picker sheet in the external-activity scope).
 - Service lifecycle is tied to this widget's `dispose()`.
 
 ### Service layer (`lib/core/realtime/`)
 
 The realtime stack was split by responsibility (files under `lib/core/realtime/`):
 
-- `realtime_sync_service.dart` — `RealtimeSyncService` facade: owns the 8 states, the shared `RealtimeSyncSession`, the `RealtimeSyncConnection`, and the mode-selected table→handler wiring (`RealtimeTableBinding` list: 1 binding `unpaired`, 9 `paired`, none `unauthenticated`). Public API unchanged: `start()`, `configure(...)`, `suppress()`, `resume()`, `refreshChannel()`, `dispose()`, plus `_refreshAll()`.
+- `realtime_sync_service.dart` — `RealtimeSyncService` facade: owns the 8 states, the shared `RealtimeSyncSession`, the `RealtimeSyncConnection`, and the mode-selected table→handler wiring (`RealtimeTableBinding` list: 1 binding `unpaired`, 9 `paired`, none `unauthenticated`). Public API unchanged: `start()`, `configure(...)`, `suppress()`, `resume()`, `refreshChannel()`, `dispose()`, `beginExternalActivity()`/`endExternalActivity()`, plus `_refreshAll()` and `_syncDrive()`.
 - `realtime_sync_session.dart` — `RealtimeSyncSession`: user/partner/partnership ids, `suppressProcessing`, the `markSeen` dedup LRU (80 entries), row decoding helpers, and the `isRelevant*`/`isPartnershipRecord` relevance predicates.
 - `realtime_connection.dart` — `RealtimeSyncConnection (WidgetsBindingObserver)`: channel lifecycle, auth token-refresh listener, reconnect/exponential backoff, polling fallback, generation guard.
 - `realtime_table_binding.dart` — declarative `RealtimeTableBinding` (table + payload callback).
@@ -304,7 +304,7 @@ The realtime stack was split by responsibility (files under `lib/core/realtime/`
   - Partnership events trigger BOTH `PartnerState.refreshFromRealtime()` and `AuthState.refreshPartnershipFromRealtime()`, `ProfileState.refreshFromRealtime()` (anniversary + shared emoji), plus `BaseRepository.clearPartnershipCache()`.
 - **Reconnection**: exponential backoff 1s -> 60s (`1 << clamp(0..7)`, base 3s for close code 1002, jitter up to +/-25%), max 20 attempts (in `RealtimeSyncConnection._reconnectAttempt`), de-duplicated by the `_subscribing` guard and a generation counter (`realtime_connection.dart`) such that stale channel callbacks are ignored.
 - **Polling fallback** (`realtime_connection.dart`): after 3 consecutive failures, `activatePollingFallback()` starts `Timer.periodic(15s)` -> the mode-scoped `_refreshAll()` (unpaired: invitations + partner/auth; paired: the seven feature states), deactivated on a successful subscribe or on `configure`.
-- **Lifecycle** (`realtime_connection.dart` `didChangeAppLifecycleState`): paused/hidden/detached -> `_suspended = true`, `unsubscribe()`; resumed -> 300ms debounce then `scheduleReconnect(refreshAfterSubscribe: true)`, but only when `_suspended` was set (an `inactive -> resumed` picker round trip keeps the channel and refreshes nothing); inactive -> no-op. `_foreground`, `_signedOut` and `_suspended` guard all subscribe/reconnect/polling paths.
+- **Lifecycle** (`realtime_connection.dart` `didChangeAppLifecycleState`): paused/hidden/detached -> `_suspended = true`, `unsubscribe()`, and records the suspension as in-scope when an external-activity scope is active; resumed -> 300ms debounce then `scheduleReconnect(refreshAfterSubscribe: true)`, but only when `_suspended` was set (an `inactive -> resumed` picker round trip keeps the channel and refreshes nothing); inactive -> no-op. A resume whose suspension was recorded in an active external-activity scope (`beginExternalActivity`/`endExternalActivity`, used by `DriveScreen._pickFile` only around `MediaPickerService.showPickerSheet`) skips `_refreshAll` on the next subscribe and instead runs one targeted `_syncDrive()` (`_driveState.refreshFromRealtime()` → `syncIfChanged()` in `paired` mode, `_refreshAll()` otherwise); the scope depth/suspension/pending flag reset on `configure()` identity changes and `dispose()`. `_foreground`, `_signedOut` and `_suspended` guard all subscribe/reconnect/polling paths.
 - `suppress()` sets `RealtimeSyncSession.suppressProcessing = true` and clears the game-event FIFO buffer, the mood batch and the drive tombstone batch (used by the Profile data-wipe); `resume()` clears the flag and runs `_refreshAll()`, and is called when the wipe fails; `refreshChannel()` forces an unsubscribe/resubscribe with refresh (used after a successful wipe).
 
 ---
@@ -445,8 +445,8 @@ Three components register as `WidgetsBindingObserver`:
    - Cleanup: `dispose()` removes observer and cancels locale-sync debounce timer.
 
 2. **RealtimeSyncConnection** (`lib/core/realtime/realtime_connection.dart`, registered via `RealtimeSyncService.start()`):
-   - `didChangeAppLifecycleState(paused/hidden/detached)` -> sets `_suspended`, `unsubscribe()` (cancels reconnect timers, removes channel).
-   - `didChangeAppLifecycleState(resumed)` -> only when `_suspended` was set: 300ms debounce -> `scheduleReconnect(refreshAfterSubscribe: true)`. An `inactive -> resumed` round trip (system pickers) does not reconnect or refresh.
+   - `didChangeAppLifecycleState(paused/hidden/detached)` -> sets `_suspended`, `unsubscribe()` (cancels reconnect timers, removes channel); records the suspension as in-scope when an external-activity scope is active.
+   - `didChangeAppLifecycleState(resumed)` -> only when `_suspended` was set: 300ms debounce -> `scheduleReconnect(refreshAfterSubscribe: true)`. An in-scope suspension (Drive picker/camera) reconnects without `_refreshAll` and runs one targeted Drive `syncIfChanged()` on subscribe. An `inactive -> resumed` round trip (system pickers) does not reconnect or refresh.
    - `didChangeAppLifecycleState(inactive)` -> no-op.
    - Cleanup: `dispose()` removes observer, cancels all timers, cancels auth subscription, unsubscribes (called by `RealtimeSyncService.dispose()`).
 

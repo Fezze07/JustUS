@@ -216,7 +216,7 @@ Callers: `HomepageState.init` (homepage_state.dart:26-34), `MoodState.initHome`/
 | Pull-to-refresh | `loadData(force: true)` clears checkpoints first (game_screen.dart, mood_screen.dart:24-26, homepage_screen.dart:66-72, profile loadProfile(force)) | all |
 | Realtime insert/update/delete | mode-selected channel (`unpaired`: `partnerships` only, `paired`: nine tables) → per-feature handlers debounced 120-150ms → state methods (`lib/core/realtime/`) | `unpaired`: invitations (`AuthState.fetchInvitations`), partner + auth identity; `paired`: mood, partnership (partner + auth + profile), homepage (missyou), bucket, game, drive |
 | Polling fallback (15s) after 3 failures | `RealtimeSyncConnection.activatePollingFallback` → mode-scoped `_refreshAll` (realtime_connection.dart) | `unpaired`: invitations + partner/auth; `paired`: all seven feature states including profile |
-| Resume from background | `RealtimeSyncConnection` lifecycle observer → reconnect + mode-scoped `_refreshAll` (realtime_connection.dart) | `unpaired`: invitations + partner/auth; `paired`: all seven feature states including profile |
+| Resume from background | `RealtimeSyncConnection` lifecycle observer → reconnect + mode-scoped `_refreshAll` (realtime_connection.dart) | `unpaired`: invitations + partner/auth; `paired`: all seven feature states including profile. A resume inside an active external-activity scope (Drive camera/picker) skips `_refreshAll` and runs only `DriveState.refreshFromRealtime()` → `syncIfChanged()` |
 
 ## How state is persisted
 
@@ -246,9 +246,9 @@ Callers: `HomepageState.init` (homepage_state.dart:26-34), `MoodState.initHome`/
 
 ## Whether state survives app lifecycle
 
-- Paused/detached: `RealtimeSyncConnection` unsubscribes (realtime_connection.dart) — in-memory state preserved, channel dropped, events missed while backgrounded are re-fetched on resume via `refreshAfterSubscribe: true`.
+- Paused/detached: `RealtimeSyncConnection` unsubscribes (realtime_connection.dart) — in-memory state preserved, channel dropped, events missed while backgrounded are re-fetched on resume via `refreshAfterSubscribe: true`. A resume inside an active external-activity scope (Drive picker/camera) reconnects but skips the global refresh and runs one targeted Drive `syncIfChanged()` instead.
 - Process death / restart: all state starts empty and is rebuilt from StorageService on next `init()`; checkpoint system ensures network refresh only happens when server `max(timestamp)` > checkpoint, so a cold start is cheap when nothing changed. The two device-level preferences are the exception: `LanguageProvider` and `ThemeProvider` are rehydrated from `SharedPreferences` before `runApp`, so the first frame already uses the saved locale/theme.
-- Missed-events gap: while backgrounded, `RealtimeSyncSession.suppressProcessing` and unsubscribed channel mean missed events are NOT replayed by Supabase realtime — they are recovered only because `_refreshAll()` runs on resume/subscribe and `hasCheckpoint` comparisons catch up by timestamp. Confidence: HIGH that refresh-all on resume covers it; LOW that every corner (e.g. wipe-data suppress flow, `RealtimeSyncService.suppress()` in realtime_sync_service.dart) restores resume().
+- Missed-events gap: while backgrounded, `RealtimeSyncSession.suppressProcessing` and unsubscribed channel mean missed events are NOT replayed by Supabase realtime — they are recovered only because `_refreshAll()` runs on resume/subscribe (or the targeted Drive `syncIfChanged()` after a Drive picker/camera scope suspension) and `hasCheckpoint` comparisons catch up by timestamp. Confidence: HIGH that refresh-all on resume covers it; LOW that every corner (e.g. wipe-data suppress flow, `RealtimeSyncService.suppress()` in realtime_sync_service.dart) restores resume().
 
 ## Findings
 
