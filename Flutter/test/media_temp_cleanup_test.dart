@@ -90,7 +90,7 @@ class _FakeApi extends ApiService {
               {
                 'id': upload['id'],
                 'success': true,
-                'uploadUrl': uploadUrl,
+                'uploadUrl': '$uploadUrl/${upload['id']}',
                 'filename': 'uploads/1/image/${upload['id']}-$presignCalls.jpg',
               }
       ],
@@ -278,9 +278,10 @@ void main() {
 
     final result = await MediaService(
       api: api,
-      httpClient: MockClient((_) async {
+      httpClient: MockClient((request) async {
         puts++;
-        return http.Response('', puts == 1 ? 200 : 500);
+        return http.Response(
+            '', request.url.path.endsWith('/thumbnail') ? 500 : 200);
       }),
     ).uploadMedia(file: original, type: MediaType.image, userId: 1);
 

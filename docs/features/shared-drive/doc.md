@@ -118,12 +118,9 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
       │                             │    (Presigned URL 300s)  │                      │                    │
       │ <─ Returns Presigned URL ───│                          │                      │                    │
       │                             │                          │                      │                    │
-      │ ── 5. HTTP PUT Media Bytes ───────────────────────────>│                      │                    │
-      │                                (Direct R2 Upload)      │                      │                    │
-      │ <─ HTTP 200 OK ────────────────────────────────────────│                      │                    │
-      │                             │                          │                      │                    │
-      │ ── 5b. PUT Thumbnail JPEG (image/video) ─────────────────>│                      │                    │
-      │    (presigned in the same batch, best-effort)          │                      │                    │
+      │ ── 5. HTTP PUT original + thumbnail concurrently ───────>│                      │                    │
+      │    (Direct R2 Upload; thumbnail best-effort)             │                      │                    │
+      │ <─ HTTP 200 OK (both outcomes settled) ─────────────────│                      │                    │
       │ ── 6. POST /complete ─────────>                        │                      │                    │
       │                             │ ── Upsert drive_items (name) ───────────────────>│                    │
       │ <─ Returns DB DriveItem ────│                          │                      │                    │
@@ -151,7 +148,7 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
      - `MediaType.video`: Compressed via `LightCompressor.compressVideo(videoQuality: VideoQuality.medium)`.
      - `MediaType.audio` / `MediaType.file`: No compression applied (returns original file).
    - **Step D: Final Size & Effective Upload Identity**: `finalSize = await compressed.length()`. `MediaService.effectiveUpload()` derives the upload filename's extension and the `Content-Type` from the actually uploaded file (the compressed one when compression succeeds, the original otherwise), so a `.mov` compressed to `.mp4` uploads as `.mp4` / `video/mp4` and a `.png` compressed to `.jpg` uploads as `.jpg` / `image/jpeg`. The original name is kept in `originalName` metadata.
-   - Generated compression artifacts (compressed image/video, extracted video frame, thumbnail) are deleted in `finally` blocks when the upload finishes, success or failure; the original picked file is never deleted.
+   - Generated compression artifacts (compressed image/video, extracted video frame, thumbnail) are deleted in `finally` blocks after both concurrent R2 PUTs have settled, whether the upload succeeds or fails; the original picked file is never deleted.
 
 3. **Backend Batch Presigned Upload URL Request**
    - File: [media_service.dart:75-86](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L75-L86) & [r2.service.js:76-96](file:///f:/JustUS/Backend/features/media/r2.service.js#L76-L96)
@@ -165,19 +162,19 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
      - Delegates each descriptor to `createUploadUrl()`, which uses `@aws-sdk/s3-request-presigner` `getSignedUrl` with `PutObjectCommand` to generate an S3 presigned PUT URL valid for **300 seconds (5 minutes)** (`mediaUploadUrlExpiresSeconds`).
      - Returns one result per descriptor matched by `id`; a failed descriptor (for example a thumbnail without the large-upload capability) does not invalidate the others.
 
-4. **Direct R2 S3 HTTP PUT Upload**
-   - File: [media_service.dart:91-101](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L91-L101)
-   - Flutter executes direct binary upload: `_http.put(Uri.parse(uploadUrl), body: await compressed.readAsBytes(), headers: {'Content-Type': upload.mimeType})` — the header always matches the uploaded bytes.
+4. **Direct R2 S3 HTTP PUT Upload (original and thumbnail concurrently)**
+   - File: [media_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart)
+   - Immediately after the single batch presign response, Flutter starts both direct binary uploads without awaiting either one first: `_sendOriginal` reads the compressed file bytes and calls `_http.put(Uri.parse(uploadUrl), body: bytes, headers: {'Content-Type': upload.mimeType})`, while `_uploadThumbnail` starts the best-effort thumbnail PUT (when a thumbnail was generated and its presigned entry succeeded) on its own future. The original header always matches the uploaded bytes.
    - Bypasses Node.js backend server memory for heavy file transfers.
-   - Verifies response `statusCode == 200`.
+   - Original upload is mandatory: a non-200 status or transport exception on the original fails the whole upload and throws after both PUT outcomes have settled (never calling `/complete`). The thumbnail PUT is best-effort: a non-200 status or exception is logged and yields `null`, never blocking the original. `/complete` runs only after the original succeeds and the thumbnail outcome is known.
 
 4b. **Thumbnail Generation & Upload (image and video drive items, best-effort)**
-   - File: [compression_service.dart:26-70](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart#L26-L70) & [media_service.dart:107-116](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L107-L116)
+   - File: [compression_service.dart:26-70](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart#L26-L70) & [media_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart)
    - For image and video drive uploads (`skipRegistration == false`), `CompressionService.createThumbnail` produces a small (≤320 px, ~70% quality) JPEG. Videos first extract their first frame with `LightCompressor.getVideoThumbnail` (`CompressionService.createVideoThumbnail`), then run the same image thumbnail pipeline.
-   - The thumbnail is a descriptor in the same `/media/upload-urls` request, so its presigned URL arrives with the original's (`thumb.jpg`); the thumb is PUT to R2 under the same `uploads/{partnershipId}/...` prefix.
-   - Any thumbnail generation, presign or PUT failure is logged and results in **no thumbnail** (never fails the main upload). An unreadable or zero-byte generated thumbnail is discarded before the batch request, so it cannot make the server reject the whole request and take the original with it.
-   - The generated thumbnail (and, for videos, the extracted frame) is deleted after the PUT attempt.
-   - The thumbnail storage key is passed in `metadata.thumbnail` to `/complete-upload` and stored in `drive_items.metadata` (JSONB) — no new column.
+   - The thumbnail is a descriptor in the same `/media/upload-urls` request, so its presigned URL arrives with the original's (`thumb.jpg`); the thumbnail PUT starts concurrently with the original PUT and targets R2 under the same `uploads/{partnershipId}/...` prefix.
+   - Any thumbnail generation, presign or PUT failure is logged and results in **no thumbnail** (never fails the main upload). An unreadable or zero-byte generated thumbnail is discarded before the batch request, so it cannot make the server reject the whole request and take the original with it. When the thumbnail was generated but its presigned entry has `success == false`, the thumbnail upload is logged as skipped and the original upload still runs.
+   - The generated thumbnail (and, for videos, the extracted frame) is deleted after both concurrent PUTs settle.
+   - The thumbnail storage key is passed in `metadata.thumbnail` to `/complete-upload` only when the thumbnail PUT succeeded, and stored in `drive_items.metadata` (JSONB) — no new column.
 
 5. **Backend Database Registration**
    - File: [media_service.dart:118-132](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L118-L132) & [mediaWorkflow.service.js](file:///f:/JustUS/Backend/features/media/mediaWorkflow.service.js)
@@ -190,6 +187,7 @@ User App (Flutter)            Node.js Backend             Cloudflare R2         
 5b. **Upload Telemetry**
    - File: [media_service.dart](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart)
    - Each `uploadMedia()` call generates a client-side `uploadId` and logs one structured line per stage: `compression`, `thumbnail_generation`, `presign`, `original_upload`, `thumbnail_upload`, `metadata` and `notification`.
+   - `original_upload` and `thumbnail_upload` each time their own PUT with an independent `Stopwatch`, so the two concurrent uploads report their own `durationMs`, success/failure result and status code without sharing mutable stage timing state. `original_upload` is logged as success when its PUT completes; an original failure is logged by the outer handler as `stage=original_upload result=failure` after both PUT outcomes settle. `thumbnail_upload` logs its own success/failure (or `skipped` for presign failure) and never changes the upload result.
    - Every line carries `uploadId`, `stage`, `result` (`success` / `failure` / `skipped`) and `durationMs`; size fields (`originalBytes`, `compressedBytes`, `sizeBytes`, `thumbnailBytes`) and item IDs are added where relevant. Failures also log the same `uploadId`, the failing stage, the total duration and the original error.
    - The same `uploadId` is sent as a top-level `uploadId` on `POST /media/complete`. The backend logs `media.drive_complete` with `upload_id`, item/partnership IDs, `notification_enqueued`, the outbox job id and the completion duration; the outbox logs `notification.outbox_enqueued` / `outbox_sent` / `outbox_retry_scheduled` / `outbox_exhausted` with `upload_id`, and `notification.delivery_summary` carries it to the FCM delivery line. A single upload is therefore traceable from Flutter through notification delivery.
    - Best-effort thumbnail failures are logged without failing the upload; the `notification` line reports the backend-owned `notification_enqueued` flag. Signed URLs, credentials and file contents are never logged.
@@ -249,16 +247,16 @@ DriveScreen context menu → DriveState.deleteItem(id) (optimistic removal + cac
 ### Exact Sequence of Execution
 
 ```
-[1] MIME Validation  ──>  [2] Size Guard (<=15MB)  ──>  [3] Compression  ──>  [4] Thumbnail (image/video)  ──>  [5] Presign + PUT main  ──>  [6] PUT thumbnail  ──>  [7] Complete
+[1] MIME Validation  ──>  [2] Size Guard (<=15MB)  ──>  [3] Compression  ──>  [4] Thumbnail generation  ──>  [5] Presign batch  ──>  [6] Concurrent PUTs (original + thumbnail)  ──>  [7] Complete
 ```
 
 1. **MIME Validation**: Executed first in `MediaService.uploadMedia()` ([media_service.dart:44-49](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L44-L49)). Resolves the MIME type from the extension through `inferMimeFromPath()` and checks it against the allowed MIME map.
 2. **Size Guard**: Executed second in `MediaService.uploadMedia()` ([media_service.dart:54-57](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L54-L57)). Calls `CompressionService.isWithinSizeLimit(file)`.
 3. **Compression**: Executed third in `MediaService.uploadMedia()` ([media_service.dart:62-67](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L62-L67)). Compresses images/videos.
 4. **Thumbnail**: For image and video drive items, `CompressionService.createThumbnail` produces a ≤320 px JPEG ([compression_service.dart:26-58](file:///f:/JustUS/Flutter/lib/core/media/compression_service.dart#L26-L58)); videos extract their first frame first with `LightCompressor.getVideoThumbnail`.
-5. **Upload**: Presign + PUT of the compressed main file ([media_service.dart:75-105](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L75-L105)).
-6. **Thumbnail Upload**: Presigned together with the original in the batch request, then PUT (best-effort, image and video items).
-7. **Complete**: `POST /media/complete-upload` registers the `drive_items` row (metadata includes `thumbnail` when present).
+5. **Presign**: One batch `/media/upload-urls` request presigns the original and, when generated, its thumbnail descriptor.
+6. **Concurrent Upload**: Starts the original PUT (`_sendOriginal`) and the best-effort thumbnail PUT (`_uploadThumbnail` → `_putThumbnail`) without waiting for each other, awaits both outcomes, and fails the upload before completion if the original failed. Thumbnail failures never block completion; both uploads use independent timers.
+7. **Complete**: `POST /media/complete-upload` registers the `drive_items` row (metadata includes `thumbnail` only when the thumbnail PUT succeeded).
 
 ### 15 MB Size Limit (intended behavior)
 
@@ -577,6 +575,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Idempotent Upload Completion | **IMPLEMENTED** | `media_complete_drive_upload` atomically upserts `drive_items` on UNIQUE `name` and enqueues one idempotent `driveItemAdded` outbox job (`drive_item_added:<item_id>`), so timeout retries never duplicate the item or notification |
 | Client Drive Writes Denied | **IMPLEMENTED** | `drive_items` is `SELECT`-only for `authenticated`; client roles hold no INSERT/UPDATE/DELETE/TRUNCATE grant. Upload completion and deletion stay on the signed backend routes (`service_role`), and the reaction-cursor trigger is `SECURITY DEFINER` so reactions still move `updated_at` |
 | Cloudflare R2 Presigned PUT URLs | **IMPLEMENTED** | S3 `PutObjectCommand` (300s lifetime) |
+| Concurrent Original & Thumbnail Uploads (47.4) | **IMPLEMENTED** | After the single batch presign, `MediaService.uploadMedia()` starts the original PUT and the best-effort thumbnail PUT concurrently (each with its own `Stopwatch` and log stage); both outcomes are awaited before `/complete`, original failure prevents completion, and thumbnail presign/PUT failure registers the original without `metadata.thumbnail` |
 | Cloudflare R2 Presigned GET Redirect | **IMPLEMENTED** | `GET /api/v1/media/file` (300s lifetime) |
 | Local Media Disk Cache | **IMPLEMENTED** | `MediaCacheService` over `MediaCacheManager` (centralized 30-day stale period / 300-object LRU, active entries pinned); deleted items are invalidated |
 | Video Playback from Cache | **IMPLEMENTED** | `DriveItemScreen` downloads via `MediaCacheService().getFile` and plays the local file with `VideoPlayerController.file`; later opens reuse the entry |

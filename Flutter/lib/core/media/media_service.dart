@@ -178,53 +178,61 @@ class MediaService {
       final uploadUrl = original['uploadUrl'] as String;
       final r2Filename = original['filename'] as String;
 
-      // 7. Upload directly to Cloudflare R2
+      // 7. Upload the original and its thumbnail to Cloudflare R2 concurrently
       begin('original_upload');
-      final uploadResult = await _http.put(
-        Uri.parse(uploadUrl),
-        body: await compressed.readAsBytes(),
-        headers: {'Content-Type': upload.mimeType},
+      final originalWatch = Stopwatch()..start();
+      stageWatch = originalWatch;
+      final originalFuture = _sendOriginal(
+        uploadUrl: uploadUrl,
+        compressed: compressed,
+        mimeType: upload.mimeType,
+      );
+      final thumbnailFuture = _uploadThumbnail(
+        uploadId: uploadId,
+        thumbnail: thumbnail,
+        sizeBytes: thumbnailSize,
+        presign: presigned[_thumbnailUploadId],
       );
 
-      if (uploadResult.statusCode != 200) {
+      http.Response? uploadResult;
+      Object? originalError;
+      StackTrace? originalStack;
+      try {
+        uploadResult = await originalFuture;
+      } catch (e, st) {
+        originalError = e;
+        originalStack = st;
+      }
+      originalWatch.stop();
+      if (originalError == null && uploadResult!.statusCode == 200) {
+        _logStage(
+          uploadId: uploadId,
+          stage: 'original_upload',
+          result: 'success',
+          durationMs: originalWatch.elapsedMilliseconds,
+          fields: {
+            'sizeBytes': finalSize,
+            'statusCode': uploadResult.statusCode,
+          },
+        );
+      }
+
+      // 8. Thumbnail upload is best-effort: a failed presign or PUT must not
+      // fail the original upload or its registration.
+      final thumbnailKey = await thumbnailFuture;
+
+      if (originalError != null) {
+        stage = 'original_upload';
+        stageWatch = originalWatch;
+        Error.throwWithStackTrace(originalError, originalStack!);
+      }
+      if (uploadResult!.statusCode != 200) {
+        stage = 'original_upload';
+        stageWatch = originalWatch;
         throw AppError(
           code: ErrorCodes.apiFail001,
           message:
               'R2 upload failed [${uploadResult.statusCode}]: ${uploadResult.body}',
-        );
-      }
-
-      _logStage(
-        uploadId: uploadId,
-        stage: 'original_upload',
-        result: 'success',
-        durationMs: stageWatch.elapsedMilliseconds,
-        fields: {
-          'sizeBytes': finalSize,
-          'statusCode': uploadResult.statusCode,
-        },
-      );
-
-      // 8. Thumbnail upload is best-effort: a failed presign or PUT must not
-      // fail the original upload or its registration.
-      begin('thumbnail_upload');
-      String? thumbnailKey;
-      final thumbnailPresign = presigned[_thumbnailUploadId];
-      if (thumbnail != null && thumbnailPresign?['success'] == true) {
-        thumbnailKey = await _putThumbnail(
-          uploadId: uploadId,
-          thumbnail: thumbnail,
-          sizeBytes: thumbnailSize!,
-          uploadUrl: thumbnailPresign!['uploadUrl'] as String,
-          storageKey: thumbnailPresign['filename'] as String,
-        );
-      } else if (thumbnail != null) {
-        _logStage(
-          uploadId: uploadId,
-          stage: 'thumbnail_upload',
-          result: 'skipped',
-          durationMs: 0,
-          fields: {'reason': 'presign_failed'},
         );
       }
 
@@ -419,6 +427,45 @@ class MediaService {
       );
       return null;
     }
+  }
+
+  Future<http.Response> _sendOriginal({
+    required String uploadUrl,
+    required File compressed,
+    required String mimeType,
+  }) async {
+    return _http.put(
+      Uri.parse(uploadUrl),
+      body: await compressed.readAsBytes(),
+      headers: {'Content-Type': mimeType},
+    );
+  }
+
+  Future<String?> _uploadThumbnail({
+    required String uploadId,
+    required File? thumbnail,
+    required int? sizeBytes,
+    required Map<String, dynamic>? presign,
+  }) async {
+    if (thumbnail == null) return null;
+    final presignEntry = presign;
+    if (presignEntry?['success'] != true) {
+      _logStage(
+        uploadId: uploadId,
+        stage: 'thumbnail_upload',
+        result: 'skipped',
+        durationMs: 0,
+        fields: {'reason': 'presign_failed'},
+      );
+      return null;
+    }
+    return _putThumbnail(
+      uploadId: uploadId,
+      thumbnail: thumbnail,
+      sizeBytes: sizeBytes!,
+      uploadUrl: presignEntry!['uploadUrl'] as String,
+      storageKey: presignEntry['filename'] as String,
+    );
   }
 
   Future<String?> _putThumbnail({
