@@ -84,7 +84,6 @@ class DriveState extends BaseState {
   }
 
   Future<void> syncDriveItems({int? epoch}) async {
-    if (_sync.isSyncing) return;
     await runSafe(() => _sync.sync(epoch: epoch), showLoading: false);
   }
 
@@ -115,10 +114,9 @@ class DriveState extends BaseState {
   }
 
   Future<void> refreshFromRealtime() async {
-    if (_sync.isSyncing) return;
     final before = _sync.items;
     final succeeded =
-        await runSafe(_sync.refreshFromRealtime, showLoading: false);
+        await runSafe(_sync.syncIfChanged, showLoading: false);
     if (succeeded && !identical(before, _sync.items)) {
       _realtimeRefreshRevision++;
     }

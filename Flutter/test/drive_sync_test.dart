@@ -338,7 +338,8 @@ void main() {
 
     repo
       ..serverCount = 1
-      ..fullSnapshot = [kept]
+      ..maxUpdatedAt = '2026-02-01T00:00:00.000Z'
+      ..incrementalResult = []
       ..tombstones = [_tombstone(2, 'uploads/1/gone.png')];
     await state.refreshFromRealtime();
 
@@ -416,10 +417,12 @@ void main() {
             'the detail item must be derived from the grid list, not a copy');
     expect(state.singleItem?.reactions, ['❤️']);
 
-    // A partner delete arrives through the full realtime refresh.
+    // A partner delete arrives through the realtime incremental sync.
     repo
       ..serverCount = 0
-      ..fullSnapshot = [];
+      ..maxUpdatedAt = '2026-02-03T00:00:00.000Z'
+      ..incrementalResult = []
+      ..tombstones = [_tombstone(1, 'a.png')];
     await state.refreshFromRealtime();
 
     expect(state.driveItems, isEmpty);

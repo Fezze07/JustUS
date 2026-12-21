@@ -459,6 +459,12 @@ void main() {
     app.repository.items
       ..clear()
       ..addAll(_singleDayFixture(count: 60));
+    await tester.runAsync(() async {
+      await CacheService.saveCheckpoint(
+        CacheService.kDriveItems,
+        CacheService.kCheckpointEmpty,
+      );
+    });
     var refreshDone = false;
     unawaited(
       app.state.refreshFromRealtime().whenComplete(() => refreshDone = true),

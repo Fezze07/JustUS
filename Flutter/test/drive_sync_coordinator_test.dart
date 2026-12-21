@@ -704,4 +704,107 @@ void main() {
     expect(await CacheService.getCheckpoint(CacheService.kDriveLastSuccessfulSync),
         isNotNull);
   });
+
+  test(
+      '47.2: syncIfChanged probes once and reads nothing when the server is '
+      'unchanged', () async {
+    final repo = _FakeSyncRepository()
+      ..serverCount = 1
+      ..maxUpdatedAt = '2026-01-31T00:00:00.000Z'
+      ..incrementalResult = [];
+    await StorageService.saveDriveItems(
+        [_item(1, 'kept.png', '2026-01-31T00:00:00.000Z')]);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final hooks = _SyncHooks();
+    final coordinator = _coordinator(repo, hooks);
+    await coordinator.loadFromCache();
+
+    await coordinator.syncIfChanged();
+
+    expect(repo.probeCalls, 1);
+    expect(repo.fullFetchCalls, 0);
+    expect(repo.incrementalFetchCalls, 0);
+    expect(repo.tombstoneFetchCalls, 0);
+    expect(coordinator.items.map((item) => item.id), [1]);
+  });
+
+  test(
+      '47.2: syncIfChanged runs one incremental sync through the shared probe '
+      'when the server changed', () async {
+    final repo = _FakeSyncRepository()
+      ..serverCount = 2
+      ..maxUpdatedAt = '2026-02-02T00:00:00.000Z'
+      ..incrementalResult = [_item(2, 'new.png', '2026-02-02T00:00:00.000Z')]
+      ..tombstones = const [DriveItemTombstone(id: 3, content: 'gone.png')];
+    await StorageService.saveDriveItems([
+      _item(1, 'one.png', '2026-01-31T00:00:00.000Z'),
+      _item(3, 'gone.png', '2026-01-31T00:00:00.000Z'),
+    ]);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final hooks = _SyncHooks();
+    final coordinator = _coordinator(repo, hooks);
+    await coordinator.loadFromCache();
+
+    await coordinator.syncIfChanged();
+
+    expect(repo.probeCalls, 1);
+    expect(repo.fullFetchCalls, 0);
+    expect(repo.incrementalFetchCalls, 1);
+    expect(repo.tombstoneFetchCalls, 1);
+    expect(coordinator.items.map((item) => item.id).toSet(), {1, 2});
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-02-02T00:00:00.000Z');
+  });
+
+  test(
+      '47.2: requests arriving during an in-flight sync coalesce into one '
+      'follow-up run and are not dropped', () async {
+    final repo = _FakeSyncRepository()
+      ..serverCount = 1
+      ..maxUpdatedAt = '2026-02-01T00:00:00.000Z'
+      ..incrementalStarted = Completer<void>()
+      ..incrementalGate = Completer<void>()
+      ..incrementalResult = [_item(2, 'first.png', '2026-02-01T00:00:00.000Z')];
+    await StorageService.saveDriveItems(
+        [_item(1, 'one.png', '2026-01-31T00:00:00.000Z')]);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final hooks = _SyncHooks();
+    final coordinator = _coordinator(repo, hooks);
+    await coordinator.loadFromCache();
+
+    final first = coordinator.syncIfChanged();
+    await repo.incrementalStarted!.future;
+    repo.incrementalStarted = null;
+
+    repo
+      ..maxUpdatedAt = '2026-02-02T00:00:00.000Z'
+      ..incrementalResult = [
+        _item(2, 'first.png', '2026-02-01T00:00:00.000Z'),
+        _item(3, 'second.png', '2026-02-02T00:00:00.000Z'),
+      ];
+    final second = coordinator.syncIfChanged();
+    final third = coordinator.syncIfChanged();
+    final fourth = coordinator.sync();
+
+    await pumpEventQueue();
+    expect(repo.incrementalFetchCalls, 1,
+        reason: 'no concurrent sync starts while the first one is in flight');
+    expect(coordinator.items.map((item) => item.id), [1]);
+
+    repo.incrementalGate!.complete();
+    await Future.wait([first, second, third, fourth]);
+
+    expect(repo.incrementalFetchCalls, 2,
+        reason: 'one follow-up run handles all queued requests');
+    expect(repo.probeCalls, 2);
+    expect(coordinator.items.map((item) => item.id).toSet(), {1, 2, 3});
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-02-02T00:00:00.000Z');
+  });
 }

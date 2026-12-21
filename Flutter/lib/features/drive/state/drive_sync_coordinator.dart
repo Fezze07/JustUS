@@ -48,6 +48,10 @@ class DriveSyncCoordinator with CheckpointMixin {
   bool _hasMore = false;
   bool _isLoadingMore = false;
   bool _isSyncing = false;
+  Future<void>? _activeSync;
+  bool _syncRequested = false;
+  bool _pendingChangeCheck = false;
+  int? _pendingEpoch;
   final Map<int, DriveItemTombstone> _pendingTombstones = {};
   bool _drainingTombstones = false;
   int? _serverItemCount;
@@ -59,7 +63,6 @@ class DriveSyncCoordinator with CheckpointMixin {
   int get offset => _driveOffset;
   bool get hasMore => _hasMore;
   bool get isLoadingMore => _isLoadingMore;
-  bool get isSyncing => _isSyncing;
   int? get serverItemCount => _serverItemCount;
 
   bool contains(int id) => _driveItems.any((item) => item.id == id);
@@ -173,12 +176,54 @@ class DriveSyncCoordinator with CheckpointMixin {
   /// then advance the checkpoint. Without a usable checkpoint the first active
   /// page is reloaded so the initial load establishes the cursor without
   /// downloading the retained tombstone history.
-  Future<void> sync({int? epoch}) async {
-    if (_isSyncing) return;
+  Future<void> sync({int? epoch}) =>
+      _requestSync(epoch: epoch, checkChanges: false);
+
+  /// Re-checks the change probe and runs [sync] only when the server reports a
+  /// change. Realtime events invalidate the memoized probe first so a burst
+  /// never reuses a probe result that predates it.
+  Future<void> syncIfChanged({int? epoch}) =>
+      _requestSync(epoch: epoch, checkChanges: true);
+
+  Future<void> _requestSync({int? epoch, required bool checkChanges}) {
+    if (checkChanges) _invalidateProbe();
+    _syncRequested = true;
+    _pendingChangeCheck = _pendingChangeCheck || checkChanges;
+    _pendingEpoch ??= epoch;
+    final active = _activeSync;
+    if (active != null) return active;
+
+    final future = _drainSyncRequests();
+    _activeSync = future;
+    return future;
+  }
+
+  Future<void> _drainSyncRequests() async {
+    try {
+      while (_syncRequested) {
+        final checkChanges = _pendingChangeCheck;
+        final epoch = _pendingEpoch;
+        _syncRequested = false;
+        _pendingChangeCheck = false;
+        _pendingEpoch = null;
+        await _syncOnce(epoch: epoch, checkChanges: checkChanges);
+      }
+    } catch (_) {
+      _syncRequested = false;
+      _pendingChangeCheck = false;
+      _pendingEpoch = null;
+      rethrow;
+    } finally {
+      _activeSync = null;
+    }
+  }
+
+  Future<void> _syncOnce({int? epoch, required bool checkChanges}) async {
     _isSyncing = true;
     final effectiveEpoch = epoch ?? CacheService.checkpointEpoch;
 
     try {
+      if (checkChanges && !await hasChanges()) return;
       DriveChangeProbe? probe;
       if (await _needsStaleReconciliation()) {
         probe = await _reconcileStaleDriveCache();
@@ -288,57 +333,6 @@ class DriveSyncCoordinator with CheckpointMixin {
     }
   }
 
-  /// Full refetch used by realtime events and polling. Tombstones since the
-  /// shared checkpoint are reconciled before the first page replaces the list,
-  /// so deleted items keep their locally known media keys.
-  Future<void> refreshFromRealtime() async {
-    if (_isSyncing) return;
-    _isSyncing = true;
-    final epoch = CacheService.checkpointEpoch;
-
-    try {
-      final probe = await _fetchProbe();
-      final serverCount = probe?.itemCount;
-      if (serverCount != null) _serverItemCount = serverCount;
-
-      final checkpoint =
-          await CacheService.getCheckpoint(CacheService.kDriveItems);
-      final hasCheckpoint = checkpoint != null &&
-          checkpoint != CacheService.kCheckpointEmpty;
-      final tombstones = hasCheckpoint
-          ? await _fetchAllTombstones()
-          : const <DriveItemTombstone>[];
-      if (tombstones == null) return;
-
-      final result = await _repo.fetchDriveItems();
-      final value = result.valueOrNull;
-      if (value == null) {
-        await _onResultError(result);
-        return;
-      }
-
-      await _reconcileTombstones(tombstones, persist: false);
-      _driveItems = List<DriveItem>.from(value)..sort(compareDriveItems);
-      _driveOffset = value.length;
-      _updateHasMore(pageLength: value.length, serverCount: serverCount);
-      _onApplyFavoriteChanges(value);
-      await persistDriveCache();
-      await _onPersistFavorites();
-      _onInvalidateFavoriteProbe();
-      _invalidateProbe();
-      await _saveDriveCheckpointFromProbe(
-        probe,
-        value,
-        epoch,
-        tombstones: tombstones,
-      );
-    } finally {
-      _isSyncing = false;
-      await _drainPendingTombstones();
-      _onChanged();
-    }
-  }
-
   /// Shared reconciliation entry point for realtime batches (41.8) and the
   /// synchronization pipeline. IDs are deduplicated and buffered while a sync
   /// is in flight, then drained by the coordinator that owns the lifecycle.
@@ -382,6 +376,9 @@ class DriveSyncCoordinator with CheckpointMixin {
     _isLoadingMore = false;
     _pendingTombstones.clear();
     _serverItemCount = null;
+    _syncRequested = false;
+    _pendingChangeCheck = false;
+    _pendingEpoch = null;
     _invalidateProbe();
   }
 

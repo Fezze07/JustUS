@@ -25,11 +25,12 @@ class _GatedSerialDriveRepository extends DriveRepository {
 
   final Completer<void> gate;
   final List<DriveItem> serverSnapshot;
+  String maxUpdatedAt = '2026-02-01T00:00:00.000Z';
 
   @override
   Future<ResultWrapper<DriveChangeProbe>> fetchChangeProbe() async =>
-      const Success(DriveChangeProbe(
-        maxUpdatedAt: '2026-02-01T00:00:00.000Z',
+      Success(DriveChangeProbe(
+        maxUpdatedAt: maxUpdatedAt,
         itemCount: 1,
       ));
 
@@ -46,8 +47,10 @@ class _GatedSerialDriveRepository extends DriveRepository {
   Future<ResultWrapper<List<DriveItem>>> fetchDriveItemsIncremental({
     int limit = DriveRepository.drivePageSize,
     int offset = 0,
-  }) async =>
-      const Success<List<DriveItem>>([]);
+  }) async {
+    await gate.future;
+    return Success(serverSnapshot);
+  }
 
   @override
   Future<ResultWrapper<List<DriveItemTombstone>>>
@@ -101,21 +104,22 @@ void main() {
 
     await StorageService.saveDriveItems([itemA]);
     // The cached single item is up to date: initialLoad must not refetch, the
-    // scenario under test starts from a full refresh.
+    // scenario under test starts from a change-triggered incremental sync.
     await CacheService.saveCheckpoint(
         CacheService.kDriveItems, '2026-02-01T00:00:00.000Z');
     final state = DriveState(repository: repo);
     await state.initialLoad();
 
-    // A full refresh starts and is suspended before the server snapshot is
-    // returned (it predates the optimistic reaction below).
+    // The incremental sync starts and is suspended before the server snapshot
+    // is returned (it predates the optimistic reaction below).
+    repo.maxUpdatedAt = '2026-02-02T00:00:00.000Z';
     final refreshFuture = state.refreshFromRealtime();
 
     // Optimistic mutation: item A gains a reaction and the cache is written.
     await state.addReaction(itemA.id, '❤️');
 
-    // The refresh completes afterwards, replacing _driveItems with [A, B] and
-    // writing the NEWER snapshot.
+    // The sync completes afterwards, merging [A, B] and writing the NEWER
+    // snapshot.
     gate.complete();
     await refreshFuture;
     await settleMicrotasks();

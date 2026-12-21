@@ -21,6 +21,7 @@ class _SyncFakeDriveRepository extends DriveRepository {
   List<DriveItem> items;
   List<DriveItem> incrementalChanges = const [];
   List<DriveItemTombstone> tombstones = const [];
+  String maxUpdatedAt = _checkpoint;
   int? failOffset;
   final List<(int, int)> ranges = [];
   int pageCalls = 0;
@@ -33,7 +34,7 @@ class _SyncFakeDriveRepository extends DriveRepository {
   @override
   Future<ResultWrapper<DriveChangeProbe>> fetchChangeProbe() async {
     return Success(DriveChangeProbe(
-      maxUpdatedAt: _checkpoint,
+      maxUpdatedAt: maxUpdatedAt,
       itemCount: items.length,
     ));
   }
@@ -393,6 +394,10 @@ void main() {
     final rangesBefore = app.repository.ranges.length;
 
     await tester.runAsync(() async {
+      await CacheService.saveCheckpoint(
+        CacheService.kDriveItems,
+        CacheService.kCheckpointEmpty,
+      );
       await app.state.refreshFromRealtime();
       await settleMicrotasks();
     });
@@ -424,6 +429,10 @@ void main() {
 
     app.repository.failOffset = 30;
     await tester.runAsync(() async {
+      await CacheService.saveCheckpoint(
+        CacheService.kDriveItems,
+        CacheService.kCheckpointEmpty,
+      );
       await app.state.refreshFromRealtime();
       await settleMicrotasks();
     });
@@ -462,6 +471,10 @@ void main() {
 
     app.repository.items = items.take(30).toList();
     await tester.runAsync(() async {
+      await CacheService.saveCheckpoint(
+        CacheService.kDriveItems,
+        CacheService.kCheckpointEmpty,
+      );
       await app.state.refreshFromRealtime();
       await settleMicrotasks();
     });
@@ -577,12 +590,15 @@ void main() {
     final app = await _pumpDrive(tester, original, preloadPages: 2);
     final anchor = await _anchorOnCell(tester, 40);
 
+    final addedFirst = _newItem(100, DateTime(2026, 2, 13, 12));
     final firstServer = [
       for (final item in original)
         if (item.id != 5) item,
-      _newItem(100, DateTime(2026, 2, 13, 12)),
+      addedFirst,
     ];
     app.repository.items = firstServer;
+    app.repository.maxUpdatedAt = '2026-03-01T00:00:00.000Z';
+    app.repository.incrementalChanges = [addedFirst];
     await tester.runAsync(() async {
       await app.state.applyTombstones([_tombstone(5)]);
       await settleMicrotasks();
@@ -598,17 +614,21 @@ void main() {
     );
     await _settleDrive(tester, app.state);
 
-    expect(app.state.driveItems, hasLength(60));
+    expect(app.state.driveItems, hasLength(72));
     expect(app.state.driveItems.any((item) => item.id == 5), isFalse);
     expect(_leadingCell(tester).id, anchor.id);
     expect(_cellTop(tester, anchor.id), closeTo(anchor.top, 1));
 
+    final addedSecond = _newItem(101, DateTime(2026, 2, 14, 12));
     final secondServer = [
       for (final item in firstServer)
         if (item.id != 2) item,
-      _newItem(101, DateTime(2026, 2, 14, 12)),
+      addedSecond,
     ];
     app.repository.items = secondServer;
+    app.repository.maxUpdatedAt = '2026-03-02T00:00:00.000Z';
+    app.repository.incrementalChanges = [addedSecond];
+    app.repository.tombstones = [_tombstone(2)];
     var secondRefreshDone = false;
     await tester.runAsync(() async {
       unawaited(
@@ -627,7 +647,7 @@ void main() {
     );
     await _settleDrive(tester, app.state);
 
-    expect(app.state.driveItems, hasLength(60));
+    expect(app.state.driveItems, hasLength(72));
     expect(app.state.driveItems.any((item) => item.id == 2), isFalse);
     expect(app.repository.maxActiveCalls, 1);
     expect(_leadingCell(tester).id, anchor.id);
