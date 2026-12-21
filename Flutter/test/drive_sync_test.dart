@@ -165,7 +165,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     expect(state.driveItems.map((i) => i.id), [1]);
     expect(repo.fullFetchCalls, 0);
@@ -200,7 +200,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     expect(state.driveItems.map((i) => i.id).toSet(), {1, 2});
     expect(
@@ -327,7 +327,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     final deleted = await state.deleteItem(1);
 
@@ -352,7 +352,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     final deleted = await state.deleteItem(1);
 
@@ -386,7 +386,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     expect(await cache.getCachedFile('uploads/1/a.png'), isNotNull);
 
@@ -417,7 +417,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     repo
       ..serverCount = 1
@@ -455,7 +455,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     expect(state.driveItems.length, DriveRepository.drivePageSize,
         reason: 'the gallery still resets to its first page');
@@ -488,7 +488,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
     state.loadSingleItem(1);
     expect(state.singleItem?.reactions, isEmpty);
 
@@ -527,7 +527,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     await state.addReaction(1, '❤️');
 
@@ -552,7 +552,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     await state.addReaction(1, '😀');
     expect(state.driveItems.first.reactions, ['💚', '😀'],
@@ -578,7 +578,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     await state.toggleFavorite(1);
     expect(state.message, LanguageHelper.appLoc.drive_favoriteAdded);
@@ -607,7 +607,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     expect(state.driveItems, hasLength(30));
     expect(state.hasMore, isTrue);
@@ -615,7 +615,7 @@ void main() {
     expect(repo.incrementalFetchCalls, 0);
 
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     expect(repo.fullFetchCalls, 0);
     expect(repo.incrementalFetchCalls, 0);
@@ -644,7 +644,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     expect(repo.incrementalFetchCalls, 2);
     expect(repo.fullFetchCalls, 0);
@@ -676,15 +676,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    // Wait on the observable fact: the sync only advances the cursor after
-    // every page, the merges and the cache writes.
-    for (var i = 0;
-        i < 300 &&
-            await CacheService.getCheckpoint(CacheService.kDriveItems) !=
-                '2026-02-01T00:00:00.000Z';
-        i++) {
-      await pumpEventQueue();
-    }
+    await state.waitForSync();
 
     expect(repo.incrementalFetchCalls, 11,
         reason: 'ten full pages plus the short page that ends the read');
@@ -737,7 +729,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
     state.loadSingleItem(2);
     expect(state.singleItem?.id, 2);
 
@@ -791,7 +783,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     expect(
       state.driveItems.firstWhere((i) => i.id == 2).content,

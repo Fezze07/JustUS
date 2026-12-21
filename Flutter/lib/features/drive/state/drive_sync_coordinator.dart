@@ -185,6 +185,11 @@ class DriveSyncCoordinator with CheckpointMixin {
   Future<void> syncIfChanged({int? epoch}) =>
       _requestSync(epoch: epoch, checkChanges: true);
 
+  Future<void> waitForSync() async {
+    final active = _activeSync;
+    if (active != null) await active;
+  }
+
   Future<void> _requestSync({int? epoch, required bool checkChanges}) {
     if (checkChanges) _invalidateProbe();
     _syncRequested = true;

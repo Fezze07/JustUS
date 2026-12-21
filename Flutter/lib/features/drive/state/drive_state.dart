@@ -88,6 +88,8 @@ class DriveState extends BaseState {
     await runSafe(() => _sync.sync(epoch: epoch), showLoading: false);
   }
 
+  Future<void> waitForSync() => _sync.waitForSync();
+
   Future<DrivePaginationOutcome> loadMore() async {
     if (_sync.isLoadingMore || !_sync.hasMore) {
       return DrivePaginationOutcome.skipped;

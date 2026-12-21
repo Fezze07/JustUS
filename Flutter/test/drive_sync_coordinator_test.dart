@@ -807,4 +807,50 @@ void main() {
     expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
         '2026-02-02T00:00:00.000Z');
   });
+
+  test(
+      '47.5: waitForSync awaits the in-flight single-flight sync and its '
+      'queued follow-up run', () async {
+    final repo = _FakeSyncRepository()
+      ..serverCount = 1
+      ..maxUpdatedAt = '2026-02-01T00:00:00.000Z'
+      ..incrementalStarted = Completer<void>()
+      ..incrementalGate = Completer<void>()
+      ..incrementalResult = [_item(2, 'first.png', '2026-02-01T00:00:00.000Z')];
+    await StorageService.saveDriveItems(
+        [_item(1, 'one.png', '2026-01-31T00:00:00.000Z')]);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final hooks = _SyncHooks();
+    final coordinator = _coordinator(repo, hooks);
+    await coordinator.loadFromCache();
+
+    final first = coordinator.syncIfChanged();
+    await repo.incrementalStarted!.future;
+    repo.incrementalStarted = null;
+    repo
+      ..maxUpdatedAt = '2026-02-02T00:00:00.000Z'
+      ..incrementalResult = [
+        _item(2, 'first.png', '2026-02-01T00:00:00.000Z'),
+        _item(3, 'second.png', '2026-02-02T00:00:00.000Z'),
+      ];
+    final followUp = coordinator.syncIfChanged();
+
+    var waited = false;
+    final wait = coordinator.waitForSync().then((_) => waited = true);
+    await pumpEventQueue();
+    expect(waited, isFalse);
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-01-31T00:00:00.000Z');
+
+    repo.incrementalGate!.complete();
+    await Future.wait([first, followUp, wait]);
+
+    expect(waited, isTrue);
+    expect(repo.incrementalFetchCalls, 2);
+    expect(coordinator.items.map((item) => item.id).toSet(), {1, 2, 3});
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-02-02T00:00:00.000Z');
+  });
 }
