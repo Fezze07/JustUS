@@ -45,7 +45,7 @@ function registerShutdownHandlers(server) {
 }
 
 if (require.main === module) {
-  const server = app.listen(env.port, "0.0.0.0", () => {
+  const server = app.listen(env.port, "127.0.0.1", () => {
     console.log(`Server ${env.nodeEnv} attivo su ${env.port}`);
     startRetentionJobs();
     startNotificationWorker();
