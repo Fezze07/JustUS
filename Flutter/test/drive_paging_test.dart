@@ -3,7 +3,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:justus/all_imports.dart';
 import 'test_helpers/mock_secure_storage.dart';
-import 'test_helpers/settle_helpers.dart';
 
 class _PagedDriveRepository extends DriveRepository {
   _PagedDriveRepository({
@@ -99,7 +98,7 @@ void main() {
 
     final state = DriveState(repository: repo);
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     expect(state.driveItems, hasLength(DriveRepository.drivePageSize));
     expect(state.hasMore, isTrue);
@@ -107,7 +106,7 @@ void main() {
     expect(repo.ranges, [(0, DriveRepository.drivePageSize)]);
 
     await state.initialLoad();
-    await settleMicrotasks();
+    await state.waitForSync();
 
     expect(repo.fullFetchCalls, 1,
         reason: 'a server total above the loaded page is not a deletion');
