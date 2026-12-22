@@ -194,7 +194,7 @@ SplashScreen._checkAuth()
    │
    ├── AuthState.init().timeout(8s)
    │
-   ├── UpdateService.checkVersionOnStartup(context)  [app-root coordinator, once per launch]
+   ├── UpdateService.checkVersionOnStartup(context)  [app-root coordinator; cached on success, retried on foreground resume after transient failure]
    │        │
    │        ├── PackageInfo.fromPlatform() -> Reads local app version & build number
    │        │
@@ -206,7 +206,7 @@ SplashScreen._checkAuth()
    │        │
    │        ├── Compares localBuild vs serverBuild
    │        │     - If localBuild >= serverBuild: No action needed.
-   │        │     - Errors/timeout/invalid metadata: silent, continue routing.
+   │        │     - Errors/timeout/invalid metadata: silent, continue routing; network/timeout failures clear the cached startup future for retry.
    │        │
    │        └── Evaluates Mandatory Status:
    │              mandatory = versionInfo.forceUpdate || localBuild < versionInfo.minBuild
@@ -233,7 +233,7 @@ SplashScreen._checkAuth()
 ## Relationship between Miss You and Version Enforcement
 
 1. **Initialization Order**:
-   - `SplashScreen._checkAuth()` runs `AuthState.init()`, then the app-scoped `UpdateService.checkVersionOnStartup(context)` (which awaits user dismissal of an optional dialog and stays up for a mandatory update; startup and Profile manual checks share one in-flight request and one prompt), then resolves the post-auth route.
+   - `SplashScreen._checkAuth()` runs `AuthState.init()`, then the app-scoped `UpdateService.checkVersionOnStartup(context)` (which awaits user dismissal of an optional dialog and stays up for a mandatory update; a successful startup future stays cached while transient network/timeout failures clear it so a later startup call or `UpdateGateHost`'s foreground resume retry can re-run silently; startup and Profile manual checks share one in-flight request and one prompt), then resolves the post-auth route.
    - `HomepageScreen` no longer runs an update check; once the splash navigates, Homepage's existing post-frame `_loadData()` initializes Miss You state and loads cached counts.
 
 2. **Interaction Blocking**:
@@ -265,6 +265,6 @@ During reverse-engineering analysis, the following technical findings were ident
 | Realtime Event Broadcast & Sync | **IMPLEMENTED** | `RealtimeSyncService` listens to `missyou` INSERTs |
 | Partner Avatar & Days Together | **IMPLEMENTED** | `VPUserAvatar` + `AppDateUtils.daysSince()` |
 | Local Storage & Cache Checkpoints | **IMPLEMENTED** | `StorageService` + `CacheService` checkpoints |
-| Startup App Version Check | **IMPLEMENTED** | App-root `UpdateService.checkVersionOnStartup()` from `SplashScreen` before post-auth navigation, `GET /api/v1/app-version` |
-| Force Update UI Blocking | **IMPLEMENTED** | Root-level non-dismissible `VPDialog` without "Later" button, ignoring barrier/back and blocking route replacement; shared single in-flight check/one prompt; in-app APK streaming download with progress/retry, SHA-256 gate before installer boundary, and Android package installer permission/launch flow with localized Retry on denial/cancel/failure (real-device E2E pending 46.10) |
+| Startup App Version Check | **IMPLEMENTED** | App-root `UpdateService.checkVersionOnStartup()` from `SplashScreen` before post-auth navigation, `GET /api/v1/app-version`; successful startup check cached, transient network/timeout failures retried on a later startup call or foreground resume via `UpdateGateHost` |
+| Force Update UI Blocking | **IMPLEMENTED** | Root-level non-dismissible `VPDialog` without "Later" button, ignoring barrier/back and blocking route replacement; shared single in-flight check/one prompt; transient startup failure retry on foreground resume; in-app APK streaming download with progress/retry, SHA-256 gate before installer boundary, and Android package installer permission/launch flow with localized Retry on denial/cancel/failure (real-device E2E pending 46.10) |
 | Tap Debounce Protection | **IMPLEMENTED** | Client-side 1500ms debounce guard in `HomepageState.sendMissYou()` & `GestureDetector` disabled when `isLoading` |

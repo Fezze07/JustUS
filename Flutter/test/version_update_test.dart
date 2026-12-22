@@ -78,6 +78,22 @@ class _FakeVersionRepository extends VersionRepository {
   }
 }
 
+class _QueuedVersionRepository extends VersionRepository {
+  _QueuedVersionRepository(this._results);
+
+  final List<ResultWrapper<AppVersionResponse>> _results;
+  int checkAppVersionCalls = 0;
+
+  @override
+  Future<ResultWrapper<AppVersionResponse>> checkAppVersion() async {
+    final index = checkAppVersionCalls < _results.length
+        ? checkAppVersionCalls
+        : _results.length - 1;
+    checkAppVersionCalls++;
+    return _results[index];
+  }
+}
+
 class _GatedVersionRepository extends VersionRepository {
   final Completer<ResultWrapper<AppVersionResponse>> gate =
       Completer<ResultWrapper<AppVersionResponse>>();
@@ -198,6 +214,7 @@ Future<void> _pumpSplashApp(
       ],
       child: UpdateGateHost(
         child: MaterialApp(
+          navigatorKey: ErrorHandler.navigatorKey,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           locale: const Locale('en'),
@@ -320,6 +337,7 @@ void main() {
         value: service,
         child: UpdateGateHost(
           child: MaterialApp(
+            navigatorKey: ErrorHandler.navigatorKey,
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             locale: const Locale('en'),
@@ -2163,6 +2181,172 @@ void main() {
       await tester.pumpAndSettle();
       expect(newRepo.checkAppVersionCalls, 1,
           reason: 'a new app launch checks again');
+    });
+
+    testWidgets(
+        'a network failure on startup is retried by a later startup request',
+        (tester) async {
+      final queuedRepo = _QueuedVersionRepository([
+        const NetworkError<AppVersionResponse>(message: 'No internet'),
+        Success(_version(build: 10, minBuild: 5)),
+      ]);
+      final queuedService = UpdateService(repository: queuedRepo);
+      await pumpCheck(
+        tester,
+        result: const NetworkError<AppVersionResponse>(message: 'No internet'),
+        localBuild: '10',
+        serviceOverride: queuedService,
+      );
+
+      final first = queuedService.checkVersionOnStartup(checkContext);
+      final duplicate = queuedService.checkVersionOnStartup(checkContext);
+      expect(identical(first, duplicate), isTrue);
+      await tester.pumpAndSettle();
+      expect(queuedRepo.checkAppVersionCalls, 1);
+
+      final retry = queuedService.checkVersionOnStartup(checkContext);
+      expect(identical(first, retry), isFalse);
+      await tester.pumpAndSettle();
+      expect(queuedRepo.checkAppVersionCalls, 2);
+
+      await queuedService.checkVersionOnStartup(checkContext);
+      await tester.pumpAndSettle();
+      expect(queuedRepo.checkAppVersionCalls, 2,
+          reason: 'the successful startup retry stays cached');
+    });
+
+    testWidgets(
+        'a timed-out startup check is retried by a later startup request',
+        (tester) async {
+      final gatedRepo = _GatedVersionRepository();
+      final gatedService = UpdateService(repository: gatedRepo);
+      await pumpCheck(
+        tester,
+        result: Success(_version(build: 10, minBuild: 5)),
+        localBuild: '10',
+        serviceOverride: gatedService,
+      );
+
+      final first = gatedService.checkVersionOnStartup(checkContext);
+      final duplicate = gatedService.checkVersionOnStartup(checkContext);
+      expect(identical(first, duplicate), isTrue);
+      await tester.pump();
+      expect(gatedRepo.checkAppVersionCalls, 1);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      await first;
+
+      final retry = gatedService.checkVersionOnStartup(checkContext);
+      expect(identical(first, retry), isFalse);
+      await tester.pump();
+      expect(gatedRepo.checkAppVersionCalls, 2);
+
+      gatedRepo.gate.complete(Success(_version(build: 10, minBuild: 5)));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a failed startup check retries on foreground resume',
+        (tester) async {
+      PackageInfo.setMockInitialValues(
+        appName: 'JustUS',
+        packageName: 'com.fezze.justus',
+        version: '1.0.0',
+        buildNumber: '10',
+        buildSignature: '',
+      );
+      final queuedRepo = _QueuedVersionRepository([
+        const NetworkError<AppVersionResponse>(message: 'No internet'),
+        Success(_version(build: 10, minBuild: 5)),
+      ]);
+      final queuedService = UpdateService(repository: queuedRepo);
+      final partnershipRepo = _FakePartnershipRepository(
+        Success(PartnershipResponse(success: true)),
+      );
+      final userRepo = _FakeUserRepository(Success(User(id: 42)));
+      final auth = _NoopInitAuthState(
+        partnershipRepo: partnershipRepo,
+        userRepo: userRepo,
+      );
+
+      await _pumpSplashApp(
+        tester,
+        service: queuedService,
+        auth: auth,
+        partner: PartnerState(repository: partnershipRepo),
+        profile: ProfileState(
+          partnershipRepo: partnershipRepo,
+          userRepo: userRepo,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(queuedRepo.checkAppVersionCalls, 1);
+      expect(find.text('login-route'), findsOneWidget);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(queuedRepo.checkAppVersionCalls, 2);
+      expect(find.text('login-route'), findsOneWidget);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(queuedRepo.checkAppVersionCalls, 2,
+          reason: 'a successful retry stays cached across later resumes');
+    });
+
+    testWidgets('a foreground startup retry can surface an optional update',
+        (tester) async {
+      PackageInfo.setMockInitialValues(
+        appName: 'JustUS',
+        packageName: 'com.fezze.justus',
+        version: '1.0.0',
+        buildNumber: '10',
+        buildSignature: '',
+      );
+      final queuedRepo = _QueuedVersionRepository([
+        const NetworkError<AppVersionResponse>(message: 'No internet'),
+        Success(_version(build: 20, minBuild: 5)),
+      ]);
+      final queuedService = UpdateService(repository: queuedRepo);
+      final partnershipRepo = _FakePartnershipRepository(
+        Success(PartnershipResponse(success: true)),
+      );
+      final userRepo = _FakeUserRepository(Success(User(id: 42)));
+      final auth = _NoopInitAuthState(
+        partnershipRepo: partnershipRepo,
+        userRepo: userRepo,
+      );
+
+      await _pumpSplashApp(
+        tester,
+        service: queuedService,
+        auth: auth,
+        partner: PartnerState(repository: partnershipRepo),
+        profile: ProfileState(
+          partnershipRepo: partnershipRepo,
+          userRepo: userRepo,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(queuedRepo.checkAppVersionCalls, 1);
+      expect(find.byType(VPDialog), findsNothing);
+      expect(find.text('login-route'), findsOneWidget);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(queuedRepo.checkAppVersionCalls, 2);
+      expect(find.byType(VPDialog), findsOneWidget);
+
+      await tester.tap(find.text('Later'));
+      await tester.pumpAndSettle();
+      expect(find.byType(VPDialog), findsNothing);
+      expect(find.text('login-route'), findsOneWidget);
     });
   });
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -37,8 +39,20 @@ class _UpdateGateHostState extends State<UpdateGateHost>
   }
 
   @override
-  Future<bool> didPopRoute() async =>
-      _service?.mandatoryUpdate.value != null;
+  Future<bool> didPopRoute() async => _service?.mandatoryUpdate.value != null;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final service = _service;
+    if (service == null) return;
+
+    final navigatorContext = ErrorHandler.navigatorKey.currentContext;
+    final context = navigatorContext ?? (mounted ? this.context : null);
+    if (context == null) return;
+
+    unawaited(service.retryFailedStartupCheckOnResume(context));
+  }
 
   @override
   Widget build(BuildContext context) => widget.child;
@@ -64,10 +78,7 @@ class UpdateGateOverlay extends StatelessWidget {
             return Stack(
               fit: StackFit.expand,
               children: [
-                ModalBarrier(
-                  dismissible: false,
-                  color: context.palette.scrim,
-                ),
+                ModalBarrier(dismissible: false, color: context.palette.scrim),
                 Center(
                   child: service.buildUpdateDialog(
                     versionInfo,
