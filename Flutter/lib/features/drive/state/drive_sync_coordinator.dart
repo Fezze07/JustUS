@@ -32,6 +32,8 @@ class DriveSyncCoordinator with CheckpointMixin {
   /// partner's change is already pushed by realtime.
   static const Duration probeTtl = Duration(seconds: 10);
 
+  static const int maxConsecutiveSyncFailures = 3;
+
   /// Tombstones are purged after this window, so a device that has not
   /// completed a Drive sync for this long can no longer learn its deletions
   /// from the incremental tombstone read.
@@ -227,6 +229,9 @@ class DriveSyncCoordinator with CheckpointMixin {
   }
 
   Future<void> _drainSyncRequests() async {
+    Object? firstError;
+    StackTrace? firstStackTrace;
+    var consecutiveFailures = 0;
     try {
       while (_syncRequested) {
         final checkChanges = _pendingChangeCheck;
@@ -237,14 +242,30 @@ class DriveSyncCoordinator with CheckpointMixin {
         _pendingEpoch = null;
         _pendingToken = null;
         if (token == null || !_generation.isCurrent(token)) continue;
-        await _syncOnce(token: token, epoch: epoch, checkChanges: checkChanges);
+        try {
+          await _syncOnce(
+            token: token,
+            epoch: epoch,
+            checkChanges: checkChanges,
+          );
+          consecutiveFailures = 0;
+        } catch (error, stackTrace) {
+          firstError ??= error;
+          firstStackTrace ??= stackTrace;
+          consecutiveFailures++;
+          if (consecutiveFailures >= maxConsecutiveSyncFailures) {
+            _syncRequested = false;
+            _pendingChangeCheck = false;
+            _pendingEpoch = null;
+            _pendingToken = null;
+            break;
+          }
+        }
       }
-    } catch (_) {
-      _syncRequested = false;
-      _pendingChangeCheck = false;
-      _pendingEpoch = null;
-      _pendingToken = null;
-      rethrow;
+      final error = firstError;
+      if (error != null) {
+        Error.throwWithStackTrace(error, firstStackTrace!);
+      }
     } finally {
       _activeSync = null;
     }

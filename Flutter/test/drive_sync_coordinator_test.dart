@@ -102,6 +102,8 @@ class _SyncHooks {
   final List<List<int>> removedFavoriteIds = [];
   bool favoritesChanged = true;
   bool failFavoritePersist = false;
+  int failFavoritePersistRemaining = 0;
+  void Function()? onPersistFavorite;
   int persistFavoriteCalls = 0;
   int invalidateFavoriteProbeCalls = 0;
   final List<ResultWrapper<dynamic>> errors = [];
@@ -136,11 +138,19 @@ DriveSyncCoordinator _coordinator(
     },
     onPersistFavorites: () async {
       hooks.persistFavoriteCalls++;
+      hooks.onPersistFavorite?.call();
       if (hooks.failFavoritePersist) throw StateError('persist failed');
+      if (hooks.failFavoritePersistRemaining > 0) {
+        hooks.failFavoritePersistRemaining -= 1;
+        throw StateError('persist failed');
+      }
     },
     onInvalidateFavoriteProbe: () => hooks.invalidateFavoriteProbeCalls++,
   );
 }
+
+Future<Object?> _captureError(Future<void> future) =>
+    future.then<Object?>((_) => null, onError: (Object error) => error);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -975,5 +985,94 @@ void main() {
     expect(coordinator.items.map((item) => item.id).toSet(), {1, 2, 3});
     expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
         '2026-02-02T00:00:00.000Z');
+  });
+
+  test(
+      '47.10: a queued request survives a failed in-flight sync and runs '
+      'after it', () async {
+    final repo = _FakeSyncRepository()
+      ..serverCount = 2
+      ..maxUpdatedAt = '2026-02-02T00:00:00.000Z'
+      ..incrementalStarted = Completer<void>()
+      ..incrementalGate = Completer<void>()
+      ..incrementalResult = [_item(2, 'new.png', '2026-02-02T00:00:00.000Z')];
+    await StorageService.saveDriveItems(
+        [_item(1, 'one.png', '2026-01-31T00:00:00.000Z')]);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final hooks = _SyncHooks()..failFavoritePersistRemaining = 1;
+    final coordinator = _coordinator(repo, hooks);
+    await coordinator.loadFromCache();
+
+    final firstOutcome = _captureError(coordinator.syncIfChanged());
+    await repo.incrementalStarted!.future;
+    repo.incrementalStarted = null;
+    final secondOutcome = _captureError(coordinator.syncIfChanged());
+
+    await pumpEventQueue();
+    expect(repo.incrementalFetchCalls, 1);
+
+    repo.incrementalGate!.complete();
+    final errors = await Future.wait([firstOutcome, secondOutcome]);
+
+    expect(errors, [isA<StateError>(), isA<StateError>()]);
+    expect(repo.incrementalFetchCalls, 2,
+        reason: 'the queued request runs after the failed run');
+    expect(hooks.persistFavoriteCalls, 2);
+    expect(repo.probeCalls, 2);
+    expect(coordinator.items.map((item) => item.id).toSet(), {1, 2});
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-02-02T00:00:00.000Z');
+  });
+
+  test(
+      '47.10: repeated sync failures stop at the retry bound and a later '
+      'request still succeeds', () async {
+    final repo = _FakeSyncRepository()
+      ..serverCount = 2
+      ..maxUpdatedAt = '2026-02-02T00:00:00.000Z'
+      ..incrementalResult = [_item(2, 'new.png', '2026-02-02T00:00:00.000Z')];
+    await StorageService.saveDriveItems(
+        [_item(1, 'one.png', '2026-01-31T00:00:00.000Z')]);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final hooks = _SyncHooks()..failFavoritePersist = true;
+    final coordinator = _coordinator(repo, hooks);
+    hooks.onPersistFavorite = () {
+      if (hooks.persistFavoriteCalls <=
+          DriveSyncCoordinator.maxConsecutiveSyncFailures + 1) {
+        unawaited(coordinator.syncIfChanged());
+      }
+    };
+    await coordinator.loadFromCache();
+
+    final outcome = _captureError(coordinator.syncIfChanged());
+    expect(await outcome, isA<StateError>());
+    expect(hooks.persistFavoriteCalls,
+        DriveSyncCoordinator.maxConsecutiveSyncFailures);
+    expect(repo.incrementalFetchCalls,
+        DriveSyncCoordinator.maxConsecutiveSyncFailures);
+
+    hooks
+      ..failFavoritePersist = false
+      ..onPersistFavorite = null;
+    repo
+      ..maxUpdatedAt = '2026-02-03T00:00:00.000Z'
+      ..incrementalResult = [
+        _item(2, 'new.png', '2026-02-02T00:00:00.000Z'),
+        _item(3, 'later.png', '2026-02-03T00:00:00.000Z'),
+      ];
+
+    await coordinator.syncIfChanged();
+
+    expect(coordinator.items.map((item) => item.id).toSet(), {1, 2, 3});
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-02-03T00:00:00.000Z');
+    expect(hooks.persistFavoriteCalls,
+        DriveSyncCoordinator.maxConsecutiveSyncFailures + 1);
+    expect(repo.incrementalFetchCalls,
+        DriveSyncCoordinator.maxConsecutiveSyncFailures + 1);
   });
 }
