@@ -751,6 +751,128 @@ void main() {
       service.endExternalActivity();
     });
 
+    testWidgets(
+        'a lifecycle resume refresh survives a failed subscription and runs once on retry',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+      clearInteractions(partnerState);
+      clearInteractions(driveState);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 1400));
+      verify(() => client.channel('justus-sync-42-2')).called(1);
+      verifyNever(partnerState.refreshFromRealtime);
+
+      statusCallback?.call(sb.RealtimeSubscribeStatus.closed, null);
+      await tester.pump();
+      verifyNever(partnerState.refreshFromRealtime);
+      verifyNever(driveState.refreshFromRealtime);
+
+      await tester.pump(const Duration(milliseconds: 2600));
+      verify(() => client.channel('justus-sync-42-3')).called(1);
+
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump();
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump();
+
+      verify(partnerState.refreshFromRealtime).called(1);
+      verify(driveState.refreshFromRealtime).called(1);
+    });
+
+    testWidgets(
+        'a drive picker resume retries without losing the targeted Drive sync',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+      clearInteractions(authState);
+      clearInteractions(partnerState);
+      clearInteractions(profileState);
+      clearInteractions(driveState);
+      final moodCallsBefore = moodRepository.fetchPartnerMoodCalls;
+
+      service.beginExternalActivity();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 1400));
+      verify(() => client.channel('justus-sync-42-2')).called(1);
+      service.endExternalActivity();
+
+      statusCallback?.call(sb.RealtimeSubscribeStatus.closed, null);
+      await tester.pump();
+      verifyNever(driveState.refreshFromRealtime);
+
+      await tester.pump(const Duration(milliseconds: 2600));
+      verify(() => client.channel('justus-sync-42-3')).called(1);
+
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump();
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump();
+
+      verify(driveState.refreshFromRealtime).called(1);
+      verifyNever(partnerState.refreshFromRealtime);
+      verifyNever(authState.refreshPartnershipFromRealtime);
+      verifyNever(profileState.refreshFromRealtime);
+      expect(moodRepository.fetchPartnerMoodCalls, moodCallsBefore);
+    });
+
+    testWidgets(
+        'a failed resume refresh does not replay after an identity change',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+      clearInteractions(authState);
+      clearInteractions(partnerState);
+      clearInteractions(profileState);
+      clearInteractions(driveState);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 350));
+
+      service.configure(userId: 42, partnerId: 78, partnershipId: 9002);
+      await tester.pump(const Duration(milliseconds: 1400));
+      verify(() => client.channel('justus-sync-42-2')).called(1);
+
+      statusCallback?.call(sb.RealtimeSubscribeStatus.subscribed, null);
+      await tester.pump();
+
+      verifyNever(partnerState.refreshFromRealtime);
+      verifyNever(authState.refreshPartnershipFromRealtime);
+      verifyNever(profileState.refreshFromRealtime);
+      verifyNever(driveState.refreshFromRealtime);
+    });
+
+    testWidgets('a pending resume refresh is discarded on dispose',
+        (tester) async {
+      service.start();
+      await connectWith(tester);
+      clearInteractions(client);
+      clearInteractions(partnerState);
+      clearInteractions(driveState);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 350));
+
+      unawaited(service.dispose());
+      await tester.pump(const Duration(seconds: 5));
+
+      verifyNever(() => client.channel(any()));
+      verifyNever(partnerState.refreshFromRealtime);
+      verifyNever(driveState.refreshFromRealtime);
+    });
+
     testWidgets('returning from hidden reconnects and refreshes exactly once',
         (tester) async {
       service.start();

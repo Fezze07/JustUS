@@ -105,6 +105,7 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
     _externalActivityDepth = 0;
     _suspendedInExternalActivity = false;
     _driveSyncOnNextSubscribe = false;
+    _pendingRefreshAfterSubscribe = false;
   }
 
   /// Stops every Realtime activity as soon as the user signs out. The session
@@ -116,6 +117,7 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
     _signedOut = true;
     _resubscribePending = false;
     _pendingRefreshAfterSubscribe = false;
+    _driveSyncOnNextSubscribe = false;
     _generation++;
     cancelPending();
     deactivatePollingFallback();
@@ -182,6 +184,10 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
       {bool refreshAfterSubscribe = false, sb.RealtimeCloseEvent? closeEvent}) {
     if (_disposed || !_foreground || _signedOut || _session.userId == null) {
       return;
+    }
+
+    if (refreshAfterSubscribe) {
+      _pendingRefreshAfterSubscribe = true;
     }
 
     _subscribedAfterSchedule = false;
@@ -286,10 +292,12 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
       return;
     }
 
+    if (refreshAfterSubscribe) {
+      _pendingRefreshAfterSubscribe = true;
+    }
+
     if (_subscribing) {
       _resubscribePending = true;
-      _pendingRefreshAfterSubscribe =
-          _pendingRefreshAfterSubscribe || refreshAfterSubscribe;
       _generation += 1;
       AnsiLogger.realtime(
           '_subscribe() - queued behind active subscribe (gen=$_generation)');
@@ -355,9 +363,12 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
             if (_usePollingFallback) {
               deactivatePollingFallback();
             }
-            if (refreshAfterSubscribe) {
-              if (_driveSyncOnNextSubscribe) {
-                _driveSyncOnNextSubscribe = false;
+            final shouldRefresh = _pendingRefreshAfterSubscribe;
+            final driveOnly = _driveSyncOnNextSubscribe;
+            _pendingRefreshAfterSubscribe = false;
+            _driveSyncOnNextSubscribe = false;
+            if (shouldRefresh) {
+              if (driveOnly) {
                 unawaited(_syncDrive());
               } else {
                 unawaited(_refreshAll());
@@ -402,11 +413,9 @@ class RealtimeSyncConnection with WidgetsBindingObserver, TrailingEdgeDebounce {
           _session.userId != null) {
         _resubscribePending = false;
         final nextRefresh = _pendingRefreshAfterSubscribe;
-        _pendingRefreshAfterSubscribe = false;
         unawaited(subscribe(refreshAfterSubscribe: nextRefresh));
       } else {
         _resubscribePending = false;
-        _pendingRefreshAfterSubscribe = false;
       }
     }
   }
