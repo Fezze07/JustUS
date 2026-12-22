@@ -953,11 +953,23 @@ abstract class AppLocalizations {
   /// **'JustUS è pronto per voi'**
   String get onboarding_completeTitle;
 
+  /// No description provided for @onboarding_completeSubtitle.
+  ///
+  /// In it, this message translates to:
+  /// **'Avete preparato il vostro spazio. Ora inizia la vostra storia insieme.'**
+  String get onboarding_completeSubtitle;
+
   /// No description provided for @onboarding_completeAddPhoto.
   ///
   /// In it, this message translates to:
   /// **'Aggiungi foto ora'**
   String get onboarding_completeAddPhoto;
+
+  /// No description provided for @onboarding_completeAddPhotoDescription.
+  ///
+  /// In it, this message translates to:
+  /// **'Caricate le vostre prime foto nella Drive.'**
+  String get onboarding_completeAddPhotoDescription;
 
   /// No description provided for @onboarding_completeChangeMood.
   ///
@@ -965,11 +977,23 @@ abstract class AppLocalizations {
   /// **'Cambia il tuo mood'**
   String get onboarding_completeChangeMood;
 
+  /// No description provided for @onboarding_completeChangeMoodDescription.
+  ///
+  /// In it, this message translates to:
+  /// **'Raccontate come vi sentite oggi.'**
+  String get onboarding_completeChangeMoodDescription;
+
   /// No description provided for @onboarding_completeHome.
   ///
   /// In it, this message translates to:
   /// **'Home'**
   String get onboarding_completeHome;
+
+  /// No description provided for @onboarding_completeHomeDescription.
+  ///
+  /// In it, this message translates to:
+  /// **'Tornate alla vostra home.'**
+  String get onboarding_completeHomeDescription;
 
   /// No description provided for @drive_photoCropHint.
   ///
