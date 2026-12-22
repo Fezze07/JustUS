@@ -118,6 +118,7 @@ DriveSyncCoordinator _coordinator(
   return DriveSyncCoordinator(
     repo: repo,
     cacheWriteQueue: CacheWriteQueue(),
+    generation: DriveOperationGeneration(),
     onChanged: () {},
     onResultError: (result) async => hooks.errors.add(result),
     onApplyFavoriteChanges: hooks.favoriteChanges.addAll,

@@ -47,6 +47,7 @@ DriveFavoritesCoordinator _coordinator(DriveRepository repo) {
   return DriveFavoritesCoordinator(
     repo: repo,
     cacheWriteQueue: CacheWriteQueue(),
+    generation: DriveOperationGeneration(),
     onChanged: () {},
     onResultError: (_) async {},
   );

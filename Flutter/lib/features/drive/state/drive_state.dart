@@ -5,6 +5,38 @@
 
 import 'package:justus/all_imports.dart';
 
+class DriveOperationToken {
+  const DriveOperationToken({
+    required this.generation,
+    required this.partnershipId,
+    required this.cacheEpoch,
+  });
+
+  final int generation;
+  final int? partnershipId;
+  final int cacheEpoch;
+}
+
+class DriveOperationGeneration {
+  int _current = 0;
+
+  DriveOperationToken capture() => DriveOperationToken(
+        generation: _current,
+        partnershipId: StorageService.activePartnershipId,
+        cacheEpoch: CacheService.checkpointEpoch,
+      );
+
+  void bump() => _current++;
+
+  bool isCurrent(DriveOperationToken token) =>
+      token.generation == _current &&
+      token.partnershipId == StorageService.activePartnershipId &&
+      token.cacheEpoch == CacheService.checkpointEpoch;
+
+  bool isGenerationCurrent(DriveOperationToken token) =>
+      token.generation == _current;
+}
+
 /// Shared drive/gallery state.
 ///
 /// The UI-facing fields and feedback stay here. The work behind them lives in
@@ -20,12 +52,14 @@ class DriveState extends BaseState {
     _favorites = DriveFavoritesCoordinator(
       repo: repo,
       cacheWriteQueue: cacheWriteQueue,
+      generation: _generation,
       onChanged: notifyListeners,
       onResultError: _reportResultError,
     );
     _sync = DriveSyncCoordinator(
       repo: repo,
       cacheWriteQueue: cacheWriteQueue,
+      generation: _generation,
       onChanged: notifyListeners,
       onResultError: _reportResultError,
       onApplyFavoriteChanges: _favorites.applyChangedItems,
@@ -37,11 +71,13 @@ class DriveState extends BaseState {
       repo: repo,
       sync: _sync,
       favorites: _favorites,
+      generation: _generation,
       onChanged: notifyListeners,
       onResultError: _reportResultError,
     );
   }
 
+  final DriveOperationGeneration _generation = DriveOperationGeneration();
   late final DriveSyncCoordinator _sync;
   late final DriveFavoritesCoordinator _favorites;
   late final DriveMutationCoordinator _mutations;
@@ -72,12 +108,16 @@ class DriveState extends BaseState {
   Future<void> initialLoad() async {
     if (_initialLoading) return;
     _initialLoading = true;
-    final epoch = CacheService.checkpointEpoch;
+    final token = _generation.capture();
+    final epoch = token.cacheEpoch;
     try {
       await loadWithChangeDetection(
-        loadFromCache: _sync.loadFromCache,
-        hasChanges: _sync.hasChanges,
-        fetchFromNetwork: () => syncDriveItems(epoch: epoch),
+        loadFromCache: () => _sync.loadFromCache(token: token),
+        hasChanges: () => _sync.hasChanges(token: token),
+        fetchFromNetwork: () {
+          if (!_generation.isCurrent(token)) return Future.value();
+          return syncDriveItems(epoch: epoch);
+        },
       );
     } finally {
       _initialLoading = false;
@@ -233,6 +273,7 @@ class DriveState extends BaseState {
   }
 
   void clear() {
+    _generation.bump();
     _selectedItemId = null;
     _sync.clear();
     _favorites.clear();

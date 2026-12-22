@@ -15,6 +15,7 @@ class DriveSyncCoordinator with CheckpointMixin {
   DriveSyncCoordinator({
     required this._repo,
     required this._cacheWriteQueue,
+    required this._generation,
     required this._onChanged,
     required this._onResultError,
     required this._onApplyFavoriteChanges,
@@ -36,6 +37,7 @@ class DriveSyncCoordinator with CheckpointMixin {
 
   final DriveRepository _repo;
   final CacheWriteQueue _cacheWriteQueue;
+  final DriveOperationGeneration _generation;
   final void Function() _onChanged;
   final Future<void> Function(ResultWrapper<dynamic> result) _onResultError;
   final void Function(Iterable<DriveItem>) _onApplyFavoriteChanges;
@@ -52,12 +54,14 @@ class DriveSyncCoordinator with CheckpointMixin {
   bool _syncRequested = false;
   bool _pendingChangeCheck = false;
   int? _pendingEpoch;
+  DriveOperationToken? _pendingToken;
   final Map<int, DriveItemTombstone> _pendingTombstones = {};
   bool _drainingTombstones = false;
   int? _serverItemCount;
 
   DriveChangeProbe? _probe;
   DateTime? _probeAt;
+  int? _probePartnershipId;
 
   List<DriveItem> get items => _driveItems;
   int get offset => _driveOffset;
@@ -116,8 +120,10 @@ class DriveSyncCoordinator with CheckpointMixin {
 
   /// Shows the cached first page instantly; the caller runs the change gate
   /// and the network sync afterwards.
-  Future<void> loadFromCache() async {
+  Future<void> loadFromCache({DriveOperationToken? token}) async {
+    final operation = token ?? _generation.capture();
     final cached = await StorageService.getDriveItems();
+    if (!_generation.isCurrent(operation)) return;
     if (cached.isNotEmpty) {
       _driveItems = List.from(cached)..sort(compareDriveItems);
       _driveOffset = _driveItems.length;
@@ -131,9 +137,14 @@ class DriveSyncCoordinator with CheckpointMixin {
   /// The probe's `updated_at` cursor catches inserts, updates and soft deletes
   /// (tombstones are included in `max_updated_at`); the active-only row count
   /// is kept for the Show-more state, never to infer individual deletions.
-  Future<bool> hasChanges() async {
+  Future<bool> hasChanges({DriveOperationToken? token}) =>
+      _hasChanges(token ?? _generation.capture());
+
+  Future<bool> _hasChanges(DriveOperationToken token) async {
+    if (!_generation.isCurrent(token)) return false;
     final epoch = CacheService.checkpointEpoch;
-    final probe = await _fetchProbe();
+    final probe = await _fetchProbe(token);
+    if (!_generation.isCurrent(token)) return false;
     if (probe == null) return false;
 
     final serverCount = probe.itemCount;
@@ -144,19 +155,25 @@ class DriveSyncCoordinator with CheckpointMixin {
 
     final lastSync =
         await CacheService.getCheckpoint(CacheService.kDriveLastSuccessfulSync);
+    if (!_generation.isCurrent(token)) return false;
     final staleSync = _isStaleSuccessfulSync(lastSync);
-    if (staleSync && await _hasPersistedCaches()) return true;
+    if (staleSync) {
+      final hasCaches = await _hasPersistedCaches();
+      if (!_generation.isCurrent(token)) return false;
+      if (hasCaches) return true;
+    }
 
     final serverMax = probe.maxUpdatedAt;
     // An empty server has nothing to load, and its EMPTY checkpoint must not
     // force a refetch on every visit.
     if (serverMax == null) {
-      if (!staleSync) await _recordSuccessfulSync(epoch);
+      if (!staleSync) await _recordSuccessfulSync(epoch, token);
       return false;
     }
 
     final checkpoint =
         await CacheService.getCheckpoint(CacheService.kDriveItems);
+    if (!_generation.isCurrent(token)) return false;
     if (checkpoint == null || checkpoint == CacheService.kCheckpointEmpty) {
       return true;
     }
@@ -166,9 +183,9 @@ class DriveSyncCoordinator with CheckpointMixin {
     final changed = serverDate != null &&
         checkpointDate != null &&
         serverDate.isAfter(checkpointDate);
-    if (!changed && !staleSync) await _recordSuccessfulSync(epoch);
+    if (!changed && !staleSync) await _recordSuccessfulSync(epoch, token);
 
-    return changed;
+    return _generation.isCurrent(token) && changed;
   }
 
   /// Incremental sync: fetch every changed active page and every tombstone page
@@ -195,6 +212,7 @@ class DriveSyncCoordinator with CheckpointMixin {
     _syncRequested = true;
     _pendingChangeCheck = _pendingChangeCheck || checkChanges;
     _pendingEpoch ??= epoch;
+    _pendingToken = _generation.capture();
     final active = _activeSync;
     if (active != null) return active;
 
@@ -208,65 +226,84 @@ class DriveSyncCoordinator with CheckpointMixin {
       while (_syncRequested) {
         final checkChanges = _pendingChangeCheck;
         final epoch = _pendingEpoch;
+        final token = _pendingToken;
         _syncRequested = false;
         _pendingChangeCheck = false;
         _pendingEpoch = null;
-        await _syncOnce(epoch: epoch, checkChanges: checkChanges);
+        _pendingToken = null;
+        if (token == null || !_generation.isCurrent(token)) continue;
+        await _syncOnce(token: token, epoch: epoch, checkChanges: checkChanges);
       }
     } catch (_) {
       _syncRequested = false;
       _pendingChangeCheck = false;
       _pendingEpoch = null;
+      _pendingToken = null;
       rethrow;
     } finally {
       _activeSync = null;
     }
   }
 
-  Future<void> _syncOnce({int? epoch, required bool checkChanges}) async {
+  Future<void> _syncOnce({
+    required DriveOperationToken token,
+    int? epoch,
+    required bool checkChanges,
+  }) async {
     _isSyncing = true;
     final effectiveEpoch = epoch ?? CacheService.checkpointEpoch;
 
     try {
-      if (checkChanges && !await hasChanges()) return;
+      if (checkChanges && !await _hasChanges(token)) return;
+      if (!_generation.isCurrent(token)) return;
       DriveChangeProbe? probe;
-      if (await _needsStaleReconciliation()) {
-        probe = await _reconcileStaleDriveCache();
+      final stale = await _needsStaleReconciliation();
+      if (!_generation.isCurrent(token)) return;
+      if (stale) {
+        probe = await _reconcileStaleDriveCache(token);
         if (probe == null) return;
+        if (!_generation.isCurrent(token)) return;
       } else {
         // Same probe as the change gate: on the initial-load path it is
         // memoized, so this costs no extra round trip.
-        probe = await _fetchProbe();
+        probe = await _fetchProbe(token);
+        if (!_generation.isCurrent(token)) return;
       }
       final serverCount = probe?.itemCount;
       if (serverCount != null) _serverItemCount = serverCount;
 
       final checkpoint =
           await CacheService.getCheckpoint(CacheService.kDriveItems);
+      if (!_generation.isCurrent(token)) return;
       final hasCheckpoint = checkpoint != null &&
           checkpoint != CacheService.kCheckpointEmpty;
       final needsFullRefresh = _driveItems.isEmpty || !hasCheckpoint;
 
       if (needsFullRefresh) {
         final tombstones = hasCheckpoint
-            ? await _fetchAllTombstones()
+            ? await _fetchAllTombstones(token)
             : const <DriveItemTombstone>[];
+        if (!_generation.isCurrent(token)) return;
         if (tombstones == null) return;
 
         final result = await _repo.fetchDriveItems();
+        if (!_generation.isCurrent(token)) return;
         final value = result.valueOrNull;
         if (value == null) {
           await _onResultError(result);
           return;
         }
 
-        await _reconcileTombstones(tombstones, persist: false);
+        await _reconcileTombstones(tombstones, persist: false, token: token);
+        if (!_generation.isCurrent(token)) return;
         _driveItems = List<DriveItem>.from(value)..sort(compareDriveItems);
         _driveOffset = value.length;
         _updateHasMore(pageLength: value.length, serverCount: serverCount);
         _onApplyFavoriteChanges(value);
-        await persistDriveCache();
+        await persistDriveCache(token: token);
+        if (!_generation.isCurrent(token)) return;
         await _onPersistFavorites();
+        if (!_generation.isCurrent(token)) return;
         _onInvalidateFavoriteProbe();
         _invalidateProbe();
         await _saveDriveCheckpointFromProbe(
@@ -274,21 +311,28 @@ class DriveSyncCoordinator with CheckpointMixin {
           value,
           effectiveEpoch,
           tombstones: tombstones,
+          token: token,
         );
-        await _recordSuccessfulSync(effectiveEpoch);
+        if (!_generation.isCurrent(token)) return;
+        await _recordSuccessfulSync(effectiveEpoch, token);
         return;
       }
 
-      final changes = await _fetchAllActiveChanges();
+      final changes = await _fetchAllActiveChanges(token);
+      if (!_generation.isCurrent(token)) return;
       if (changes == null) return;
-      final tombstones = await _fetchAllTombstones();
+      final tombstones = await _fetchAllTombstones(token);
+      if (!_generation.isCurrent(token)) return;
       if (tombstones == null) return;
 
-      await _reconcileTombstones(tombstones, persist: false);
+      await _reconcileTombstones(tombstones, persist: false, token: token);
+      if (!_generation.isCurrent(token)) return;
       _mergeDriveItems(changes);
       _onApplyFavoriteChanges(changes);
-      await persistDriveCache();
+      await persistDriveCache(token: token);
+      if (!_generation.isCurrent(token)) return;
       await _onPersistFavorites();
+      if (!_generation.isCurrent(token)) return;
       _onInvalidateFavoriteProbe();
       _invalidateProbe();
       if (serverCount != null) {
@@ -299,16 +343,23 @@ class DriveSyncCoordinator with CheckpointMixin {
         changes,
         effectiveEpoch,
         tombstones: tombstones,
+        token: token,
       );
-      await _recordSuccessfulSync(effectiveEpoch);
+      if (!_generation.isCurrent(token)) return;
+      await _recordSuccessfulSync(effectiveEpoch, token);
     } finally {
-      _isSyncing = false;
-      await _drainPendingTombstones();
-      _onChanged();
+      if (_generation.isGenerationCurrent(token)) {
+        _isSyncing = false;
+      }
+      if (_generation.isCurrent(token)) {
+        await _drainPendingTombstones(token);
+        if (_generation.isCurrent(token)) _onChanged();
+      }
     }
   }
 
   Future<DrivePaginationOutcome> loadMore() async {
+    final token = _generation.capture();
     if (_isLoadingMore || !_hasMore) return DrivePaginationOutcome.skipped;
     _isLoadingMore = true;
     _onChanged();
@@ -316,6 +367,7 @@ class DriveSyncCoordinator with CheckpointMixin {
     try {
       final serverCount = _serverItemCount;
       final result = await _repo.fetchDriveItems(offset: _driveOffset);
+      if (!_generation.isCurrent(token)) return DrivePaginationOutcome.skipped;
       final value = result.valueOrNull;
       if (value == null) {
         await _onResultError(result);
@@ -326,15 +378,19 @@ class DriveSyncCoordinator with CheckpointMixin {
       _driveOffset += value.length;
       _updateHasMore(pageLength: value.length, serverCount: serverCount);
       _onApplyFavoriteChanges(value);
-      await persistDriveCache();
+      await persistDriveCache(token: token);
+      if (!_generation.isCurrent(token)) return DrivePaginationOutcome.skipped;
       await _onPersistFavorites();
+      if (!_generation.isCurrent(token)) return DrivePaginationOutcome.skipped;
       _onInvalidateFavoriteProbe();
       _invalidateProbe();
       _onChanged();
       return DrivePaginationOutcome.loaded;
     } finally {
-      _isLoadingMore = false;
-      _onChanged();
+      if (_generation.isGenerationCurrent(token)) {
+        _isLoadingMore = false;
+        _onChanged();
+      }
     }
   }
 
@@ -342,26 +398,42 @@ class DriveSyncCoordinator with CheckpointMixin {
   /// synchronization pipeline. IDs are deduplicated and buffered while a sync
   /// is in flight, then drained by the coordinator that owns the lifecycle.
   Future<void> applyTombstones(Iterable<DriveItemTombstone> tombstones) async {
+    final token = _generation.capture();
     for (final tombstone in tombstones) {
       _pendingTombstones[tombstone.id] =
           _mergeTombstone(_pendingTombstones[tombstone.id], tombstone);
     }
     if (_isSyncing) return;
-    await _drainPendingTombstones();
+    await _drainPendingTombstones(token);
+    if (!_generation.isCurrent(token)) return;
     _onInvalidateFavoriteProbe();
     _invalidateProbe();
     _onChanged();
   }
 
+  bool _canPersist(DriveOperationToken token) =>
+      _generation.isCurrent(token);
+
+  Future<void> _persistDriveSnapshot(
+    List<DriveItem> snapshot,
+    DriveOperationToken token,
+  ) {
+    if (!_canPersist(token)) return Future.value();
+
+    return _cacheWriteQueue.enqueue(() async {
+      if (!_canPersist(token)) return;
+      await StorageService.saveDriveItems(snapshot);
+    });
+  }
+
   /// Persists the current items snapshot through the serialized write queue
   /// (F-SC12): the snapshot is captured at call time and every write submitted
   /// later is guaranteed to land after it.
-  Future<void> persistDriveCache() {
+  Future<void> persistDriveCache({DriveOperationToken? token}) {
+    final operation = token ?? _generation.capture();
     final snapshot = List<DriveItem>.from(_driveItems);
 
-    return _cacheWriteQueue.enqueue(
-      () => StorageService.saveDriveItems(snapshot),
-    );
+    return _persistDriveSnapshot(snapshot, operation);
   }
 
   void invalidateProbe() => _invalidateProbe();
@@ -379,29 +451,35 @@ class DriveSyncCoordinator with CheckpointMixin {
     _driveOffset = 0;
     _hasMore = false;
     _isLoadingMore = false;
+    _isSyncing = false;
     _pendingTombstones.clear();
     _serverItemCount = null;
     _syncRequested = false;
     _pendingChangeCheck = false;
     _pendingEpoch = null;
+    _pendingToken = null;
     _invalidateProbe();
   }
 
   void _invalidateProbe() {
     _probe = null;
     _probeAt = null;
+    _probePartnershipId = null;
   }
 
-  Future<DriveChangeProbe?> _fetchProbe() async {
+  Future<DriveChangeProbe?> _fetchProbe(DriveOperationToken token) async {
+    if (!_generation.isCurrent(token)) return null;
     final probe = _probe;
     final at = _probeAt;
     if (probe != null &&
         at != null &&
+        _probePartnershipId == token.partnershipId &&
         DateTime.now().difference(at) < probeTtl) {
       return probe;
     }
 
     final result = await _repo.fetchChangeProbe();
+    if (!_generation.isCurrent(token)) return null;
     final fresh = result.valueOrNull;
     // On error keep serving the cache: an unreachable server must not look like
     // "everything changed" (that would refetch on every tab visit).
@@ -409,6 +487,7 @@ class DriveSyncCoordinator with CheckpointMixin {
 
     _probe = fresh;
     _probeAt = DateTime.now();
+    _probePartnershipId = token.partnershipId;
     return fresh;
   }
 
@@ -437,7 +516,11 @@ class DriveSyncCoordinator with CheckpointMixin {
     return favorites.isNotEmpty;
   }
 
-  Future<void> _recordSuccessfulSync(int epoch) {
+  Future<void> _recordSuccessfulSync(
+    int epoch,
+    DriveOperationToken token,
+  ) {
+    if (!_canPersist(token)) return Future.value();
     return CacheService.saveCheckpoint(
       CacheService.kDriveLastSuccessfulSync,
       DateTime.now().toUtc().toIso8601String(),
@@ -445,15 +528,20 @@ class DriveSyncCoordinator with CheckpointMixin {
     );
   }
 
-  Future<DriveChangeProbe?> _reconcileStaleDriveCache() async {
+  Future<DriveChangeProbe?> _reconcileStaleDriveCache(
+    DriveOperationToken token,
+  ) async {
+    if (!_generation.isCurrent(token)) return null;
     _invalidateProbe();
-    final before = await _fetchProbe();
+    final before = await _fetchProbe(token);
+    if (!_generation.isCurrent(token)) return null;
     if (before == null) return null;
 
     final activeIds = <int>{};
     var offset = 0;
     while (true) {
       final result = await _repo.fetchActiveDriveItemIds(offset: offset);
+      if (!_generation.isCurrent(token)) return null;
       final page = result.valueOrNull;
       if (page == null) {
         await _onResultError(result);
@@ -465,12 +553,15 @@ class DriveSyncCoordinator with CheckpointMixin {
     }
 
     _invalidateProbe();
-    final after = await _fetchProbe();
+    final after = await _fetchProbe(token);
+    if (!_generation.isCurrent(token)) return null;
     if (after == null) return null;
     if (!_probesMatch(before, after)) return null;
 
     final cachedDrive = await StorageService.getDriveItems();
+    if (!_generation.isCurrent(token)) return null;
     final (cachedFavorites, _, _) = await StorageService.getFavoriteItems();
+    if (!_generation.isCurrent(token)) return null;
     final localById = <int, DriveItem>{};
     for (final item in cachedDrive) {
       localById[item.id] = item;
@@ -495,26 +586,30 @@ class DriveSyncCoordinator with CheckpointMixin {
     final reconciledDrive =
         cachedDrive.where((item) => !staleIds.contains(item.id)).toList();
     if (reconciledDrive.length != cachedDrive.length) {
-      await _cacheWriteQueue.enqueue(
-        () => StorageService.saveDriveItems(reconciledDrive),
-      );
+      await _persistDriveSnapshot(reconciledDrive, token);
+      if (!_generation.isCurrent(token)) return null;
     }
 
     final favoritesCacheChanged =
         cachedFavorites.any((item) => staleIds.contains(item.id));
+    if (!_generation.isCurrent(token)) return null;
     final favoritesChanged = await _onRemoveFavoriteItems(staleIds);
+    if (!_generation.isCurrent(token)) return null;
     if (favoritesChanged || favoritesCacheChanged) {
       await _onPersistFavorites();
+      if (!_generation.isCurrent(token)) return null;
     }
 
     final cache = MediaCacheService();
     for (final id in staleIds) {
+      if (!_generation.isCurrent(token)) return null;
       final item = localById[id];
       if (item == null) continue;
       await cache.invalidate(item.content);
       await cache.invalidate(item.contentThumb);
     }
 
+    if (!_generation.isCurrent(token)) return null;
     _onInvalidateFavoriteProbe();
 
     return after;
@@ -532,11 +627,14 @@ class DriveSyncCoordinator with CheckpointMixin {
 
   /// Every active change since the checkpoint, read until a short page. A
   /// failed page is reported and aborts the sync without advancing the cursor.
-  Future<List<DriveItem>?> _fetchAllActiveChanges() async {
+  Future<List<DriveItem>?> _fetchAllActiveChanges(
+    DriveOperationToken token,
+  ) async {
     final changes = <DriveItem>[];
     var offset = 0;
     while (true) {
       final result = await _repo.fetchDriveItemsIncremental(offset: offset);
+      if (!_generation.isCurrent(token)) return null;
       final value = result.valueOrNull;
       if (value == null) {
         await _onResultError(result);
@@ -551,12 +649,15 @@ class DriveSyncCoordinator with CheckpointMixin {
   /// Every tombstone since the shared checkpoint, read until a short page. The
   /// repository returns an empty page when no checkpoint exists, so the
   /// retained deletion history is never downloaded on a fresh client.
-  Future<List<DriveItemTombstone>?> _fetchAllTombstones() async {
+  Future<List<DriveItemTombstone>?> _fetchAllTombstones(
+    DriveOperationToken token,
+  ) async {
     final tombstones = <DriveItemTombstone>[];
     var offset = 0;
     while (true) {
       final result =
           await _repo.fetchDeletedDriveItemsIncremental(offset: offset);
+      if (!_generation.isCurrent(token)) return null;
       final value = result.valueOrNull;
       if (value == null) {
         await _onResultError(result);
@@ -568,15 +669,16 @@ class DriveSyncCoordinator with CheckpointMixin {
     }
   }
 
-  Future<void> _drainPendingTombstones() async {
+  Future<void> _drainPendingTombstones(DriveOperationToken token) async {
     if (_drainingTombstones) return;
     _drainingTombstones = true;
     try {
       while (_pendingTombstones.isNotEmpty) {
+        if (!_generation.isCurrent(token)) return;
         final batch =
             List<DriveItemTombstone>.from(_pendingTombstones.values);
         _pendingTombstones.clear();
-        await _reconcileTombstones(batch);
+        await _reconcileTombstones(batch, token: token);
       }
     } finally {
       _drainingTombstones = false;
@@ -606,7 +708,9 @@ class DriveSyncCoordinator with CheckpointMixin {
   /// of the per-batch write.
   Future<void> _reconcileTombstones(
       Iterable<DriveItemTombstone> tombstones,
-      {bool persist = true}) async {
+      {bool persist = true,
+      required DriveOperationToken token}) async {
+    if (!_generation.isCurrent(token)) return;
     final byId = <int, DriveItemTombstone>{};
     for (final tombstone in tombstones) {
       byId[tombstone.id] = tombstone;
@@ -629,14 +733,22 @@ class DriveSyncCoordinator with CheckpointMixin {
     if (removed > 0) {
       _driveOffset -= removed;
       if (_driveOffset < 0) _driveOffset = 0;
-      if (persist) await persistDriveCache();
+      if (persist) {
+        await persistDriveCache(token: token);
+        if (!_generation.isCurrent(token)) return;
+      }
     }
 
     final favoritesChanged = await _onRemoveFavoriteItems(byId.keys);
-    if (favoritesChanged && persist) await _onPersistFavorites();
+    if (!_generation.isCurrent(token)) return;
+    if (favoritesChanged && persist) {
+      await _onPersistFavorites();
+      if (!_generation.isCurrent(token)) return;
+    }
 
     final cache = MediaCacheService();
     for (final key in mediaKeys) {
+      if (!_generation.isCurrent(token)) return;
       await cache.invalidate(key);
     }
   }
@@ -656,7 +768,9 @@ class DriveSyncCoordinator with CheckpointMixin {
     List<DriveItem> fallbackItems,
     int epoch, {
     List<DriveItemTombstone> tombstones = const [],
+    required DriveOperationToken token,
   }) async {
+    if (!_canPersist(token)) return;
     if (probe == null) {
       await saveMaxTimestampCheckpoint(
         checkpointKey: CacheService.kDriveItems,

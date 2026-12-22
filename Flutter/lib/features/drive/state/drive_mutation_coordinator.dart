@@ -11,6 +11,7 @@ class DriveMutationCoordinator {
     required this._repo,
     required this._sync,
     required this._favorites,
+    required this.generation,
     required this._onChanged,
     required this._onResultError,
   });
@@ -18,6 +19,7 @@ class DriveMutationCoordinator {
   final DriveRepository _repo;
   final DriveSyncCoordinator _sync;
   final DriveFavoritesCoordinator _favorites;
+  final DriveOperationGeneration generation;
   final void Function() _onChanged;
   final Future<void> Function(ResultWrapper<dynamic> result) _onResultError;
 

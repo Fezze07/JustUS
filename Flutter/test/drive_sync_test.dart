@@ -21,6 +21,10 @@ class _FakeDriveRepository extends DriveRepository {
   String maxUpdatedAt = '2026-01-31T00:00:00.000Z';
   List<DriveItem> fullSnapshot = [];
   List<DriveItem> incrementalResult = [];
+  Completer<void>? fullFetchStarted;
+  Completer<void>? fullFetchGate;
+  Completer<void>? incrementalStarted;
+  Completer<void>? incrementalGate;
 
   @override
   Future<ResultWrapper<DriveChangeProbe>> fetchChangeProbe() async {
@@ -38,6 +42,9 @@ class _FakeDriveRepository extends DriveRepository {
   }) async {
     fullFetchCalls += 1;
     fullFetchOffsets.add(offset);
+    fullFetchStarted?.complete();
+    final fullGate = fullFetchGate;
+    if (fullGate != null) await fullGate.future;
 
     return Success(fullSnapshot.skip(offset).take(limit).toList());
   }
@@ -48,6 +55,10 @@ class _FakeDriveRepository extends DriveRepository {
     int offset = 0,
   }) async {
     incrementalFetchCalls += 1;
+    incrementalStarted?.complete();
+    final incrementalGate = this.incrementalGate;
+    if (incrementalGate != null) await incrementalGate.future;
+
     return Success(incrementalResult.skip(offset).take(limit).toList());
   }
 
@@ -107,14 +118,16 @@ class _FakeDriveRepository extends DriveRepository {
 }
 
 DriveItem _item(int id, String name, String updatedAt,
-    {List<String> reactions = const [], String? thumb}) {
+    {int isFavorite = 0,
+    List<String> reactions = const [],
+    String? thumb}) {
   return DriveItem.fromJson({
     'id': id,
     'name': name,
     'type': 'image',
     'created_at': '2026-01-01T00:00:00.000Z',
     'updated_at': updatedAt,
-    'is_favorite': 0,
+    'is_favorite': isFavorite,
     'reactions': reactions,
     if (thumb != null) 'metadata': {'thumbnail': thumb},
   });
@@ -794,6 +807,122 @@ void main() {
         '2026-01-31T00:00:00.000Z');
     final persisted = await StorageService.getDriveItems();
     expect(persisted.firstWhere((i) => i.id == 2).content, 'two.png');
+
+    state.clear();
+  });
+
+  test(
+      '47.6: a sync cleared mid-flight cannot repopulate items, caches or '
+      'checkpoints', () async {
+    await CacheService.clearCheckpoints(
+        [CacheService.kDriveLastSuccessfulSync]);
+    final repo = _FakeDriveRepository()
+      ..serverCount = 1
+      ..maxUpdatedAt = '2026-02-01T00:00:00.000Z'
+      ..fullFetchStarted = Completer<void>()
+      ..fullFetchGate = Completer<void>()
+      ..fullSnapshot = [
+        _item(2, 'late.png', '2026-02-01T00:00:00.000Z', isFavorite: 1),
+      ];
+    final state = DriveState(repository: repo);
+    await state.initialLoad();
+    await repo.fullFetchStarted!.future;
+    repo.fullFetchStarted = null;
+
+    state.clear();
+    final wait = state.waitForSync();
+    repo.fullFetchGate!.complete();
+    await wait;
+
+    expect(state.driveItems, isEmpty);
+    expect(state.favoriteItems, isEmpty);
+    expect(await StorageService.getDriveItems(), isEmpty);
+    final (favoriteItems, hasMore, favoritesCached) =
+        await StorageService.getFavoriteItems();
+    expect(favoriteItems, isEmpty);
+    expect(hasMore, isFalse);
+    expect(favoritesCached, isFalse,
+        reason: 'a stale sync must not persist the favorites snapshot');
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems), isNull);
+    expect(
+        await CacheService.getCheckpoint(
+            CacheService.kDriveLastSuccessfulSync),
+        isNull);
+
+    repo
+      ..maxUpdatedAt = '2026-02-02T00:00:00.000Z'
+      ..fullSnapshot = [
+        _item(3, 'fresh.png', '2026-02-02T00:00:00.000Z'),
+      ];
+    await state.syncDriveItems(epoch: CacheService.checkpointEpoch);
+    await state.waitForSync();
+
+    expect(state.driveItems.map((item) => item.id), [3]);
+    expect((await StorageService.getDriveItems()).map((item) => item.id), [3]);
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-02-02T00:00:00.000Z');
+    expect(
+        await CacheService.getCheckpoint(
+            CacheService.kDriveLastSuccessfulSync),
+        isNotNull);
+
+    state.clear();
+  });
+
+  test(
+      '47.6: a late sync from an old partnership cannot write the new cache '
+      'namespace', () async {
+    await StorageService.savePartnershipId(5);
+    await CacheService.saveCheckpoint(
+      CacheService.kDriveLastSuccessfulSync,
+      DateTime.now().toUtc().toIso8601String(),
+    );
+    await StorageService.saveDriveItems(
+        [_item(1, 'old.png', '2026-01-31T00:00:00.000Z')]);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+    final repo = _FakeDriveRepository()
+      ..serverCount = 1
+      ..maxUpdatedAt = '2026-02-01T00:00:00.000Z'
+      ..incrementalStarted = Completer<void>()
+      ..incrementalGate = Completer<void>()
+      ..incrementalResult = [
+        _item(2, 'late-old-partner.png', '2026-02-01T00:00:00.000Z'),
+      ];
+    final state = DriveState(repository: repo);
+    await state.initialLoad();
+    await repo.incrementalStarted!.future;
+    repo.incrementalStarted = null;
+
+    await StorageService.savePartnershipId(9);
+    final wait = state.waitForSync();
+    repo.incrementalGate!.complete();
+    await wait;
+
+    expect(state.driveItems.map((item) => item.id), [1],
+        reason: 'the late old-partnership rows are discarded');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('drive_cache:9'), isNull);
+    expect(prefs.getString('drive_cache:5'), isNull);
+    expect(prefs.getString('chk_drive_items:9'), isNull);
+    expect(await StorageService.getDriveItems(), isEmpty);
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems), isNull);
+
+    state.clear();
+    repo
+      ..serverCount = 1
+      ..maxUpdatedAt = '2026-02-02T00:00:00.000Z'
+      ..fullSnapshot = [
+        _item(3, 'new-partner.png', '2026-02-02T00:00:00.000Z'),
+      ];
+    await state.syncDriveItems(epoch: CacheService.checkpointEpoch);
+    await state.waitForSync();
+
+    expect(state.driveItems.map((item) => item.id), [3]);
+    expect((await StorageService.getDriveItems()).map((item) => item.id), [3]);
+    expect(prefs.getString('drive_cache:9'), isNotNull);
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-02-02T00:00:00.000Z');
 
     state.clear();
   });

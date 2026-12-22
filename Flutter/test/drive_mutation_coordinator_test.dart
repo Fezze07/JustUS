@@ -77,9 +77,11 @@ void main() {
     StorageService.resetForTest();
 
     repo = _FakeMutationRepository();
+    final generation = DriveOperationGeneration();
     sync = DriveSyncCoordinator(
       repo: repo,
       cacheWriteQueue: CacheWriteQueue(),
+      generation: generation,
       onChanged: () {},
       onResultError: (_) async {},
       onApplyFavoriteChanges: (_) {},
@@ -90,6 +92,7 @@ void main() {
     favorites = DriveFavoritesCoordinator(
       repo: repo,
       cacheWriteQueue: CacheWriteQueue(),
+      generation: generation,
       onChanged: () {},
       onResultError: (_) async {},
     );
@@ -97,6 +100,7 @@ void main() {
       repo: repo,
       sync: sync,
       favorites: favorites,
+      generation: generation,
       onChanged: () {},
       onResultError: (_) async {},
     );

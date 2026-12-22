@@ -58,6 +58,8 @@ class StorageService {
 
   static int? _activePartnershipId;
 
+  static int? get activePartnershipId => _activePartnershipId;
+
   /// Feature cache keys that hold partnership-scoped data. Namespaced with the
   /// active partnership id (F-SC8) and purged on partnership transitions.
   static const _partnershipScopedCacheKeys = [
