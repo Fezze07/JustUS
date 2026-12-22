@@ -583,7 +583,7 @@ A source-scan test must **fail loudly rather than pass vacuously**: if it resolv
 | `NotificationService` foreground + background | IMPLEMENTED |
 | `LanguageProvider` persistence + first-frame | IMPLEMENTED |
 | `ThemeProvider` persistence | IMPLEMENTED (restored pre-`runApp`; Light/Dark selectors on `PersonalOnboardingScreen` and `ProfileScreen`) |
-| `UpdateService` version check + verified in-app APK download, Android installer & app-wide mandatory gate | IMPLEMENTED (all non-web platforms; single in-flight check, cached successful startup check, transient startup failures retried on foreground resume or a later startup call, and root non-dismissible mandatory gate across routes; SHA-256 gate before installer boundary; Android permission/settings/system installer flow in `MainActivity.kt` + `apk_installer.dart`; real-device E2E pending 46.10) |
+| `UpdateService` version check + verified in-app APK download, Android installer & app-wide mandatory gate | IMPLEMENTED (all non-web platforms; single in-flight check, cached successful startup check, transient startup failures retried on foreground resume or a later startup call, and root non-dismissible mandatory gate across routes; SHA-256 gate before installer boundary; Android permission/settings/system installer flow in `MainActivity.kt` + `apk_installer.dart`; real-device E2E not yet executed) |
 | `ErrorHandler` global + context | IMPLEMENTED |
 | Lazy tab widget construction | IMPLEMENTED |
 | Lazy tab state loading | IMPLEMENTED (via TabScreenMixin) |

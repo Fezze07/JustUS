@@ -277,7 +277,7 @@ Two mechanisms:
 | 10 | Logout (Profile button) | dialog -> AuthState.logout -> `pushAndRemoveUntil` LoginScreen | IMPLEMENTED |
 | 11 | Session expiry (401, refresh failed) | onSessionExpired -> logout (state) -> GenericError(401) -> reauth dialog -> `pushNamedAndRemoveUntil('/login')` | IMPLEMENTED |
 | 12 | Reauth-required error (authFail001/002/003/006 or "401") | ErrorHandler dialog -> `pushNamedAndRemoveUntil('/login')` | IMPLEMENTED |
-| 13 | Forced update | Splash startup check (`checkVersionOnStartup`) -> root non-dismissible VPDialog blocking route replacement -> in-app streaming APK download -> SHA-256 verification -> Android permission/system installer (progress/retry) before post-auth navigation; transient startup failures retry on foreground resume | IMPLEMENTED (app-wide gate + dedupe, in-app download + hash gate + Android installer, foreground retry of failed startup checks; real-device E2E pending 46.10) |
+| 13 | Forced update | Splash startup check (`checkVersionOnStartup`) -> root non-dismissible VPDialog blocking route replacement -> in-app streaming APK download -> SHA-256 verification -> Android permission/system installer (progress/retry) before post-auth navigation; transient startup failures retry on foreground resume | IMPLEMENTED (app-wide gate + dedupe, in-app download + hash gate + Android installer, foreground retry of failed startup checks; real-device E2E not yet executed) |
 | 14 | Failed session restoration (no session) | init -> logout -> LoginScreen | IMPLEMENTED |
 | 15 | Failed session restoration (network) | init partial -> still isLoggedIn -> PartnerScreen (possible mis-route + degraded UI) | IMPLEMENTED (edge behavior) |
 | 16 | Partnership cancelled/ended at runtime | realtime status/DELETE -> refresh -> `MainShell`/`PartnerState` redirect -> PartnerScreen (cancellation card or ended state) | IMPLEMENTED |
@@ -321,7 +321,7 @@ There is no `NavigationService` and no router. The resolver explicitly fetches p
 | Onboarding success navigation | IMPLEMENTED (`/onboarding/complete` shows `OnboardingCompleteScreen`; its three action cards open `MainShell` tabs 4/2/0) |
 | Onboarding routes | IMPLEMENTED (`AppRoutes.onboardingProfile` -> `PersonalOnboardingScreen`, `onboardingCouple` -> `CoupleOnboardingScreen`, `onboardingComplete` -> `OnboardingCompleteScreen`) |
 | MainShell entry guard | IMPLEMENTED (`MainShellEntryGuard` wraps `/main`, reuses `AuthNavigationUtils`, redirects incomplete onboarding, falls back without onboarding on errors, and avoids loops) |
-| Forced-update dialog | IMPLEMENTED (root non-dismissible mandatory gate with duplicate-prompt suppression + transient startup failure retry on foreground resume + in-app APK download + SHA-256 gate + Android installer permission/launch flow; real-device E2E pending 46.10) |
+| Forced-update dialog | IMPLEMENTED (root non-dismissible mandatory gate with duplicate-prompt suppression + transient startup failure retry on foreground resume + in-app APK download + SHA-256 gate + Android installer permission/launch flow; real-device E2E not yet executed) |
 
 ---
 

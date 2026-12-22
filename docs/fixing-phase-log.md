@@ -56,6 +56,8 @@
 | 42 | Drive Timeline Grid | 42.1–42.19 | All fixed. Date projection and localized labels, three-level controller and widgets, context preservation, pinch navigation, progressive pagination, retry handling and synchronized filtering |
 | 43 | Fix Flutter/Backend Release Pipeline and Version Publishing | 43.1–43.4 | All fixed. Signed Android releases and atomic metadata updates; Runtime and Backend Sentry releases |
 | 44 | Add Sentry HTTP Performance Monitoring and Cron Monitoring | 44.1–44.4 | All fixed. Privacy-safe HTTP spans; explicit retention outcomes; monitored Cron check-ins |
+| 45 | Final Onboarding Implementation | 45.1–45.29 | All fixed. Server-stamped per-member onboarding timestamps, RPC-only profile/partnership writes with column-scoped grants, permission-aware notification defaults, onboarding screens and routes, central post-auth routing and realtime refresh, and SQL privilege-matrix coverage; manual two-device E2E remains unverified |
+| 46 | Pre-launch APK Auto-Update (launch gate) | 46.1–46.7 | All fixed. Release `sha256` and package identity checks, splash startup check, in-app APK download, checksum gate before the installer boundary, Android installer permission flow, and an app-wide mandatory update gate with single-prompt dedupe; real-device E2E remains unverified |
 
 ---
 
@@ -431,6 +433,42 @@
 | 44.2 | Implement the Shared Cron Monitoring Wrapper | Fixed (outcome-aware Cron Monitoring check-ins) | 2026-12-17 |
 | 44.3 | Make All Nine Retention Jobs Report Their Actual Outcomes | Fixed (explicit outcomes for all nine retention jobs) | 2026-12-17 |
 | 44.4 | Integrate Cron Monitoring and Configure the Nine Sentry Monitors | Fixed (monitored startup and interval executions) | 2026-12-17 |
+| 45.1 | Add `profile_onboarding_completed_at` to `user_profiles` | Fixed (nullable column, no backfill) | 2026-12-18 |
+| 45.2 | Add individual couple onboarding timestamps to `partnerships` | Fixed (per-member nullable timestamp columns) | 2026-12-18 |
+| 45.3 | Extend `v_active_partnership` with both couple onboarding timestamps | Fixed (both timestamps exposed in view) | 2026-12-18 |
+| 45.4 | Add `profile_update_display_name(p_display_name)` RPC | Fixed (`SECURITY INVOKER` caller-scoped update RPC) | 2026-12-18 |
+| 45.5 | Add `profile_complete_onboarding(p_display_name)` RPC | Fixed (atomic name update and `COALESCE` completion stamp) | 2026-12-18 |
+| 45.6 | Add `partnership_update_couple_emojis(p_partnership_id, p_couple_emojis)` RPC | Fixed (accepted-member checked emoji update RPC) | 2026-12-18 |
+| 45.7 | Add `partnership_update_anniversary_date(p_partnership_id, p_anniversary_date)` RPC | Fixed (accepted-member checked anniversary update RPC) | 2026-12-18 |
+| 45.8 | Add `partnership_complete_onboarding(p_partnership_id, p_couple_emojis, p_anniversary_date)` RPC | Fixed (composite RPC reusing updates and stamping caller) | 2026-12-18 |
+| 45.10 | Add `profileOnboardingCompletedAt` to `User` and profile queries | Fixed (model field, JSON/cache round-trip, profile queries) | 2026-12-18 |
+| 45.11 | Add couple onboarding timestamps to `PartnershipResponse` | Fixed (parsed timestamp fields and `copyWith`) | 2026-12-18 |
+| 45.12 | Replace direct display-name update with RPCs in `UserRepository` | Fixed (`profile_update_display_name` and `profile_complete_onboarding` calls) | 2026-12-18 |
+| 45.13 | Route anniversary updates through `partnership_update_anniversary_date` | Fixed (repository calls RPC instead of table update) | 2026-12-18 |
+| 45.14 | Route couple emoji updates through `partnership_update_couple_emojis` | Fixed (repository calls RPC instead of table update) | 2026-12-19 |
+| 45.15 | Add `PartnershipRepository.completeCoupleOnboarding` RPC call | Fixed (`partnership_complete_onboarding` repository call and cache clear) | 2026-12-19 |
+| 45.16 | Align `ProfileState`/`ProfileScreen` with RPC-backed onboarding writes | Fixed (RPC-backed state methods and UI wiring) | 2026-12-19 |
+| 45.17 | Decouple notification technical init from OS permission prompts | Fixed (prompt-free initialization; permission only on user action) | 2026-12-19 |
+| 45.18 | Default `StorageService.getNotificationsEnabled()` to false | Fixed (missing key returns `false`) | 2026-12-19 |
+| 45.19 | Add shared permission-aware notification enable flow | Fixed (shared toggle flow; denial forces OFF) | 2026-12-19 |
+| 45.20 | Implement Personal Onboarding screen | Fixed (prefilled onboarding screen with ordered save flow) | 2026-12-19 |
+| 45.21 | Implement Couple Onboarding screen | Fixed (role-aware onboarding screen with live refresh) | 2026-12-19 |
+| 45.22 | Extend Realtime partnership refresh to update onboarding controls | Fixed (`PartnerState` refresh on every partnership update) | 2026-12-19 |
+| 45.28 | Implement Success Screen with three tab destinations | Fixed (`OnboardingCompleteScreen` routing to Drive, Mood and Home) | 2026-12-19 |
+| 45.23 | Add onboarding routes to `AppRoutes` and `generateAppRoute` | Fixed (three onboarding routes registered) | 2026-12-19 |
+| 45.24 | Extend post-auth resolver with onboarding checks and error handling | Fixed (timestamp-ordered resolver; safe error fallback) | 2026-12-19 |
+| 45.25 | Route all `PartnerScreen` completion paths through the central resolver | Fixed (accept, restore and decline use resolver) | 2026-12-20 |
+| 45.26 | Add root-level coordinator for online partner acceptance transition | Fixed (`PostAuthNavigationCoordinator` and observer) | 2026-12-20 |
+| 45.27 | Guard direct `MainShell` entry against skipping onboarding | Fixed (`MainShellEntryGuard` redirects incomplete onboarding) | 2026-12-20 |
+| 45.29 | Run end-to-end validation gate for onboarding | Fixed (SQL, analyze and Flutter gate passed; device E2E unverified) | 2026-12-20 |
+| 45.9 | Add SQL tests for onboarding schema, RPCs, permissions and rollback | Fixed (SQL coverage; column-scoped grants and stamp helpers) | 2026-12-21 |
+| 46.1 | Include APK SHA-256 in release metadata, server API and Flutter model | Fixed (required lowercase 64-hex `sha256` across metadata, API, model) | 2026-12-18 |
+| 46.2 | Harden and execute the release workflow preflight | Fixed (package identity check and verified workflow run) | 2026-12-19 |
+| 46.3 | Move the automatic update check into the app startup flow | Fixed (splash startup check shared via root provider) | 2026-12-19 |
+| 46.4 | Download APK inside the app with progress and retry | Fixed (streaming downloader with progress and Retry) | 2026-12-19 |
+| 46.5 | Verify downloaded APK SHA-256 before allowing installation | Fixed (`VerifiedApk` boundary with streaming SHA-256 verification) | 2026-12-19 |
+| 46.6 | Integrate Android package installer and unknown-sources permission flow | Fixed (`MethodChannel` installer, FileProvider and permission flow) | 2026-12-19 |
+| 46.7 | Enforce mandatory updates app-wide and suppress duplicate prompts | Fixed (root `UpdateGate` and single in-flight prompt) | 2026-12-20 |
 
 ---
 
@@ -507,6 +545,9 @@ Non-obvious constraints that still bind the code. Each one now lives in its owni
 67. **Flutter release and runtime events use `justus-flutter@<version>+<build>` with the build as dist.** Keeping the runtime identifier aligned with the release workflow associates events with the uploaded artifacts. → `docs/app/architecture/doc.md` § Entry Point & Bootstrap Sequence.
 68. **A legitimate skipped job maps to Sentry `ok`, while an unknown outcome maps to `error`.** Sentry has no skipped check-in status, and an unrecognized result must not make an unsuccessful run look successful. → `docs/backend/error-handling/doc.md` § Cron monitoring wrapper.
 69. **Sentry Cron schedules use `interval` to mirror the jobs' `setInterval()` execution.** This avoids representing elapsed-time timers as calendar-based schedules; the recorded timezone is informational. → `docs/backend/infrastructure/doc.md` § Sentry Cron Monitors.
+70. **Onboarding timestamps are stamped write-once through column-scoped database grants.** Table-level `UPDATE` is revoked from client roles on `user_profiles` and `partnerships`, only the columns exposed by RLS policies carry column-level `UPDATE`, and the completion timestamps are set by fixed-`search_path` `SECURITY DEFINER` helpers with `COALESCE(existing, now())`; any new client-write column must be added to the explicit grant. → `docs/supabase/rls/doc.md` § Implementation Status.
+71. **Notification permission is requested only on an explicit user toggle action, and fresh installs default to off.** Initialization is prompt-free and a missing `notifications_enabled` preference is `false`, so an install registers disabled until the user opts in and denial leaves storage and backend sync off. → `docs/app/notifications/doc.md` § Overview, § Client Rendering.
+72. **Only a SHA-256-verified APK can cross the installer boundary.** Metadata `sha256` must be lowercase 64-hex before download, `ApkVerifier` streams the file and compares the digest, and only a match produces the `VerifiedApk` accepted by `ApkInstaller.install`; a mismatch deletes the file and never invokes the installer. → `docs/app/architecture/doc.md` § Version Checking.
 
 ## Test isolation boundaries
 - **Direct PartnerState method tests** — calling `fetchPartnership()` or `refreshFromRealtime()` directly is valid in state-unit tests that explicitly exercise those methods. Integration tests covering application bootstrap, navigation or screen startup must use the corresponding production entry points (see items 32.1–32.7).
