@@ -13,6 +13,7 @@ import 'test_helpers/mock_secure_storage.dart';
 class _FakeSyncRepository extends DriveRepository {
   int serverCount = 0;
   int probeCalls = 0;
+  int probeFailuresRemaining = 0;
   int fullFetchCalls = 0;
   int incrementalFetchCalls = 0;
   int tombstoneFetchCalls = 0;
@@ -32,6 +33,13 @@ class _FakeSyncRepository extends DriveRepository {
   @override
   Future<ResultWrapper<DriveChangeProbe>> fetchChangeProbe() async {
     probeCalls += 1;
+    if (probeFailuresRemaining > 0) {
+      probeFailuresRemaining -= 1;
+      return const GenericError<DriveChangeProbe>(
+        message: 'probe unavailable',
+        code: 500,
+      );
+    }
     return Success(DriveChangeProbe(
       maxUpdatedAt: maxUpdatedAt,
       itemCount: serverCount,
@@ -759,6 +767,120 @@ void main() {
     expect(coordinator.items.map((item) => item.id).toSet(), {1, 2});
     expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
         '2026-02-02T00:00:00.000Z');
+  });
+
+  test(
+      '47.9: a transient probe failure does not skip a realtime incremental '
+      'sync', () async {
+    final repo = _FakeSyncRepository()
+      ..serverCount = 2
+      ..maxUpdatedAt = '2026-02-02T00:00:00.000Z'
+      ..incrementalResult = [_item(2, 'new.png', '2026-02-02T00:00:00.000Z')]
+      ..tombstones = const [DriveItemTombstone(id: 3, content: 'gone.png')]
+      ..probeFailuresRemaining = 1;
+    await StorageService.saveDriveItems([
+      _item(1, 'one.png', '2026-01-31T00:00:00.000Z'),
+      _item(3, 'gone.png', '2026-01-31T00:00:00.000Z'),
+    ]);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final hooks = _SyncHooks();
+    final coordinator = _coordinator(repo, hooks);
+    await coordinator.loadFromCache();
+
+    await coordinator.syncIfChanged();
+
+    expect(repo.probeCalls, 2,
+        reason: 'the failed gate probe is followed by one sync probe');
+    expect(repo.incrementalFetchCalls, 1);
+    expect(repo.tombstoneFetchCalls, 1);
+    expect(coordinator.items.map((item) => item.id).toSet(), {1, 2});
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-02-02T00:00:00.000Z');
+    expect(hooks.errors, isEmpty);
+  });
+
+  test(
+      '47.9: a realtime request falls back to the incremental sync when the '
+      'probe stays unavailable', () async {
+    final repo = _FakeSyncRepository()
+      ..serverCount = 2
+      ..maxUpdatedAt = '2026-02-02T00:00:00.000Z'
+      ..incrementalResult = [_item(2, 'new.png', '2026-02-02T00:00:00.000Z')]
+      ..tombstones = const [DriveItemTombstone(id: 3, content: 'gone.png')]
+      ..probeFailuresRemaining = 10;
+    await StorageService.saveDriveItems([
+      _item(1, 'one.png', '2026-01-31T00:00:00.000Z'),
+      _item(3, 'gone.png', '2026-01-31T00:00:00.000Z'),
+    ]);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final hooks = _SyncHooks();
+    final coordinator = _coordinator(repo, hooks);
+    await coordinator.loadFromCache();
+
+    await coordinator.syncIfChanged();
+
+    expect(repo.probeCalls, 2,
+        reason: 'gate plus one sync probe, with no retry loop');
+    expect(repo.incrementalFetchCalls, 1);
+    expect(repo.tombstoneFetchCalls, 1);
+    expect(coordinator.items.map((item) => item.id).toSet(), {1, 2});
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-02-02T00:00:00.000Z');
+  });
+
+  test(
+      '47.9: the cache-first change gate remains conservative when the probe '
+      'fails', () async {
+    final repo = _FakeSyncRepository()
+      ..serverCount = 2
+      ..maxUpdatedAt = '2026-02-02T00:00:00.000Z'
+      ..incrementalResult = [_item(2, 'new.png', '2026-02-02T00:00:00.000Z')]
+      ..probeFailuresRemaining = 5;
+    await StorageService.saveDriveItems(
+        [_item(1, 'one.png', '2026-01-31T00:00:00.000Z')]);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final hooks = _SyncHooks();
+    final coordinator = _coordinator(repo, hooks);
+    await coordinator.loadFromCache();
+
+    expect(await coordinator.hasChanges(), isFalse);
+    expect(repo.probeCalls, 1);
+    expect(repo.fullFetchCalls, 0);
+    expect(repo.incrementalFetchCalls, 0);
+    expect(repo.tombstoneFetchCalls, 0);
+  });
+
+  test(
+      '47.9: an unavailable probe with no observed changes does not regress '
+      'the checkpoint', () async {
+    final repo = _FakeSyncRepository()
+      ..serverCount = 1
+      ..maxUpdatedAt = '2026-02-02T00:00:00.000Z'
+      ..incrementalResult = []
+      ..probeFailuresRemaining = 10;
+    await StorageService.saveDriveItems(
+        [_item(1, 'one.png', '2026-01-31T00:00:00.000Z')]);
+    await CacheService.saveCheckpoint(
+        CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+
+    final hooks = _SyncHooks();
+    final coordinator = _coordinator(repo, hooks);
+    await coordinator.loadFromCache();
+
+    await coordinator.syncIfChanged();
+
+    expect(repo.probeCalls, 2);
+    expect(repo.incrementalFetchCalls, 1);
+    expect(repo.tombstoneFetchCalls, 1);
+    expect(coordinator.items.map((item) => item.id), [1]);
+    expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
+        '2026-01-31T00:00:00.000Z');
   });
 
   test(

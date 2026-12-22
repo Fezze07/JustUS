@@ -4,6 +4,8 @@ import 'package:justus/all_imports.dart';
 
 enum DrivePaginationOutcome { loaded, failed, skipped }
 
+enum _DriveChangeOutcome { changed, unchanged, undetermined }
+
 /// Owns the drive list's paging, cache persistence and change-probe
 /// synchronization.
 ///
@@ -137,15 +139,16 @@ class DriveSyncCoordinator with CheckpointMixin {
   /// The probe's `updated_at` cursor catches inserts, updates and soft deletes
   /// (tombstones are included in `max_updated_at`); the active-only row count
   /// is kept for the Show-more state, never to infer individual deletions.
-  Future<bool> hasChanges({DriveOperationToken? token}) =>
-      _hasChanges(token ?? _generation.capture());
+  Future<bool> hasChanges({DriveOperationToken? token}) async =>
+      await _checkChanges(token ?? _generation.capture()) ==
+      _DriveChangeOutcome.changed;
 
-  Future<bool> _hasChanges(DriveOperationToken token) async {
-    if (!_generation.isCurrent(token)) return false;
+  Future<_DriveChangeOutcome> _checkChanges(DriveOperationToken token) async {
+    if (!_generation.isCurrent(token)) return _DriveChangeOutcome.unchanged;
     final epoch = CacheService.checkpointEpoch;
     final probe = await _fetchProbe(token);
-    if (!_generation.isCurrent(token)) return false;
-    if (probe == null) return false;
+    if (!_generation.isCurrent(token)) return _DriveChangeOutcome.unchanged;
+    if (probe == null) return _DriveChangeOutcome.undetermined;
 
     final serverCount = probe.itemCount;
     if (serverCount != null) {
@@ -155,12 +158,12 @@ class DriveSyncCoordinator with CheckpointMixin {
 
     final lastSync =
         await CacheService.getCheckpoint(CacheService.kDriveLastSuccessfulSync);
-    if (!_generation.isCurrent(token)) return false;
+    if (!_generation.isCurrent(token)) return _DriveChangeOutcome.unchanged;
     final staleSync = _isStaleSuccessfulSync(lastSync);
     if (staleSync) {
       final hasCaches = await _hasPersistedCaches();
-      if (!_generation.isCurrent(token)) return false;
-      if (hasCaches) return true;
+      if (!_generation.isCurrent(token)) return _DriveChangeOutcome.unchanged;
+      if (hasCaches) return _DriveChangeOutcome.changed;
     }
 
     final serverMax = probe.maxUpdatedAt;
@@ -168,14 +171,14 @@ class DriveSyncCoordinator with CheckpointMixin {
     // force a refetch on every visit.
     if (serverMax == null) {
       if (!staleSync) await _recordSuccessfulSync(epoch, token);
-      return false;
+      return _DriveChangeOutcome.unchanged;
     }
 
     final checkpoint =
         await CacheService.getCheckpoint(CacheService.kDriveItems);
-    if (!_generation.isCurrent(token)) return false;
+    if (!_generation.isCurrent(token)) return _DriveChangeOutcome.unchanged;
     if (checkpoint == null || checkpoint == CacheService.kCheckpointEmpty) {
-      return true;
+      return _DriveChangeOutcome.changed;
     }
 
     final serverDate = DateTime.tryParse(serverMax);
@@ -185,7 +188,9 @@ class DriveSyncCoordinator with CheckpointMixin {
         serverDate.isAfter(checkpointDate);
     if (!changed && !staleSync) await _recordSuccessfulSync(epoch, token);
 
-    return _generation.isCurrent(token) && changed;
+    return _generation.isCurrent(token) && changed
+        ? _DriveChangeOutcome.changed
+        : _DriveChangeOutcome.unchanged;
   }
 
   /// Incremental sync: fetch every changed active page and every tombstone page
@@ -254,7 +259,11 @@ class DriveSyncCoordinator with CheckpointMixin {
     final effectiveEpoch = epoch ?? CacheService.checkpointEpoch;
 
     try {
-      if (checkChanges && !await _hasChanges(token)) return;
+      if (checkChanges) {
+        final outcome = await _checkChanges(token);
+        if (!_generation.isCurrent(token)) return;
+        if (outcome == _DriveChangeOutcome.unchanged) return;
+      }
       if (!_generation.isCurrent(token)) return;
       DriveChangeProbe? probe;
       final stale = await _needsStaleReconciliation();
@@ -778,9 +787,13 @@ class DriveSyncCoordinator with CheckpointMixin {
   }) async {
     if (!_canPersist(token)) return;
     if (probe == null) {
+      final existing =
+          await CacheService.getCheckpoint(CacheService.kDriveItems);
+      if (!_canPersist(token)) return;
       await saveMaxTimestampCheckpoint(
         checkpointKey: CacheService.kDriveItems,
         timestamps: <String?>[
+          existing,
           ...fallbackItems.map((item) => item.updatedAt),
           ...tombstones.map((tombstone) => tombstone.updatedAt),
         ],
