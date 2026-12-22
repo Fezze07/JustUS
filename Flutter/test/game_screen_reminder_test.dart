@@ -67,13 +67,14 @@ void main() {
       (tester) async {
     await StorageService.saveUserId(42);
 
-    final availableAt = DateTime.now().add(const Duration(seconds: 2));
-    final state = GameState(repository: _ReminderGameRepository(availableAt));
+    var now = DateTime(2026, 1, 1, 12);
+    final availableAt = now.add(const Duration(seconds: 2));
+    final state = GameState(
+      repository: _ReminderGameRepository(availableAt),
+      now: () => now,
+    );
 
-    // Load before the first frame; real async needs runAsync.
-    await tester.runAsync(() async {
-      await state.init();
-    });
+    await state.init();
 
     await tester.pumpWidget(
       MultiProvider(
@@ -99,6 +100,7 @@ void main() {
           widget is Text && RegExp(r'^\d{2}:\d{2}$').hasMatch(widget.data ?? ''),
     );
     expect(countdown, findsOneWidget);
+    expect(find.text('00:02'), findsOneWidget);
     expect(
       tester
           .widget<IconButton>(find.ancestor(
@@ -110,10 +112,8 @@ void main() {
       reason: 'the cooldown disables the bell',
     );
 
-    // Let the real periodic timer reach the absolute expiration.
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 2500)),
-    );
+    now = availableAt;
+    await tester.pump(const Duration(seconds: 1));
     await tester.pump();
 
     expect(countdown, findsNothing);

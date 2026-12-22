@@ -4,9 +4,13 @@ import 'package:flutter/widgets.dart';
 import 'package:justus/all_imports.dart';
 
 class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
-  GameState({GameRepository? repository, LanguageProvider? languageProvider})
+  GameState(
+      {GameRepository? repository,
+      LanguageProvider? languageProvider,
+      DateTime Function()? now})
       : _repo = repository ?? GameRepository(),
         _languageProvider = languageProvider,
+        _now = now ?? DateTime.now,
         _handledLanguageCode = languageProvider?.locale.languageCode {
     _languageProvider?.addListener(_onLanguageChanged);
     WidgetsBinding.instance.addObserver(this);
@@ -14,6 +18,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
 
   final GameRepository _repo;
   final LanguageProvider? _languageProvider;
+  final DateTime Function() _now;
   String? _handledLanguageCode;
   bool _localeRefreshPending = false;
 
@@ -86,13 +91,13 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
   Duration? get reminderRemaining {
     final availableAt = _reminderAvailableAt;
     if (availableAt == null) return null;
-    final left = availableAt.difference(DateTime.now());
+    final left = availableAt.difference(_now());
     return left > Duration.zero ? left : null;
   }
 
   bool get _isReminderCoolingDown {
     final availableAt = _reminderAvailableAt;
-    return availableAt != null && availableAt.isAfter(DateTime.now());
+    return availableAt != null && availableAt.isAfter(_now());
   }
 
   /// True only while the user is waiting for the partner's answer and no
@@ -192,7 +197,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
     }
 
     final cached = await StorageService.getReminderAvailableAt(uid);
-    final active = cached != null && cached.isAfter(DateTime.now());
+    final active = cached != null && cached.isAfter(_now());
     _reminderAvailableAt = active ? cached : null;
     _restartReminderCountdown();
     if (cached != null && !active) {
@@ -254,7 +259,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
       {bool markSynced = false, int? expectedUid}) async {
     final uid = await _resolveReminderCacheUser();
     if (expectedUid != null && uid != expectedUid) return;
-    final active = availableAt != null && availableAt.isAfter(DateTime.now())
+    final active = availableAt != null && availableAt.isAfter(_now())
         ? availableAt
         : null;
     _reminderAvailableAt = active;
