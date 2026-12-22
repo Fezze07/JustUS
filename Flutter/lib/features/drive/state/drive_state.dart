@@ -203,6 +203,7 @@ class DriveState extends BaseState {
       return;
     }
 
+    final token = _generation.capture();
     _isUploading = true;
     notifyListeners();
 
@@ -210,14 +211,17 @@ class DriveState extends BaseState {
       filePath: filePath,
       type: type,
       mimeType: mimeType,
+      token: token,
     );
     _inFlightUploads.add(upload);
     try {
       await upload;
     } finally {
-      _inFlightUploads.remove(upload);
-      _isUploading = _inFlightUploads.isNotEmpty;
-      notifyListeners();
+      if (_generation.isGenerationCurrent(token)) {
+        _inFlightUploads.remove(upload);
+        _isUploading = _inFlightUploads.isNotEmpty;
+        notifyListeners();
+      }
     }
   }
 
@@ -225,17 +229,22 @@ class DriveState extends BaseState {
     required String filePath,
     required MediaType type,
     String? mimeType,
+    required DriveOperationToken token,
   }) async {
     await runSafe(() async {
       setMessage(LanguageHelper.appLoc.drive_uploadInProgress);
-
-      final item = await _mutations.upload(
-        filePath: filePath,
-        type: type,
-        mimeType: mimeType,
-      );
-      if (item != null) {
-        setMessage(LanguageHelper.appLoc.drive_uploadComplete);
+      try {
+        final item = await _mutations.upload(
+          filePath: filePath,
+          type: type,
+          mimeType: mimeType,
+        );
+        if (item != null && _generation.isCurrent(token)) {
+          setMessage(LanguageHelper.appLoc.drive_uploadComplete);
+        }
+      } catch (_) {
+        if (!_generation.isCurrent(token)) return;
+        rethrow;
       }
     }, showLoading: false);
   }
@@ -275,6 +284,9 @@ class DriveState extends BaseState {
   void clear() {
     _generation.bump();
     _selectedItemId = null;
+    _isUploading = false;
+    _inFlightUploads.clear();
+    clearMessage();
     _sync.clear();
     _favorites.clear();
     _mutations.clear();

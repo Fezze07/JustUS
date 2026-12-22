@@ -82,28 +82,48 @@ class _FakeDriveRepository extends DriveRepository {
   @override
   Future<ResultWrapper<void>> toggleFavorite(
       int driveItemId, bool isFavorite) async {
+    favoriteCalls += 1;
+    favoriteStarted?.complete();
+    final gate = favoriteGate;
+    if (gate != null) return await gate.future;
     return const Success<void>(null);
   }
+
+  int favoriteCalls = 0;
+  Completer<void>? favoriteStarted;
+  Completer<ResultWrapper<void>>? favoriteGate;
 
   final List<String> reactionCalls = [];
 
   @override
   Future<ResultWrapper<void>> addReaction(int driveItemId, String emoji) async {
     reactionCalls.add(emoji);
+    reactionStarted?.complete();
+    final gate = reactionGate;
+    if (gate != null) return await gate.future;
 
     return const Success<void>(null);
   }
 
+  Completer<void>? reactionStarted;
+  Completer<ResultWrapper<void>>? reactionGate;
+
   ResultWrapper<void> deleteResult = const Success<void>(null);
   final List<int> deletedIds = [];
+  Completer<void>? deleteStarted;
+  Completer<ResultWrapper<void>>? deleteGate;
 
   @override
   Future<ResultWrapper<void>> deleteDriveItem(int id) async {
     deletedIds.add(id);
+    deleteStarted?.complete();
+    final gate = deleteGate;
+    if (gate != null) return await gate.future;
     return deleteResult;
   }
 
   Completer<ResultWrapper<DriveItem>>? uploadGate;
+  ResultWrapper<DriveItem>? uploadResult;
 
   @override
   Future<ResultWrapper<DriveItem>> uploadDriveItemToR2({
@@ -113,7 +133,8 @@ class _FakeDriveRepository extends DriveRepository {
   }) async {
     final gate = uploadGate;
     if (gate != null) return await gate.future;
-    return const GenericError<DriveItem>(message: 'no upload fixture', code: 500);
+    return uploadResult ??
+        const GenericError<DriveItem>(message: 'no upload fixture', code: 500);
   }
 }
 
@@ -923,6 +944,245 @@ void main() {
     expect(prefs.getString('drive_cache:9'), isNotNull);
     expect(await CacheService.getCheckpoint(CacheService.kDriveItems),
         '2026-02-02T00:00:00.000Z');
+
+    state.clear();
+  });
+
+  test(
+      '47.7: an upload cleared mid-flight cannot insert, cache or show the '
+      'completion message', () async {
+    final gate = Completer<ResultWrapper<DriveItem>>();
+    final repo = _FakeDriveRepository()
+      ..serverCount = 0
+      ..uploadGate = gate;
+    final state = DriveState(repository: repo);
+    final staleItem =
+        _item(5, 'uploads/5/stale.png', '2026-02-01T00:00:00.000Z');
+
+    final upload = state.addFileItemR2(
+      filePath: 'local.png',
+      mimeType: 'image/png',
+    );
+    await settleMicrotasks();
+    expect(state.isUploading, isTrue);
+    expect(state.message, LanguageHelper.appLoc.drive_uploadInProgress);
+
+    state.clear();
+    expect(state.isUploading, isFalse);
+    expect(state.message, isNull);
+    expect(state.driveItems, isEmpty);
+    await state.waitForInFlightUploads();
+
+    gate.complete(Success(staleItem));
+    await upload;
+    await settleMicrotasks();
+
+    expect(state.driveItems, isEmpty);
+    expect(state.containsItem(5), isFalse);
+    expect(await StorageService.getDriveItems(), isEmpty);
+    expect(state.message, isNull);
+    expect(state.isUploading, isFalse);
+    await state.waitForInFlightUploads();
+
+    repo
+      ..uploadGate = null
+      ..uploadResult = Success(
+          _item(7, 'uploads/7/fresh.png', '2026-02-02T00:00:00.000Z'));
+    await state.addFileItemR2(
+      filePath: 'fresh.png',
+      mimeType: 'image/png',
+    );
+    expect(state.driveItems.map((item) => item.id), [7]);
+    expect((await StorageService.getDriveItems()).map((item) => item.id), [7]);
+    expect(state.message, LanguageHelper.appLoc.drive_uploadComplete);
+    expect(state.isUploading, isFalse);
+
+    state.clear();
+  });
+
+  test('47.7: a stale failed upload cannot remove or overwrite a newer item',
+      () async {
+    final gate = Completer<ResultWrapper<DriveItem>>();
+    final repo = _FakeDriveRepository()
+      ..serverCount = 0
+      ..uploadGate = gate;
+    final state = DriveState(repository: repo);
+
+    final staleUpload = state.addFileItemR2(
+      filePath: 'local.png',
+      mimeType: 'image/png',
+    );
+    await settleMicrotasks();
+    state.clear();
+
+    repo
+      ..uploadGate = null
+      ..uploadResult = Success(
+          _item(7, 'uploads/7/fresh.png', '2026-02-02T00:00:00.000Z'));
+    await state.addFileItemR2(
+      filePath: 'fresh.png',
+      mimeType: 'image/png',
+    );
+    expect(state.driveItems.map((item) => item.id), [7]);
+    expect(state.message, LanguageHelper.appLoc.drive_uploadComplete);
+
+    gate.complete(
+      const GenericError<DriveItem>(message: 'stale failure', code: 500),
+    );
+    await staleUpload;
+    await settleMicrotasks();
+
+    expect(state.driveItems.map((item) => item.id), [7]);
+    expect((await StorageService.getDriveItems()).map((item) => item.id), [7]);
+    expect(state.message, LanguageHelper.appLoc.drive_uploadComplete);
+    expect(state.isUploading, isFalse);
+
+    state.clear();
+  });
+
+  test(
+      '47.7: a stale delete rollback cannot overwrite cleared state or a newer '
+      'cache', () async {
+    final repo = _FakeDriveRepository()
+      ..serverCount = 1
+      ..maxUpdatedAt = '2026-01-31T00:00:00.000Z'
+      ..fullSnapshot = [_item(1, 'old.png', '2026-01-01T00:00:00.000Z')]
+      ..incrementalResult = [];
+    final state = DriveState(repository: repo);
+    await state.initialLoad();
+    await state.waitForSync();
+    expect(state.driveItems.map((item) => item.id), [1]);
+
+    final started = Completer<void>();
+    final gate = Completer<ResultWrapper<void>>();
+    repo
+      ..deleteStarted = started
+      ..deleteGate = gate;
+    final pending = state.deleteItem(1);
+    await started.future;
+    expect(state.driveItems, isEmpty);
+
+    state.clear();
+    repo
+      ..uploadGate = null
+      ..uploadResult = Success(
+          _item(7, 'uploads/7/fresh.png', '2026-02-02T00:00:00.000Z'));
+    await state.addFileItemR2(
+      filePath: 'fresh.png',
+      mimeType: 'image/png',
+    );
+    expect(state.driveItems.map((item) => item.id), [7]);
+    expect(state.message, LanguageHelper.appLoc.drive_uploadComplete);
+
+    gate.complete(
+      const GenericError<void>(message: 'delete failed', code: 500),
+    );
+    expect(await pending, isFalse);
+    await settleMicrotasks();
+
+    expect(state.driveItems.map((item) => item.id), [7]);
+    expect(state.favoriteItems, isEmpty);
+    expect((await StorageService.getDriveItems()).map((item) => item.id), [7]);
+    expect(state.message, LanguageHelper.appLoc.drive_uploadComplete);
+
+    state.clear();
+  });
+
+  test('47.7: a stale reaction completion cannot modify cleared state',
+      () async {
+    final repo = _FakeDriveRepository()
+      ..serverCount = 1
+      ..maxUpdatedAt = '2026-01-31T00:00:00.000Z'
+      ..fullSnapshot = [_item(1, 'old.png', '2026-01-01T00:00:00.000Z')]
+      ..incrementalResult = [];
+    final state = DriveState(repository: repo);
+    await state.initialLoad();
+    await state.waitForSync();
+    expect(state.driveItems.map((item) => item.id), [1]);
+
+    final started = Completer<void>();
+    final gate = Completer<ResultWrapper<void>>();
+    repo
+      ..reactionStarted = started
+      ..reactionGate = gate;
+    final pending = state.addReaction(1, '\u{1F600}');
+    await started.future;
+
+    state.clear();
+    repo
+      ..uploadGate = null
+      ..uploadResult = Success(
+          _item(7, 'uploads/7/fresh.png', '2026-02-02T00:00:00.000Z'));
+    await state.addFileItemR2(
+      filePath: 'fresh.png',
+      mimeType: 'image/png',
+    );
+    expect(state.driveItems.map((item) => item.id), [7]);
+    expect(state.message, LanguageHelper.appLoc.drive_uploadComplete);
+
+    gate.complete(const Success<void>(null));
+    await pending;
+    await settleMicrotasks();
+
+    expect(state.driveItems.map((item) => item.id), [7]);
+    expect(state.driveItems.single.reactions, isEmpty);
+    expect(state.favoriteItems, isEmpty);
+    expect((await StorageService.getDriveItems()).map((item) => item.id), [7]);
+    expect(state.message, LanguageHelper.appLoc.drive_uploadComplete);
+
+    state.clear();
+  });
+
+  test(
+      '47.7: a stale favorite rollback cannot overwrite cleared state or '
+      'newer favorites', () async {
+    final repo = _FakeDriveRepository()
+      ..serverCount = 1
+      ..maxUpdatedAt = '2026-01-31T00:00:00.000Z'
+      ..fullSnapshot = [_item(1, 'old.png', '2026-01-01T00:00:00.000Z')]
+      ..incrementalResult = [];
+    final state = DriveState(repository: repo);
+    await state.initialLoad();
+    await state.waitForSync();
+    expect(state.driveItems.map((item) => item.id), [1]);
+
+    final started = Completer<void>();
+    final gate = Completer<ResultWrapper<void>>();
+    repo
+      ..favoriteStarted = started
+      ..favoriteGate = gate;
+    final pending = state.toggleFavorite(1);
+    await started.future;
+    expect(state.favoriteItems.map((item) => item.id), [1]);
+
+    state.clear();
+    repo
+      ..favoriteStarted = null
+      ..favoriteGate = null
+      ..uploadGate = null
+      ..uploadResult = Success(
+          _item(7, 'uploads/7/fresh.png', '2026-02-02T00:00:00.000Z'));
+    await state.addFileItemR2(
+      filePath: 'fresh.png',
+      mimeType: 'image/png',
+    );
+    await state.toggleFavorite(7);
+    expect(state.favoriteItems.map((item) => item.id), [7]);
+    expect(state.message, LanguageHelper.appLoc.drive_favoriteAdded);
+
+    gate.complete(
+      const GenericError<void>(message: 'favorite failed', code: 500),
+    );
+    await pending;
+    await settleMicrotasks();
+
+    expect(state.driveItems.map((item) => item.id), [7]);
+    expect(state.favoriteItems.map((item) => item.id), [7]);
+    expect((await StorageService.getDriveItems()).map((item) => item.id), [7]);
+    final (favorites, _, cached) = await StorageService.getFavoriteItems();
+    expect(favorites.map((item) => item.id), [7]);
+    expect(cached, isTrue);
+    expect(state.message, LanguageHelper.appLoc.drive_favoriteAdded);
 
     state.clear();
   });

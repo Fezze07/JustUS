@@ -439,10 +439,16 @@ class DriveSyncCoordinator with CheckpointMixin {
   void invalidateProbe() => _invalidateProbe();
 
   /// Drops one deleted item's original and thumbnail from the media cache.
-  Future<void> evictMedia(DriveItem? item) async {
+  Future<void> evictMedia(
+    DriveItem? item, {
+    DriveOperationToken? token,
+  }) async {
     if (item == null) return;
+    final operation = token ?? _generation.capture();
+    if (!_canPersist(operation)) return;
     final cache = MediaCacheService();
     await cache.invalidate(item.content);
+    if (!_canPersist(operation)) return;
     await cache.invalidate(item.contentThumb);
   }
 
