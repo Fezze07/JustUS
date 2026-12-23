@@ -1,7 +1,7 @@
 name: justus
 description: A private couples app for sharing emotions, media, and interactive games.
 publish_to: 'none'
-version: 1.0.1+2
+version: 1.0.2+3
 
 environment:
   sdk: '>=3.12.0 <4.0.0'
