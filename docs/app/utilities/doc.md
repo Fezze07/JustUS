@@ -206,7 +206,7 @@ The utilities covered include:
 
 ---
 
-## Architectural Findings & Analysis
+## Architectural Notes & Analysis
 
 ### Duplicated Utility Logic Across Application
 
@@ -220,7 +220,7 @@ The utilities covered include:
 
 1. **BaseState**:
    - `BaseState` handles UI loading flags (`isLoading`), message storage (`message`), post-frame notification coalescing (`notifyListeners`), change-detection cache execution (`loadWithChangeDetection`), result mapping (`handleResult`), and safe action execution (`runSafe`). Message *display* is delegated to the `StateMessageListener` mixin rather than baked into the class.
-   - *Finding*: `BaseState` mixes UI notification optimization with network cache strategy and result handling, making it a heavy base class for every state provider in the application.
+   - *Note*: `BaseState` mixes UI notification optimization with network cache strategy and result handling, making it a heavy base class for every state provider in the application.
 
 2. **ErrorHandler**:
    - `ErrorHandler` mixes error normalization/logging with three UI surfaces (toast, error dialog, reauth dialog). The reauth dialog in particular is a navigation concern (it force-pushes `/login`) living inside a class named for error handling.
@@ -235,7 +235,7 @@ The utilities covered include:
 
 ## Utility Evaluation Summary Table
 
-| Utility | Location | Status | Key Finding / Issue |
+| Utility | Location | Status | Key Notes |
 | :--- | :--- | :--- | :--- |
 | **BaseState** | `shared/utils/state/base_state.dart` | IMPLEMENTED | Combines notification throttling, result handling, and cache fetching logic into a single base class; the companion `StateMessageListener` mixin renders `message` to a snackbar. |
 | **MediaPickerService** | `shared/utils/ui/media_picker_service.dart` | IMPLEMENTED | Shared by `DriveScreen` (camera/gallery/video/audio/PDF) and `ProfileScreen` (`imagesOnly: true`, 512px cap); `imagesOnly` hides the video, audio and PDF tiles. |
@@ -243,9 +243,9 @@ The utilities covered include:
 | **Validators** | `shared/utils/ui/validators.dart` | IMPLEMENTED | Used in login and registration screens. Safe regex validation. |
 | **DialogUtils** | `shared/utils/ui/dialog_utils.dart` | IMPLEMENTED | Clean wrapper around error and invite dialogs. |
 | **ResultWrapper & Extensions** | `core/network/result_wrapper.dart`, `shared/utils/extensions/result_extensions.dart` | IMPLEMENTED | Robust functional error handling pattern used throughout repositories. |
-| **Supabase Query Extensions** | `shared/utils/extensions/supabase_query_extensions.dart` | IMPLEMENTED | Provides query building helpers (`maybeFilterIn`, `toList`); unused helpers removed under 7.3 and 14.8 (see `docs/fixing-phase-log.md` § Item index). |
+| **Supabase Query Extensions** | `shared/utils/extensions/supabase_query_extensions.dart` | IMPLEMENTED | Provides query building helpers (`maybeFilterIn`, `toList`). |
 | **AppDateUtils** | `shared/utils/date/app_date_utils.dart` | IMPLEMENTED | Pure static helpers; some date formatting remains duplicated in feature screens. |
-| **TabScreen / TabScreenMixin** | `shared/widgets/tab_screen.dart` | IMPLEMENTED | Consistently used across all primary app tabs for activation-based loading. |
+| **TabScreen / TabScreenMixin** | `shared/widgets/tab_screen.dart` | IMPLEMENTED | Used by Homepage, Game, Mood, Bucket, Drive and Favorites for activation-based loading; `ProfileScreen` is a plain `StatefulWidget`. |
 | **AnsiLogger** | `core/utils/ansi_logger.dart` | IMPLEMENTED | Widely used across network, auth, and realtime components; disabled in release builds. |
 | **LoggingHttpClient** | `core/network/logging_http_client.dart` | IMPLEMENTED | Injected in `SupabaseService` and `ApiService` with Supabase endpoint parsing; logs locally via `AnsiLogger` and emits privacy-safe Sentry HTTP spans (time-to-response-headers). |
 

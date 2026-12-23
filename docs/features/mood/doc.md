@@ -126,7 +126,7 @@ User Action (Select Emoji in Sheet or Custom Input)
    - Sets `_userMood = emoji` and leaves `_userMoodUpdatedAt` at the last server value until the response arrives.
    - Prepends emoji to `_recentEmojis` (deduplicating existing occurrences).
    - Does **not** touch `_timeline`: the entry is prepended only after `mood_set` returns the server-confirmed row, so the first mood never renders an undated `id:0` placeholder.
-   - Keeps the optimistic state **in memory only**; the cache is written after the server confirms (F-SC14).
+   - Keeps the optimistic state **in memory only**; the cache is written after the server confirms.
    - Calls `notifyListeners()`, refreshing local UI instantly.
 
 3. **Backend & Database RPC Execution**
@@ -146,7 +146,7 @@ User Action (Select Emoji in Sheet or Custom Input)
    - Partner's `MoodRealtimeHandler` catches payload in `handle()`.
    - Verifies relevance via `RealtimeSyncSession.isRelevantMood` (`changedUserId == session.userId || changedUserId == session.partnerId`).
    - Deduplicates event key (`RealtimeSyncSession.markSeen`).
-   - Applies 120ms debounce via `MoodChangeBatch` (distinct-`changedUserId` coalescing, F-RT2).
+   - Applies 120ms debounce via `MoodChangeBatch` (distinct-`changedUserId` coalescing).
    - Executes `MoodState.refreshFromRealtime(changedUserId)`.
    - Partner's app invokes `fetchPartnerMood()`, `fetchRecentEmojis()`, and `fetchTimeline()`, updating the partner's UI.
 
@@ -222,11 +222,9 @@ User Action (Select Emoji in Sheet or Custom Input)
 
 ---
 
-## Discovered Bugs, Defects, and Inconsistencies
+## Current Behavior Caveats
 
-During reverse-engineering analysis, the following technical findings were identified:
-
-- None (all prior findings fixed).
+- The timeline merge keeps older pages loaded in memory: a row deleted server-side can linger in the merged tail until a cache clear (`mood_state.dart:215-256`).
 
 ---
 

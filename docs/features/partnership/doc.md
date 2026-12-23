@@ -348,22 +348,16 @@ App entry navigation routing is governed by `SplashScreen` ([splash_screen.dart:
 
 ---
 
-## Discovered Bugs, Defects, and Inconsistencies
+## Pairing Notification Design
 
-During the reverse-engineering analysis, the following technical findings and bugs were identified:
+### Pairing requests deliberately send no email
 
-### 1. NOTE: Pairing Requests Deliberately Send No Email
-
-* **WHAT**: The "Invite Partner" flow (email + 6-char code) creates a pending `partnerships` row via `partnership_request` RPC; it does **not** send an email.
-* **WHERE**: `invitePartnerController` ([auth.controller.js](file:///f:/JustUS/Backend/features/auth/auth.controller.js)) and `PartnershipRepository.inviteUser` ([partnership_repository.dart](file:///f:/JustUS/Flutter/lib/features/partnership/partnership_repository.dart)).
-* **WHY**: By design — a pairing request requires the recipient to already have a JustUS account, so the request is delivered in-app (PartnerScreen + push notification) instead of by email. Email is reserved for the account-only invite (`/api/v1/auth/invite-user`), which is the only way to reach someone without an account. See § Email Policy.
-* **WHEN**: Anytime a user sends a pairing request through the in-app dialog.
-* **IMPACT**: The recipient learns about the request from the app or a push notification; the 6-char code is still shared out-of-band.
-* **CONFIDENCE**: **HIGH**
+* **Behavior**: The "Invite Partner" flow (email + 6-char code) creates a pending `partnerships` row via `partnership_request` RPC; it does **not** send an email.
+* **Code**: `invitePartnerController` ([auth.controller.js](file:///f:/JustUS/Backend/features/auth/auth.controller.js)) and `PartnershipRepository.inviteUser` ([partnership_repository.dart](file:///f:/JustUS/Flutter/lib/features/partnership/partnership_repository.dart)).
+* **Rationale**: A pairing request requires the recipient to already have a JustUS account, so the request is delivered in-app (PartnerScreen + push notification) instead of by email. Email is reserved for the account-only invite (`/api/v1/auth/invite-user`), which is the only way to reach someone without an account. See § Email Policy.
+* **Result**: The recipient learns about the request from the app or a push notification; the 6-char code is still shared out-of-band.
 
 ---
-
-
 
 ## Edge Cases
 

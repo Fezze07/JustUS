@@ -147,15 +147,15 @@ User A (Sender)          HomepageState         Supabase DB         Realtime WS  
 
 ### Duplicate Tap & Concurrency Behavior
 
-1. **Tap Debouncing**:
-   - **Finding**: In `homepage_screen.dart:422-432`, `GestureDetector` wraps `_MissYouButton`.
-   - `HomepageState.sendMissYou()` sets `_isLoading = true`, but the `GestureDetector` in the UI does **not** check `_isLoading` or disable `onTap` during request execution.
-   - **Impact**: Rapid multi-tapping by the user fires parallel calls to `sendMissYou()`.
+1. **Tap Debouncing and Request Guard**:
+   - `HomepageState.sendMissYou()` rejects a tap while `isLoading` is true and ignores a second send within 1500 ms of the previous one (`homepage_state.dart:80-90`).
+   - In `homepage_screen.dart:345-358`, the selector reads `(h.totalMissYou, h.isLoading)` and passes `onTap: null` to the button while `isLoading` is true (request in flight; `GestureDetector` disabled), so rapid multi-tapping cannot fire parallel `sendMissYou()` calls from this device.
+   - The client-level guard is covered by unit/widget tests; the server-side RPC remains the authority for calls that do reach it.
 
 2. **Concurrency & Database Execution**:
-   - Each call executes `sbClient.rpc('missyou_send')`.
+   - Each accepted call executes `sbClient.rpc('missyou_send')`.
    - PostgreSQL executes independent `INSERT` operations into `public.missyou`.
-   - Multiple rows are inserted for rapid successive taps, causing the shared counter to increment by the exact number of taps made.
+   - Multiple rows are inserted for accepted taps (for example from separate sessions), so the shared counter increments by the number of accepted calls.
 
 3. **Ordering Behavior**:
    - Realtime events are received in commit order over WebSocket channel.
@@ -246,12 +246,6 @@ SplashScreen._checkAuth()
 
 - Table `public.missyou` is read-only for clients: `missyou_related_select` (`FOR SELECT`, `TO authenticated`) returns only rows whose `partnership_id` belongs to an **accepted** partnership of the caller (`USING (partnership_is_member(partnership_id))`, which requires `status = 'accepted'`). `authenticated` holds `SELECT` only, so direct `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE` fail with `42501`.
 - **Write path:** the `SECURITY DEFINER` `missyou_send()` RPC (granted to `authenticated` only) inserts the caller's row, so a client cannot forge a row into a pending/cancelled partnership or another pair.
-
----
-
-## Discovered Bugs, Defects, and Inconsistencies
-
-During reverse-engineering analysis, the following technical findings were identified:
 
 ---
 

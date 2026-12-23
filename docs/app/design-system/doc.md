@@ -120,7 +120,7 @@ Legend: AUTH = requires logged-in session; NET = performs network/image fetch; e
 - **API**: `VPDivider()` (no params).
 - **Visual**: Material `Divider`, height `AppDims.hairline`, `context.palette.divider`, indent/endIndent `AppSpacing.md` (16).
 - **Theme/Loc**: theme-aware (`context.palette.divider`); no strings.
-- **Usage**: profile (bug: divider inside `VPDivider`'s own children used between setting tiles) and elsewhere minimally.
+- **Usage**: profile (between setting tiles) and elsewhere minimally.
 
 ### VPAvatar - `shared/widgets/vp_avatars.dart:5-76`
 
@@ -283,7 +283,7 @@ needs a blocking scrim must build it itself from `context.palette.scrim` + a
 - **Auth**: YES - requires a live Supabase session token in headers.
 - **NET**: yes; cached locally by `MediaCacheManager`.
 - **Deps**: `cached_network_image`, `ApiService`, `MediaCacheService`.
-- **Location note**: coupled to `ApiService`, so it was **relocated out of the DS** to `lib/shared/widgets/` in todo 6.2 (F-DS12) and removed from the `design_system.dart` barrel. It is intent-coupled (`ApiService`), not a generic DS asset.
+- **Location note**: coupled to `ApiService`, so it lives in `lib/shared/widgets/` (not in `design_system.dart`). It is intent-coupled (`ApiService`), not a generic DS asset.
 - **Usage**: `VPAvatar` (default manager); direct use 2 refs.
 
 ### VPSheet - `shared/design_system/vp_sheet.dart`
@@ -292,7 +292,7 @@ needs a blocking scrim must build it itself from `context.palette.scrim` + a
 - **API**: `{String? title, required List<Widget> children, double? maxHeightFactor}`.
 - **Behavior**: the sheet's column shrink-wraps its content (`mainAxisSize: min`), so a sheet without flexible children (drive media picker) is docked to the bottom of the screen instead of stretching to the top; `surface` fill, `AppRadius.sheet` top radius, `accentPurple` shadow; padding `fromLTRB(24, 16, 24, viewInsets.bottom + 24)`; draggable handle in `track`; inside a single `Column(crossAxisAlignment: stretch)`; shadow is drawn **only** on the outer `DecoratedBox` - the inner `Material` carries the fill so a shadowed rounded edge is not clipped into a hard line.
 - **`maxHeightFactor`** (0..1 of the screen height) is applied as a `BoxConstraints(maxHeight:)` around the `Material`, so a sheet that does want a tall layout (the emoji picker passes `0.85`) caps the space available to its one flexible child. It is a cap, not a fixed height: the sheet still shrink-wraps when the content is shorter.
-- **Why it owns a `Material`**: without one, `ListTile` tap/hover ink and the media-picker background have no ancestor `Material` to draw on, which trips the `ListTile background color or ink splashes may be invisible.` assertion at runtime (F-DS15 follow-up; the media picker and the emoji picker both rely on it).
+- **Why it owns a `Material`**: without one, `ListTile` tap/hover ink and the media-picker background have no ancestor `Material` to draw on, which trips the `ListTile background color or ink splashes may be invisible.` assertion at runtime (the media picker and the emoji picker both rely on it).
 - **Why `children` (list) and not `child`**: consumers must be able to put flex children (e.g. `Expanded`) as **direct** children of the sheet column. Nesting the content in an extra `Column` makes the modal route's intrinsic-height probe hit an `Expanded` under unbounded height -> `RenderFlex` assertion + infinite semantic-refresh loop. Keep flex children flat.
 - **Usage**: emoji picker (mood and drive reactions), `MediaPickerService.showPickerSheet`.
 
@@ -322,10 +322,6 @@ needs a blocking scrim must build it itself from `context.palette.scrim` + a
 
 ---
 
-## Findings
-
-*No active findings.*
-
 ## Implementation status
 
 | Area | Status |
@@ -343,7 +339,7 @@ needs a blocking scrim must build it itself from `context.palette.scrim` + a
 | Light-mode support | IMPLEMENTED (`AppPalette.light` theme extension + adaptive components) |
 | Theme preference persistence | IMPLEMENTED (`ThemeProvider.storageKey`, restored pre-`runApp`, setting tile in ProfileScreen) |
 | Homepage alignment to DS | IMPLEMENTED (`home*` palette tokens, theme font, `VPUserAvatar` avatars) |
-| Dead component cleanup | DONE (VPLoadingButton, VPLoadingOverlay, VPMiniAvatar, PartnerUserTile, PartnerRequestTile, onlineIndicator, VPSegmentedControl and VPCircleButton are no longer part of the system) |
+| Dead component cleanup | `VPLoadingButton`, `VPLoadingOverlay`, `VPMiniAvatar`, `PartnerUserTile`, `PartnerRequestTile`, `onlineIndicator`, `VPSegmentedControl` and `VPCircleButton` are not part of the system |
 | Unified bottom sheet | IMPLEMENTED (`VPSheet` in 3 call sites) |
 | Color/radius tokenization | IMPLEMENTED for colors (`app_palette.dart` is the only `Colors.*`/`Color(0x…)` site) and radii (`AppRadius`); spacing migration partial |
 

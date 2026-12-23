@@ -64,8 +64,6 @@ When running multiple backend instances (e.g. horizontal scaling, round-robin lo
 
 ---
 
-> **Removed 2026-10-09 (`3145a9a`):** the AI token quota manager (`quotaService.js`) and circuit breaker (`circuitBreaker.js`) were deleted with the AI stack. They are no longer in-memory mechanisms of this backend.
-
 ---
 
 ## Summary Matrix of In-Memory State Mechanisms
@@ -79,9 +77,9 @@ When running multiple backend instances (e.g. horizontal scaling, round-robin lo
 
 ---
 
-## Recommended Remediation Architecture
+## Multi-Instance Reference Architecture
 
-> **Decision:** no shared store (Redis/KeyDB) is adopted. The backend runs as a single instance, so the per-process mechanisms below are accepted constraints rather than defects. This section is retained as the reference design that horizontal scaling would require — it is not an active work item.
+> The backend runs as a single instance, so the per-process mechanisms above are accepted constraints. This section documents the design horizontal scaling would require.
 
 To make the backend multi-instance ready, safe for horizontal scaling, and resilient against process crashes:
 
@@ -89,4 +87,4 @@ To make the backend multi-instance ready, safe for horizontal scaling, and resil
    - Replace in-memory `Map` structures in `rateLimit.js`, `authRisk.service.js`, and `idempotencyStore.js` with an external distributed key-value store (e.g. Redis / Upstash Redis / Valkey).
    - Use atomic operations (`INCRBY`, `EXPIRE`, `SETNX`) for rate limiting.
 
-2. **Atomic Nonce Reservation** (**implemented 2026-10-11 — no shared store needed**): `nonceStore.js` inserts into `request_nonces` first and treats the DB `UNIQUE (nonce)` violation (`23505`) as a replay, so the atomicity no longer depends on the memory check.
+2. **Atomic Nonce Reservation** (no shared store needed): `nonceStore.js` inserts into `request_nonces` first and treats the DB `UNIQUE (nonce)` violation (`23505`) as a replay, so atomicity does not depend on the memory check.

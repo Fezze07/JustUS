@@ -260,7 +260,7 @@ DriveScreen context menu → DriveState.deleteItem(id) (optimistic removal + cac
 
 ### 15 MB Size Limit (intended behavior)
 
-The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source files**, evaluated **BEFORE compression** as a fast-fail guard on the client ([media_service.dart:54](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L54)). This is intended behavior, not a defect (todo 5.4):
+The 15 MB limit (`15 * 1024 * 1024` bytes) is a deliberate hard cap on **source files**, evaluated **BEFORE compression** as a fast-fail guard on the client ([media_service.dart:54](file:///f:/JustUS/Flutter/lib/core/media/media_service.dart#L54)). This is intended behavior:
 
 - **Client Guard**: `CompressionService.isWithinSizeLimit(file)` rejects any original file larger than 15 MB immediately, before any compression work is started. Files at or under the cap are then compressed (~80% quality JPEG / medium H.264) so the payload that actually reaches R2 is typically far smaller.
 - **Backend Check**: The backend additionally validates the size sent at presign against `env.maxUploadBytes` (15 MB) in `r2.service.js`. That size is the **post-compression** `finalSize`, so the R2 upload itself never exceeds the cap.
@@ -550,18 +550,13 @@ Profile picture uploads share the underlying R2 storage pipeline with the Shared
 
 ---
 
-## Discovered Bugs, Defects, and Storage Inconsistencies
+## Media Display Notes
 
-During reverse-engineering analysis, the following technical findings were identified:
+### Audio and PDF uploads render static type icons in the grid
 
-### 1. INFORMATION: Audio and PDF uploads exposed; grid renders static type icons
-
-* **WHAT**: The drive bottom sheet now exposes "Audio" and "Document (PDF)" pickers via `file_picker`, so audio/PDF files can be uploaded through the same R2 presigned flow. `MediaService` treats `MediaType.audio`/`MediaType.file` as already-compressed (no re-compression). In the grid, audio and PDF items render static icons (`Icons.audiotrack` / `Icons.picture_as_pdf`) and never download the payload; the actual payload is only loaded in `DriveItemScreen` (audio is playable with `audioplayers`, PDFs are rendered in-app with `pdfx`, with page swiping, pinch zoom and loading/invalid-document/download-error states).
-* **WHERE**: [media_picker_service.dart:92-119](file:///f:/JustUS/Flutter/lib/shared/utils/ui/media_picker_service.dart#L92-L119), [drive_screen.dart:331-361](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart#L331-L361), [drive_grid_item.dart:70-121](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_grid_item.dart#L70-L121)
-* **WHY**: Gallery tiles deliberately avoid downloading non-image payloads; a dedicated preview would need a generated waveform or PDF thumbnail.
-* **WHEN**: Browsing the grid after uploading audio or a PDF.
-* **IMPACT**: Audio/PDF items consume a grid cell with a type icon; acceptable for a media gallery, but a dedicated tile (e.g. waveform/PDF preview) would better signal the type.
-* **CONFIDENCE**: **HIGH**
+* **Behavior**: The drive bottom sheet exposes "Audio" and "Document (PDF)" pickers via `file_picker`, so audio/PDF files upload through the same R2 presigned flow. `MediaService` treats `MediaType.audio`/`MediaType.file` as already-compressed (no re-compression). In the grid, audio and PDF items render static icons (`Icons.audiotrack` / `Icons.picture_as_pdf`) and never download the payload; the actual payload is loaded only in `DriveItemScreen` (audio plays with `audioplayers`, PDFs render in-app with `pdfx`, with page swiping, pinch zoom and loading/invalid-document/download-error states).
+* **Code**: [media_picker_service.dart:92-119](file:///f:/JustUS/Flutter/lib/shared/utils/ui/media_picker_service.dart#L92-L119), [drive_screen.dart:331-361](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart#L331-L361), [drive_grid_item.dart:70-121](file:///f:/JustUS/Flutter/lib/features/drive/widgets/drive_grid_item.dart#L70-L121)
+* **Design**: Gallery tiles avoid downloading non-image payloads; a dedicated tile (waveform/PDF preview) would need generated thumbnails.
 
 ---
 
@@ -572,7 +567,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Camera / Gallery / Video / Audio / PDF Bottom Sheet | **IMPLEMENTED** | `MediaPickerService`: `image_picker` (camera/gallery/video) + `file_picker` (audio/PDF) |
 | Image Upload & Compression | **IMPLEMENTED** | `FlutterImageCompress` (~80% quality JPEG) |
 | Video Upload & Compression | **IMPLEMENTED** | `LightCompressor` (`VideoQuality.medium`) |
-| Audio & Document Upload API | **IMPLEMENTED** | Supported in `MediaService` & Backend API; now reachable from the bottom sheet via `file_picker` |
+| Audio & Document Upload API | **IMPLEMENTED** | Supported in `MediaService` & Backend API; reachable from the bottom sheet via `file_picker` |
 | Idempotent Upload Completion | **IMPLEMENTED** | `media_complete_drive_upload` atomically upserts `drive_items` on UNIQUE `name` and enqueues one idempotent `driveItemAdded` outbox job (`drive_item_added:<item_id>`), so timeout retries never duplicate the item or notification |
 | Client Drive Writes Denied | **IMPLEMENTED** | `drive_items` is `SELECT`-only for `authenticated`; client roles hold no INSERT/UPDATE/DELETE/TRUNCATE grant. Upload completion and deletion stay on the signed backend routes (`service_role`), and the reaction-cursor trigger is `SECURITY DEFINER` so reactions still move `updated_at` |
 | Cloudflare R2 Presigned PUT URLs | **IMPLEMENTED** | S3 `PutObjectCommand` (300s lifetime) |
@@ -605,7 +600,7 @@ During reverse-engineering analysis, the following technical findings were ident
 | Emoji Reactions Subsystem | **IMPLEMENTED** | `public.drive_item_reactions` + `emoji_get_or_create` |
 | Profile Picture Upload | **IMPLEMENTED** | Custom R2 folder `profile/` + `user_profiles` update; backend accepts only `type: "image"` with a supported image MIME type at both presign and completion, rejecting other types/MIME types with `API-VALIDATION-001` |
 | R2 Storage Deletion Cleanup | **IMPLEMENTED** | Soft deletion keeps the row, favorites/reactions and the R2 object/thumbnail for the 90-day recovery period; `retentionJob.sweepExpiredDriveTombstones` then deletes the original/thumbnail (only for keys under the item's `uploads/{partnershipId}/` prefix) and the row, re-asserting `id` + `deleted_at`, and keeps the tombstone on any R2/DB failure for retry. Wipe purges the accepted `uploads/{partnershipId}/` prefix plus member `profile/{userId}/` prefixes, and the orphan safety net stays on `retentionJob.sweepStaleOrphanObjects` (24 h) |
-| Failed Upload-Completion Orphan Cleanup | **IMPLEMENTED** | PUT-to-R2-then-`/complete-upload` interruption (`media_service.dart`) leaves an object for ≤24 h; `retentionJob.sweepStaleOrphanObjects` (6-hour cadence, `ORPHAN_MAX_AGE_MS` 24 h, `uploads/` + `profile/` prefixes vs `drive_items.name` / `user_profiles.profile_pic_url`) reclaims it — no permanent orphan accumulation (todo 5.3) |
-| 15 MB Upload Size Cap | **IMPLEMENTED** | Deliberate 15 MB hard cap on source files: client fast-fail pre-compression (`CompressionService.isWithinSizeLimit`, media_service.dart:54) + backend presign validation on the post-compression `size` (`env.maxUploadBytes`) — intended behavior (todo 5.4), not a defect |
+| Failed Upload-Completion Orphan Cleanup | **IMPLEMENTED** | PUT-to-R2-then-`/complete-upload` interruption (`media_service.dart`) leaves an object for ≤24 h; `retentionJob.sweepStaleOrphanObjects` (6-hour cadence, `ORPHAN_MAX_AGE_MS` 24 h, `uploads/` + `profile/` prefixes vs `drive_items.name` / `user_profiles.profile_pic_url`) reclaims it - no permanent orphan accumulation |
+| 15 MB Upload Size Cap | **IMPLEMENTED** | Deliberate 15 MB hard cap on source files: client fast-fail pre-compression (`CompressionService.isWithinSizeLimit`, media_service.dart:54) + backend presign validation on the post-compression `size` (`env.maxUploadBytes`) - intended behavior |
 | Media Thumbnail Generation | **IMPLEMENTED** | Client-side ≤320 px JPEG (`CompressionService.createThumbnail`, `FlutterImageCompress`) generated at upload for image and video drive items (videos extract their first frame with `LightCompressor.getVideoThumbnail` first), stored as a `*_thumb.jpg` object in R2 (presigned in the same batch request, best-effort) with its key in `drive_items.metadata.thumbnail` (JSONB); grid + favorites render `DriveItem.contentThumb` and show a type placeholder when it is missing — never the full-size object. Tap loads the full file |
 | Video / Audio / PDF Picker Buttons in UI | **IMPLEMENTED** | Video via `image_picker.pickVideo`; audio/PDF via `file_picker` |

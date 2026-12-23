@@ -8,15 +8,17 @@ All findings are backed by empirical code search and file analysis across the No
 
 ---
 
-## Findings Matrix Summary
+## Audit Summary
 
-No open findings. All issues recorded in this audit have been resolved; the item-by-item status lives in `todo.md` (Phase 7 — Dead code & docs hygiene).
+No findings; the current codebase has no known dead-code or outdated-documentation items in scope.
 
 ---
 
-## Resolved Items
+## Current Repository Facts
 
-| Item | Resolution |
-| :--- | :--- |
-
-While refreshing `README.md`, the same pass corrected other claims that had drifted from the code: repository-root env file resolution (`.env` / `.env.test` / `JUSTUS_ENV_FILE`) plus the variables that have no code default, the real test entry point (`npm run validate` → `scripts/test-all.sh`; the mock-AI server and Docker Compose file listed at the time were later deleted), Node/Flutter version constraints from `pubspec.yaml` and the ESLint/Jest toolchain, audio & PDF support in the shared drive, the tokenized light/dark theming and it/en localization, the backend/Flutter directory layout including `supabase/schemas/**`, and the Turnstile flow (Managed widget in the app, validated by Supabase Auth — the Node backend never verifies tokens, per `todo.md` 2.4).
+- Repository-root env file resolution (`.env` / `.env.test` / `JUSTUS_ENV_FILE`) plus the variables that have no code default.
+- Test entry point: `npm run validate` → `scripts/test-all.sh` (no mock-AI server or Docker Compose file).
+- Node/Flutter version constraints from `pubspec.yaml` and the ESLint/Jest toolchain.
+- Shared drive supports audio and PDF files; theming is tokenized light/dark and localization is it/en.
+- Directory layout is `Backend/` + `Flutter/` + `supabase/schemas/**`.
+- Turnstile flow: Managed widget in the app, validated by Supabase Auth — the Node backend never verifies tokens.

@@ -4,7 +4,7 @@
 
 This audit evaluates all email-related declarations, capabilities, endpoints, templates, and dispatch mechanisms in the JustUS codebase across the Flutter client, Node.js Express backend, and Supabase database infrastructure.
 
-### Core Finding
+### Summary
 
 **The Node.js backend sends two kinds of email: Auth emails through Supabase Auth SMTP, and the partner invite through the Resend HTTP API (no mailer SDK).**
 
@@ -94,9 +94,9 @@ This audit evaluates all email-related declarations, capabilities, endpoints, te
 
 ---
 
-## Architectural Findings & Recommendations
+## Email Architecture & Constraints
 
-1. **Two Channels, One Policy (2026-10-12, invite reworked 2026-11-04)**:
+1. **Two Channels, One Policy**:
    - Supabase Auth SMTP (Resend) handles Auth transactional emails (confirm sign-up, reset password, password changed, etc.). Two partner-related endpoints exist:
      - `POST /api/v1/auth/invite` (pairing request, email + 6-char code) only creates a pending `partnerships` row; the recipient already has an account and is reached in-app / by push.
      - `POST /api/v1/auth/invite-user` (account invite, email only) first rejects existing `public.users` addresses with `API-VALIDATION-002` and lookup failures with `DB-READ-001`; otherwise sends a plain Resend email and creates **no** Auth account: the invitee registers autonomously with password + confirmation email.

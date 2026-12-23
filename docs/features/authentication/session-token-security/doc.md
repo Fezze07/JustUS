@@ -354,15 +354,15 @@ Signature = HMAC-SHA256(bindingSecret, CanonicalString)
 
 ---
 
-## Potential Bugs and Inconsistencies
+## Known Limitations
 
-None currently identified.
+- The device fingerprint is persisted only in `FlutterSecureStorage` and is re-created if app data is cleared or the app is reinstalled; see § Edge Cases.
 
 ---
 
 ## Edge Cases
 
-1. **Device Fingerprint Loss**: The fingerprint lives in `FlutterSecureStorage` and deliberately **survives logout** — `StorageService.clearAll()` (`:453`) re-persists `_keyDeviceFingerprint` after `_secureStorage.deleteAll()`, so a logout/login cycle keeps the same `X-Device-Fingerprint` and never resets the backend strike key or session binding (F-SC1). It regenerates only when app data is cleared or the app is reinstalled; subsequent API calls then send a new `X-Device-Fingerprint`, triggering `AUTH_FAIL_006` ("Device binding mismatch") and forcing the user to log in again.
+1. **Device Fingerprint Loss**: The fingerprint lives in `FlutterSecureStorage` and deliberately **survives logout** — `StorageService.clearAll()` (`:453`) re-persists `_keyDeviceFingerprint` after `_secureStorage.deleteAll()`, so a logout/login cycle keeps the same `X-Device-Fingerprint` and never resets the backend strike key or session binding. It regenerates only when app data is cleared or the app is reinstalled; subsequent API calls then send a new `X-Device-Fingerprint`, triggering `AUTH_FAIL_006` ("Device binding mismatch") and forcing the user to log in again.
 2. **IP Address Mobility**: Moving between cellular and Wi-Fi does not affect the binding: only the device fingerprint is compared, and `ipToSoftRange()` is not used by the session-binding check.
 
 ---

@@ -152,16 +152,10 @@ The workflow only manages Sentry metadata: it does not SSH into the server, run 
 
 ---
 
-## Discovered Vulnerabilities, Inconsistencies & Defective Patterns
+## Client Error Handling Notes
 
-### 1. BUG: In-Memory Provider Contamination & Swallowed Exceptions in the Auth Flow
-- **Finding**: In `AuthState.login()` and `AuthState.init()`, certain secondary fetch failures (such as partner details or FCM device token updates) are swallowed without rethrowing or notifying the UI. The partner fetch is still wrapped in a silent `catch (_)` in `AuthState.login()`, and `InstallationRegistrar.register()` logs its failures without surfacing them.
-- **Impact**: Secondary failures leave `AuthState` in a partially populated state without alerting the user.
-- **Confidence**: **HIGH**
-
-### 2. BUG: UI Thread Crash Risk on Overlay Snackbar Placement
-- **Finding**: In [`error_handler.dart:158-167`](file:///f:/JustUS/Flutter/lib/core/error_handling/error_handler.dart#L158-L167), `_showSnackBar()` checks `SchedulerBinding.instance.schedulerPhase` to defer execution if triggered during build/layout. However, `handleGlobal` calls `WidgetsBinding.instance.addPostFrameCallback`, but if an exception occurs inside a build method, `handle` called directly from UI widgets can attempt to manipulate `Overlay` state if `context` is stale.
-- **Confidence**: **MEDIUM**
+- `AuthState.login()` performs the partner fetch and partnership sync after the session is established; a failure in that step is discarded by an empty `catch (_)` (`Flutter/lib/features/auth/auth_state.dart:282-285`). `InstallationRegistrar.register()` is best-effort and logs its failures without surfacing them.
+- `ErrorHandler.handle()` resolves the supplied context (falling back to `navigatorKey.currentContext`) and dispatches the snackbar/dialog immediately; `handleGlobal()` defers through a post-frame callback and checks `ctx.mounted`, while `showSnackBar` defers when called during build/layout and the dialogs check `context.mounted`.
 
 ---
 

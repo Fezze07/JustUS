@@ -1,6 +1,6 @@
 # Media Delete & Tombstone Retention Audit
 
-Scope: the drive-item deletion path (`POST /api/v1/media/delete`), its soft-delete/tombstone lifecycle, the 90-day permanent purge, and the R2 orphan safety net. Closed history: `docs/fixing-phase-log.md` § Item index, items 41.1–41.11.
+Scope: the drive-item deletion path (`POST /api/v1/media/delete`), its soft-delete/tombstone lifecycle, the 90-day permanent purge, and the R2 orphan safety net.
 
 ## Current Implementation
 
@@ -44,14 +44,7 @@ Client idempotency: `DriveRepository.deleteDriveItem` maps a `DB-NOT-FOUND-001` 
 - Incomplete multipart uploads remain handled by `sweepStaleMultipartUploads()` (48 h).
 - Backend helpers exposed through `all_imports.js`: `listObjects`, `deleteObjects`, `listObjectKeys`.
 
-## Findings
+## Behavior Notes
 
-The following item is intentionally retained — it is a low-severity observation, not a bug in the delete path:
-
-- **F-5. Delete shares the media rate-limit bucket with uploads** — `POST /media/delete` uses the same `mediaRateLimit` (ipMax 60 / userMax 40 per window) as `upload-urls` + `complete` (media.routes.js:25-30, 66-76). A bulk-delete pass burns the same allowance as uploads. Kept as-is for consistency with the other media routes.
-
-Optimistic delete still restores the item locally on a genuine network error when the server state is unknown; an idempotent retry and the next refresh reconcile it.
-
----
-
-**Tracking**: `todo.md` Phase 41 (status tracked only there, per the project's documentation rules in `.agents/skills/fix-workflow/SKILL.md`).
+- **Delete shares the media rate-limit bucket with uploads** — `POST /media/delete` uses the same `mediaRateLimit` (ipMax 60 / userMax 40 per window) as `upload-urls` + `complete` (media.routes.js:25-30, 66-76). A bulk-delete pass burns the same allowance as uploads; this is consistent with the other media routes.
+- Optimistic delete restores the item locally on a genuine network error when the server state is unknown; an idempotent retry and the next refresh reconcile it.

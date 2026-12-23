@@ -8,7 +8,7 @@ This audit evaluates the JustUS repository for accidentally committed secrets, h
 
 ## Executive Summary
 
-| Category | Finding Summary | Risk Level |
+| Category | Summary | Risk Level |
 | :--- | :--- | :--- |
 | **Firebase Web/Mobile API Keys in Git** | `firebase_options.dart`, `google_services.json`, and `GoogleService-Info.plist` contain live Firebase Client API Keys tracked in Git | **MEDIUM** (Client Keys) |
 | **Git Tracking Controls** | `.gitignore` properly excludes `.env`, `.env.*` (except `.env.example` and `.env.test`), `secrets/`, and `*.key`/`*.pem` | **LOW / PASS** |
@@ -16,7 +16,7 @@ This audit evaluates the JustUS repository for accidentally committed secrets, h
 
 ---
 
-## Detailed Secret Findings & Exposure Analysis
+## Secret Exposure Analysis
 
 ### 1. Root `.env` Credentials
 
@@ -60,7 +60,7 @@ This audit evaluates the JustUS repository for accidentally committed secrets, h
 * **File**: [`.env.test`](file:///f:/JustUS/.env.test)
 * **Type of Secret**: Mock/Test environment variables (`SUPABASE_SERVICE_ROLE_KEY=test-service-role-key`, `R2_SECRET_ACCESS_KEY=test-secret-key`).
 * **Appears Live**: **NO** (Contains dummy mock strings).
-* **Tracked by Git**: **YES** (tracked since 13.1; explicitly re-allowed by `!.env.test` after the `.env.*` rule, and contains only dummy placeholders).
+* **Tracked by Git**: **YES** (explicitly re-allowed by `!.env.test` after the `.env.*` rule; contains only dummy placeholders).
 * **Exposure Impact**: None (Mock data).
 * **Recommended Remediation**: Maintain `.env.test` with non-sensitive dummy placeholders only.
 
@@ -123,7 +123,7 @@ key.properties
 
 ---
 
-## Summary Table of Audit Findings
+## Secret Exposure Summary
 
 | File Path | Secret Type | Live? | Git Tracked? | Exposure Impact | Recommended Remediation |
 | :--- | :--- | :--- | :--- | :--- | :--- |

@@ -82,9 +82,9 @@ The Violet-Punk primitives live in [vp_widgets.dart](file:///f:/JustUS/Flutter/l
 
 ---
 
-## 4. Findings & Architectural Inconsistencies
+## 4. Architectural Notes
 
-*No active findings.*
+- Theme selection is centralized through `ThemeProvider` and `context.palette`; light/dark selectors live on `PersonalOnboardingScreen` and `ProfileScreen`.
 
 ---
 

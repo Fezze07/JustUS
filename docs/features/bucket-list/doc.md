@@ -36,8 +36,8 @@ Source: `Flutter/lib/features/bucket_list/bucket_models.dart`
 Fields: `id (int)`, `text (String)`, `done (bool)`, `createdAt (String ISO)`, `category (String)`, `partnershipId (int?)`.
 
 - `done` decoded from `bool | int`.
-- `category` defaults to `BucketCategory.all` (`'all'`) if absent, so null DB categories render through the "all" filter chip instead of the stale `'Tutti'` string (F-BL2 resolved).
-- `partnershipId` nullable; populated from the fetch SELECT (`partnership_id` is now included, F-BL4 resolved).
+- `category` defaults to `BucketCategory.all` (`'all'`) if absent, so null DB categories render through the "all" filter chip instead of the stale `'Tutti'` string.
+- `partnershipId` nullable; populated from the fetch SELECT (`partnership_id` is included).
 
 ---
 
@@ -65,7 +65,7 @@ Six compile-time constants:
 | Flutter UI | Add-dialog only exposes 6 chips; no free-text category input |
 | Flutter Repository | `addBucketItem` omits `category` key from INSERT if null or empty |
 | Backend (Node.js) | NOT IMPLEMENTED — no bucket_items routes exist |
-| Database | CHECK constraint `bucket_items_category_check` — allows NULL or the 7 bucket categories (F-BL3 resolved, applied to remote) |
+| Database | CHECK constraint `bucket_items_category_check` — allows NULL or the 7 bucket categories |
 
 Direct Supabase API access can store the 7 categories or NULL only; arbitrary strings are rejected.
 
@@ -149,7 +149,7 @@ Source: `supabase-policies/SKILL.md`
 
 `bucket_items` → ALL operations restricted to members of the owning partnership. Policy enforced server-side via `partnership_id` membership check.
 
-UPDATE and DELETE in `bucket_repository.dart` additionally filter by `partnership_id` (`withPartnership` + `.match`), so cross-partnership modification is blocked client-side as well as by RLS (F-BL7 resolved).
+UPDATE and DELETE in `bucket_repository.dart` additionally filter by `partnership_id` (`withPartnership` + `.match`), so cross-partnership modification is blocked client-side as well as by RLS.
 
 ---
 
@@ -173,7 +173,7 @@ Subscribed via shared channel `justus-sync-<userId>-<generation>`:
 `BucketRealtimeHandler.handle` applies in order:
 
 1. `RealtimeSyncSession.suppressProcessing` flag — drops event if true (auth transitions).
-2. `RealtimeSyncSession.isPartnershipRecord(payload)` — strict match between row `partnership_id` and the session `partnershipId`; fails outright when the session has no partnership (F-RT9 resolved). Sparse DELETE payloads (default `REPLICA IDENTITY` → only the PK is delivered) are the sole exemption, still governed by `_knownIds` dedup + RLS (F-BL8 resolved).
+2. `RealtimeSyncSession.isPartnershipRecord(payload)` — strict match between row `partnership_id` and the session `partnershipId`; fails outright when the session has no partnership. Sparse DELETE payloads (default `REPLICA IDENTITY` → only the PK is delivered) are the sole exemption, still governed by `_knownIds` dedup + RLS.
 3. `RealtimeSyncSession.markSeen(payload)` — dedup by `(table, eventType, id, commitTimestamp)` key; ring-buffer of 80 entries.
 
 ### 6.2 Dispatch
@@ -322,13 +322,7 @@ After 3+ consecutive Realtime failures, polling fallback activates (`RealtimeSyn
 
 ---
 
-## 14. Findings
-
-All F-BL audit findings are resolved — F-BL1 (dead `BucketItemTile`, deleted), F-BL2 (category fallback), F-BL3 (DB CHECK constraint), F-BL4 (SELECT populated), F-BL5/F-BL6 (cursor + updated_at trigger, 4.3), F-BL7 (modify scope), F-BL8 (filter strictness). See the Implementation Status summary.
-
----
-
-## 15. Implementation Status Summary
+## 14. Implementation Status Summary
 
 | Area | Status |
 |---|---|

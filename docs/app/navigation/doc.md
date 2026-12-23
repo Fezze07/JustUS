@@ -155,7 +155,7 @@ Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _
 - `_currentIndex` (0-6) + `TabIndexNotifier` + `Set<int> _builtPages = {0}`. The optional `initialTab` parameter (default 0, supplied by the `/main` route argument) seeds `_currentIndex`, `_tabNotifier.index` and `_builtPages` so a requested destination tab is built immediately.
 - `switchToTab(int index)` (line 18): marks built, notifies notifier, setState. Used by content screens via `MainShell.of(context)?.switchToTab`.
 - Build: `Stack[ Padding(bottom:110) > IndexedStack(index:_currentIndex, children: List.generate(7,...)), Positioned HomeBottomNav ]`.
-- Tab mapping (line 24-34): 0 Homepage (const, no notifier), 1 Game, 2 Mood, 3 BucketList, 4 Drive, 5 Favorites (each `TabScreen(tabIndex, tabNotifier)`), 6 Profile (const, no notifier).
+- Tab mapping (line 124-134): 0 Homepage, 1 Game, 2 Mood, 3 BucketList, 4 Drive, 5 Favorites (each `TabScreen(tabIndex, tabNotifier)`), 6 Profile (`const ProfileScreen()`).
 - **System back**: no `PopScope`/`PopScope` handling. `MainShell` is the root route after `pushReplacementNamed`, so Android back at tab 0 exits the app; at other tabs, back **switches nothing** (the OS back is not wired to tab switching, unlike typical bottom-nav apps).
 
 ---
@@ -170,10 +170,10 @@ Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _
 
 ## Lazy tab loading
 
-- **Widget / data laziness**: `_builtPages` starts `{0}` (or `{initialTab}` when `/main` is opened on a requested tab); a tab's widget subtree is only materialized (and its state's `initState`/`loadData` run) the first time it is selected. `TabScreenMixin` (tab_screen.dart) loads on first activation AND on every **switch-back** (`_onTabChanged` sets `_dataLoadedOnce=false`), so returning tabs refresh - except Homepage(0) and Profile(6), which **do not use the mixin**:
-  - `HomepageScreen.initState` post-frame fires `_loadData()` once (homepage_screen.dart:50-56); it never reloads on switch-back (stale data - covered in Findings).
-  - `ProfileScreen` runs its own post-frame `loadProfile()` (profile_screen.dart:31-34), no switch-back reload.
-- **State is NOT lazy**: all 11 feature states are created eagerly in `MultiProvider` at startup (main.dart:96-111), each instantiating repositories and `http.Client`s. Lazy tab wiring only defers data fetching.
+- **Widget / data laziness**: `_builtPages` starts `{0}` (or `{initialTab}` when `/main` is opened on a requested tab); a tab's widget subtree is only materialized (and its state's `initState`/`loadData` run) the first time it is selected. `TabScreenMixin` (tab_screen.dart) loads on first activation AND on every **switch-back** (`_onTabChanged` sets `_dataLoadedOnce=false`), so returning tabs refresh. Six tabs use `TabScreen`/`TabScreenMixin`: Homepage, Game, Mood, Bucket, Drive and Favorites; Profile(6) does not:
+  - `HomepageScreen` extends `TabScreen` and uses `TabScreenMixin`; each activation runs `_loadData()`, which `Future.wait`s `HomepageState.init()`, `MoodState.initHome()`, `ProfileState.loadProfile()` and `BucketState.init()` (homepage_screen.dart:50-69).
+  - `ProfileScreen` is a plain `StatefulWidget` (profile_screen.dart:17-25); its `initState` post-frame runs `loadProfile()`, `_loadAppVersion()` and `_loadNotificationSettings()` once (profile_screen.dart:57-66), and it has no switch-back reload.
+- **State is NOT lazy**: all 11 providers (including the seven feature states) are wired in `MultiProvider` (main.dart:144-163), and `RealtimeSyncScope` reads every feature state at startup (realtime_sync_scope.dart:72-84), creating the states, repositories and their default `ApiService`/`http.Client` instances even for tabs never opened. Lazy tab wiring only defers widget construction and data fetching.
 - Profile lives in exactly one place: `ProfileScreen` is the resident `Tab 6` inside `MainShell` (main_shell.dart:122); the home menu reaches it via `MainShell.of(context)?.switchToTab(6)` (homepage_screen.dart:160), not a second route. Both `HomepageScreen` and `ProfileScreen` call `ProfileState.loadProfile()` on startup; `ProfileState` coalesces concurrent loads (one cache read + fetch shared, every caller awaits the same result), so the double call leaves both screens with a populated state.
 
 ---
@@ -294,10 +294,6 @@ There is no `NavigationService` and no router. The resolver explicitly fetches p
 
 ---
 
-## Findings
-
----
-
 ## Implementation status
 
 | Component | Status |
@@ -317,7 +313,7 @@ There is no `NavigationService` and no router. The resolver explicitly fetches p
 | Wipe navigation | IMPLEMENTED (stays in shell) |
 | Password-change navigation | IMPLEMENTED |
 | Lazy tab building | IMPLEMENTED (widgets) |
-| Tab switch-back reload | IMPLEMENTED (all tabs including `HomepageScreen` use `TabScreenMixin`) |
+| Tab switch-back reload | IMPLEMENTED (six tabs use `TabScreenMixin` — Homepage, Game, Mood, Bucket, Drive, Favorites; `ProfileScreen` loads once in `initState` and refreshes via realtime/pull-to-refresh) |
 | Onboarding success navigation | IMPLEMENTED (`/onboarding/complete` shows `OnboardingCompleteScreen`; its three action cards open `MainShell` tabs 4/2/0) |
 | Onboarding routes | IMPLEMENTED (`AppRoutes.onboardingProfile` -> `PersonalOnboardingScreen`, `onboardingCouple` -> `CoupleOnboardingScreen`, `onboardingComplete` -> `OnboardingCompleteScreen`) |
 | MainShell entry guard | IMPLEMENTED (`MainShellEntryGuard` wraps `/main`, reuses `AuthNavigationUtils`, redirects incomplete onboarding, falls back without onboarding on errors, and avoids loops) |

@@ -33,7 +33,7 @@ The exact execution order of middleware in the application pipeline is determine
 ```
 
 > [!IMPORTANT]
-> **Key Finding on Order**: Input Sanitization runs **before** Authentication, Rate Limiting, and HMAC Request Signing, but it only rewrites the parsed `req.body` / `req.params` / `req.query` objects. HMAC verification hashes the raw request bytes captured by `express.json({ verify })`, so the client's signature is checked against what it actually sent while route handlers still receive the sanitized body.
+> **Request-order note**: Input Sanitization runs **before** Authentication, Rate Limiting, and HMAC Request Signing, but it only rewrites the parsed `req.body` / `req.params` / `req.query` objects. HMAC verification hashes the raw request bytes captured by `express.json({ verify })`, so the client's signature is checked against what it actually sent while route handlers still receive the sanitized body.
 
 ---
 

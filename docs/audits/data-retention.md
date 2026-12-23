@@ -1,19 +1,19 @@
-# Data Retention Mechanisms & Policy Discrepancy Audit
+# Data Retention Mechanisms & Policy Audit
 
 ## Executive Summary
 
 This audit evaluates all automated data retention and cleanup mechanisms across the JustUS platform (Node.js backend, PostgreSQL / Supabase, Cloudflare R2 storage, and Flutter client caches).
 
-It specifically resolves the reported discrepancy between PostgreSQL log retention (30 days) and Node.js backend retention (90 days).
+It covers the aligned 90-day log retention shared by the Node.js backend sweep and the PostgreSQL `logs_cleanup` function.
 
 ---
 
-## Data Retention Policy & Discrepancy Matrix
+## Data Retention Policy Matrix
 
 | Component | Target Artifact / Table | Scheduled Trigger / Interval | Retention Policy | Active Status | Conflict / Discrepancy |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Node.js Log Sweep** | `logs_security_events`<br>`logs_api_access`<br>`logs_api_errors`<br>`logs_auth_failures`<br>`logs_notifications` | Daily via `retentionJob.js` (`sweepOldLogs`) | **90 days** (`LOG_RETENTION_DAYS`) | **ACTIVE** | None |
-| **PostgreSQL `logs_cleanup(p_days)`** | `logs_api_access`<br>`logs_api_errors`<br>`logs_security_events`<br>`logs_auth_failures`<br>`logs_notifications` | Stored procedure (`logs_cleanup.sql`), not cron-scheduled | **90 days default** (`p_days integer DEFAULT 90`; null/`< 1` rejected) | **MANUAL / INACTIVE CRON** | **NONE (Aligned 2026-09-23)** |
+| **PostgreSQL `logs_cleanup(p_days)`** | `logs_api_access`<br>`logs_api_errors`<br>`logs_security_events`<br>`logs_auth_failures`<br>`logs_notifications` | Stored procedure (`logs_cleanup.sql`), not cron-scheduled | **90 days default** (`p_days integer DEFAULT 90`; null/`< 1` rejected) | **MANUAL / INACTIVE CRON** | **NONE (aligned)** |
 | **Node.js Nonce Sweep** | `request_nonces` | Every 6h via `retentionJob.js` (`sweepExpiredNonces`) | Expired timestamp (`lt("expires_at", now)`) | **ACTIVE** | None |
 | **Node.js In-Memory Nonce Sweep** | `consumedNonces` Map | Every 10 min via `_sweepExpiredNonces()` | Expired timestamp | **ACTIVE** | None (Dual-layer) |
 | **Node.js R2 Multipart Sweep** | Cloudflare R2 incomplete multipart uploads | Every 6h via `retentionJob.js` (`sweepStaleMultipartUploads`) | **48 hours** (`MULTIPART_MAX_AGE_MS`) | **ACTIVE** | None |
@@ -27,12 +27,12 @@ It specifically resolves the reported discrepancy between PostgreSQL log retenti
 
 ---
 
-## Detailed Investigation: 30-Day (PostgreSQL) vs 90-Day (Node) Discrepancy
+## Detailed Investigation: Log Retention Policy
 
 ### 1. PostgreSQL Function Analysis
 
 * **SQL File**: [`supabase/schemas/public/functions/logs_cleanup.sql`](file:///f:/JustUS/supabase/schemas/public/functions/logs_cleanup.sql)
-* **Defined Policy** (since 2026-09-23, todo 5.1):
+* **Defined Policy**:
   ```sql
   CREATE OR REPLACE FUNCTION public.logs_cleanup(p_days integer DEFAULT 90)
     RETURNS void
@@ -66,14 +66,11 @@ It specifically resolves the reported discrepancy between PostgreSQL log retenti
   ```
 * **Execution**: Started automatically in `index.js` on server startup via `startRetentionJobs()`. Runs every 24 hours.
 
-### 3. Resolution of Discrepancy
+### 3. Active Retention Behavior
 
-* **Which behavior is actually active?**
-  - **Node.js 90-day retention is currently ACTIVE** at runtime because `retentionJob.js` runs automatically on server initialization.
-  - The PostgreSQL `logs_cleanup()` SQL function exists in the database schema, but is **NOT actively scheduled via `pg_cron`** in code.
-* **How was the conflict resolved (2026-09-23, todo 5.1)?**
-  - The SQL function was parameterized to `logs_cleanup(p_days integer DEFAULT 90)` and aligned to the Node `LOG_RETENTION_DAYS = 90` window; NULL and `< 1` values raise an exception.
-  - A manual or `pg_cron` invocation of the SQL function now honors the **same 90-day default** as the Node job, so it can no longer silently truncate logs to 30 days.
+* **Node.js 90-day retention is ACTIVE** at runtime because `retentionJob.js` runs automatically on server initialization.
+* The PostgreSQL `logs_cleanup()` SQL function exists in the database schema, but is **NOT actively scheduled via `pg_cron`** in code.
+* The SQL function is parameterized as `logs_cleanup(p_days integer DEFAULT 90)` and shares the Node `LOG_RETENTION_DAYS = 90` window; NULL and `< 1` values raise an exception, so a manual or `pg_cron` invocation honors the same 90-day default.
 
 ---
 
@@ -84,7 +81,7 @@ It specifically resolves the reported discrepancy between PostgreSQL log retenti
 * **Current Active Mechanism**: Node.js `sweepOldLogs()` in `retentionJob.js`.
 * **Execution Schedule**: Executed once immediately on server startup, then every 24 hours via `setInterval`.
 * **Configuration**: `LOG_RETENTION_DAYS` environment variable (**REQUIRED** — no code default; env.js throws if missing/invalid).
-* **Failure Mode**: `logs_cleanup()` now defaults to the same 90-day window (`p_days integer DEFAULT 90`), so a manual/`pg_cron` invocation no longer truncates logs earlier than the backend's configured retention requirement.
+* **Failure Mode**: `logs_cleanup()` defaults to the same 90-day window (`p_days integer DEFAULT 90`), so a manual/`pg_cron` invocation honors the backend's configured retention requirement.
 
 ---
 
@@ -113,7 +110,7 @@ It specifically resolves the reported discrepancy between PostgreSQL log retenti
 * **Execution Schedule**: Runs every 6 hours (`ORPHAN_SWEEP_INTERVAL_MS`).
 * **Cutoff Period**: 24 hours (`ORPHAN_MAX_AGE_MS = 24 * 60 * 60 * 1000`).
 * **Grace Window Rationale**: A 24 h cutoff is well above the 300 s presigned-PUT lifetime, so uploads in flight (PUT done, `/complete` pending) are never swept.
-* **Effectiveness**: **ACTIVE & NECESSARY**. Acts as the safety net for aborted upload-completions (todo 5.3, done 2026-09-23) and for objects left behind by an incomplete wipe or tombstone purge; tombstone rows keep counting as references until the 90-day purge removes them, so their media is never reclaimed early, and no unbounded orphan accumulation remains.
+* **Effectiveness**: **ACTIVE & NECESSARY**. Acts as the safety net for aborted upload-completions and for objects left behind by an incomplete wipe or tombstone purge; tombstone rows keep counting as references until the 90-day purge removes them, so their media is never reclaimed early, and no unbounded orphan accumulation remains.
 
 ---
 
@@ -159,10 +156,9 @@ It specifically resolves the reported discrepancy between PostgreSQL log retenti
 
 ---
 
-## Recommended Remediation Plan
+## Log Retention Implementation
 
-1. **Unify Log Retention Standard**: ✅ DONE (2026-09-23, todo 5.1)
-   - `logs_cleanup.sql` was updated to accept an explicit retention parameter defaulting to 90 days matching `LOG_RETENTION_DAYS`:
+1. **Shared Log Retention Standard**: `logs_cleanup.sql` accepts an explicit retention parameter defaulting to 90 days matching `LOG_RETENTION_DAYS`:
      ```sql
      CREATE OR REPLACE FUNCTION public.logs_cleanup(p_days integer DEFAULT 90)
        RETURNS void
@@ -184,8 +180,8 @@ It specifically resolves the reported discrepancy between PostgreSQL log retenti
      END;
      $function$;
      ```
-   - Applied to the live remote project and verified via `pg_get_functiondef`.
+   - The function is installed on the live remote project.
 
-2. **Single Primary Driver**: ✅ DONE (2026-09-23, todo 5.1)
-   - Node.js `retentionJob.js` remains the single active retention driver (`sweepOldLogs()` daily, `LOG_RETENTION_DAYS = 90`).
-   - The PostgreSQL `logs_cleanup(p_days)` function is **not** `pg_cron`-scheduled; if it is ever invoked manually it now uses the same 90-day default, so no redundant conflicting window remains.
+2. **Single Primary Driver**:
+   - Node.js `retentionJob.js` is the single active retention driver (`sweepOldLogs()` daily, `LOG_RETENTION_DAYS = 90`).
+   - The PostgreSQL `logs_cleanup(p_days)` function is **not** `pg_cron`-scheduled; if invoked manually it uses the same 90-day default, so no redundant conflicting window remains.

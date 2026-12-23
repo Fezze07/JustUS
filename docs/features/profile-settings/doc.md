@@ -300,9 +300,9 @@ The Profile & Settings subsystem crosses all architectural layers:
 | **Supabase Auth** | `auth.users` / `auth.sessions` | **SURVIVES** | Active auth user and JWT sessions remain active. |
 | **Cloudflare R2** | Physical Storage Files (`profile/{userId}/`, plus `uploads/{partnershipId}/` and `profile/{partnerId}/` when paired) | **DELETED** | `wipeUserDataController` enumerates objects by prefix (`r2.service` `listObjectKeys` + batched `DeleteObjectsCommand`) after the DB RPC succeeds. |
 | **Local Storage** | `SharedPreferences` (App Cache) | **DELETED** | `StorageService.clearAppCache()` removes feature-cache keys (`bucket_list`, `drive_cache`, `mood_*`, etc.). |
-| **Local Storage** | `SharedPreferences` (`chk_*` checkpoints) | **DELETED** | `wipeAppData` also calls `CacheService.clearAll()` (F-SC10 resolved). |
+| **Local Storage** | `SharedPreferences` (`chk_*` checkpoints) | **DELETED** | `wipeAppData` also calls `CacheService.clearAll()`. |
 | **Local Storage** | `SharedPreferences` (`username`, `partner_display_name`) | **SURVIVES** | Deliberate — display names are a cosmetic convenience; tokens stay for an active session. |
-| **Media Cache** | `MediaCacheManager` (on-disk files) | **DELETED** | `wipeAppData` calls `MediaCacheService().clear()` (F-SC11 resolved). |
+| **Media Cache** | `MediaCacheManager` (on-disk files) | **DELETED** | `wipeAppData` calls `MediaCacheService().clear()`. |
 | **Secure Storage** | `FlutterSecureStorage` | **SURVIVES** | Deliberate — session identity (`user_id`, `binding_secret`, `device_fingerprint`) is kept, and the Supabase SDK's own token storage is untouched, so the session remains valid after the wipe. |
 | **Cached State** | In-Memory Providers (`GameState`, `BucketState`, `DriveState`, `MoodState`, `HomepageState`) | **CLEARED** | Explicitly cleared in UI callback (`context.read<State>().clear()`). |
 
@@ -373,9 +373,9 @@ The Profile & Settings subsystem crosses all architectural layers:
 
 ---
 
-## Known Issues & Discovered Bugs
+## Account-Wipe Behavior Notes
 
-No known bugs remain in the account-wipe flow. The R2 object cleanup and the deliberate secure-storage retention are documented above (see "Deliberate retention" under local storage, and invariant 3).
+The R2 object cleanup is best-effort and the deliberate secure-storage retention is documented above (see "Deliberate retention" under local storage, and invariant 3).
 
 ---
 
