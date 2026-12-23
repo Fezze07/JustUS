@@ -126,7 +126,7 @@ class OnboardingCompleteScreen extends StatelessWidget {
                     : baseHorizontalPadding;
                 final avatarSize = compact ? 78.0 : 94.0;
                 final sectionGap = compact ? AppSpacing.lg : AppSpacing.xl;
-                final verticalPadding = AppSpacing.lg;
+                const verticalPadding = AppSpacing.lg;
 
                 return SingleChildScrollView(
                   padding: EdgeInsets.symmetric(
