@@ -362,19 +362,28 @@ jobs:
           test -s dist/justus.apk
           notes="$(node -e 'const fs=require("fs"); process.stdout.write(JSON.parse(fs.readFileSync("release-metadata/app_version.json", "utf8")).changelog);')"
           if [ "$RELEASE_EXISTS" = "true" ]; then
-            gh release upload "$TAG" dist/justus.apk --clobber
+            gh release upload "$TAG" \
+              dist/justus.apk \
+              release-metadata/app_version.json \
+              --clobber
             gh release edit "$TAG" --title "JustUS $VERSION_NAME" --notes "$notes"
           elif [ "$TAG_ACTION" = "create" ]; then
-            gh release create "$TAG" dist/justus.apk \
+            gh release create "$TAG" \
+              dist/justus.apk \
+              release-metadata/app_version.json \
               --target "$COMMIT_SHA" \
               --title "JustUS $VERSION_NAME" \
               --notes "$notes"
           else
-            gh release create "$TAG" dist/justus.apk \
+            gh release create "$TAG" \
+              dist/justus.apk \
+              release-metadata/app_version.json \
               --verify-tag \
               --title "JustUS $VERSION_NAME" \
               --notes "$notes"
           fi
+          # Ensure the release is published, including recovered drafts.
+          gh release edit "$TAG" --draft=false
           asset_count="$(gh api "repos/$REPO/releases/tags/$TAG" --jq '[.assets[] | select(.name == "justus.apk")] | length')"
           test "$asset_count" = "1"
           asset_url="$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[] | select(.name == "justus.apk") | .browser_download_url')"
@@ -392,33 +401,82 @@ jobs:
           rm -f "$published"
           trap - EXIT
           echo "Published justus.apk at $asset_url (sha256 $published_sha256)"
-      - name: Atomically update server version metadata
+      - name: Verify published release metadata asset
         env:
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          JUSTUS_DATA_DIR: ${{ secrets.JUSTUS_DATA_DIR }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          EXPECTED_APK_URL: ${{ needs.validate.outputs.apk_url }}
         run: |
           set -euo pipefail
-          umask 077
-          key="$RUNNER_TEMP/justus_deploy_key"
-          known="$RUNNER_TEMP/justus_known_hosts"
-          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$key"
-          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > "$known"
-          chmod 600 "$key" "$known"
-          trap 'rm -f "$key" "$known"' EXIT
-          script_b64="$(base64 -w0 scripts/release/update-app-version-remote.js)"
-          remote_cmd="bash -lc \"node -e 'eval(Buffer.from(\\\"$script_b64\\\",\\\"base64\\\").toString())'\""
-          node scripts/release/release-android.js payload release-metadata/app_version.json \
-            | ssh -i "$key" -p "$SSH_PORT" \
-                -o IdentitiesOnly=yes \
-                -o BatchMode=yes \
-                -o StrictHostKeyChecking=yes \
-                -o UserKnownHostsFile="$known" \
-                -o GlobalKnownHostsFile=/dev/null \
-                "$SSH_USER@$SSH_HOST" "$remote_cmd"
-      - name: Clean temporary credentials
-        if: always()
-        run: rm -f "$RUNNER_TEMP/justus_deploy_key" "$RUNNER_TEMP/justus_known_hosts"
+          release_api="repos/$REPO/releases/tags/$TAG"
+          echo "Checking published release..."
+          release_state="$(gh api "$release_api" --jq '
+            if .draft then "draft"
+            elif .prerelease then "prerelease"
+            else "published"
+            end
+          ')"
+          test "$release_state" = "published"
+          metadata_count="$(gh api "$release_api" --jq \
+            '[.assets[] | select(.name == "app_version.json")] | length')"
+          apk_count="$(gh api "$release_api" --jq \
+            '[.assets[] | select(.name == "justus.apk")] | length')"
+          test "$metadata_count" = "1"
+          test "$apk_count" = "1"
+          metadata_url="$(gh api "$release_api" --jq \
+            '.assets[] | select(.name == "app_version.json") | .browser_download_url')"
+          apk_url="$(gh api "$release_api" --jq \
+            '.assets[] | select(.name == "justus.apk") | .browser_download_url')"
+          expected_metadata_url="https://github.com/$REPO/releases/download/$TAG/app_version.json"
+          test "$metadata_url" = "$expected_metadata_url"
+          test "$apk_url" = "$EXPECTED_APK_URL"
+          metadata_state="$(gh api "$release_api" --jq \
+            '.assets[] | select(.name == "app_version.json") | .state')"
+          apk_state="$(gh api "$release_api" --jq \
+            '.assets[] | select(.name == "justus.apk") | .state')"
+          test "$metadata_state" = "uploaded"
+          test "$apk_state" = "uploaded"
+          echo "Checking SHA-256 digests..."
+          expected_metadata_sha="$(sha256sum release-metadata/app_version.json | awk '{print $1}')"
+          expected_apk_sha="$(node -e '
+            const fs = require("fs");
+            const metadata = JSON.parse(
+              fs.readFileSync("release-metadata/app_version.json", "utf8")
+            );
+            process.stdout.write(metadata.sha256);
+          ')"
+          metadata_digest=""
+          apk_digest=""
+          for attempt in {1..10}; do
+            metadata_digest="$(gh api "$release_api" --jq \
+              '.assets[] | select(.name == "app_version.json") | .digest // ""')"
+            apk_digest="$(gh api "$release_api" --jq \
+              '.assets[] | select(.name == "justus.apk") | .digest // ""')"
+            if [[ -n "$metadata_digest" && -n "$apk_digest" ]]; then
+              break
+            fi
+            sleep 2
+          done
+          test "$metadata_digest" = "sha256:$expected_metadata_sha"
+          test "$apk_digest" = "sha256:$expected_apk_sha"
+          echo "Checking metadata asset size..."
+          expected_size="$(wc -c < release-metadata/app_version.json | tr -d '[:space:]')"
+          actual_size="$(gh api "$release_api" --jq \
+            '.assets[] | select(.name == "app_version.json") | .size')"
+          test "$actual_size" = "$expected_size"
+          echo "Downloading published metadata for final verification..."
+          published_metadata="$RUNNER_TEMP/published-app_version.json"
+          trap 'rm -f "$published_metadata"' EXIT
+          curl --fail --location --silent --show-error \
+            --output "$published_metadata" \
+            "$metadata_url"
+          downloaded_sha="$(sha256sum "$published_metadata" | awk '{print $1}')"
+          test "$downloaded_sha" = "$expected_metadata_sha"
+          cmp --silent \
+            release-metadata/app_version.json \
+            "$published_metadata"
+          echo "Published metadata verified successfully."
+          echo "Release: $TAG"
+          echo "Metadata SHA-256: $expected_metadata_sha"
+          echo "APK SHA-256: $expected_apk_sha"
