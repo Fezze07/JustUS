@@ -992,7 +992,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboarding_completeHomeDescription.
   ///
   /// In it, this message translates to:
-  /// **'Tornate alla vostra home.'**
+  /// **'Tornate alla home.'**
   String get onboarding_completeHomeDescription;
 
   /// No description provided for @drive_photoCropHint.

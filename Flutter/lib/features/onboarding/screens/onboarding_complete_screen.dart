@@ -115,20 +115,29 @@ class OnboardingCompleteScreen extends StatelessWidget {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final compact = constraints.maxWidth < 360;
-                final horizontalPadding = compact
+                final baseHorizontalPadding = compact
                     ? AppSpacing.md
                     : AppSpacing.lg;
+                final centeredHorizontalPadding =
+                    (constraints.maxWidth - 440) / 2;
+                final horizontalPadding =
+                    centeredHorizontalPadding > baseHorizontalPadding
+                    ? centeredHorizontalPadding
+                    : baseHorizontalPadding;
                 final avatarSize = compact ? 78.0 : 94.0;
                 final sectionGap = compact ? AppSpacing.lg : AppSpacing.xl;
+                final verticalPadding = AppSpacing.lg;
 
                 return SingleChildScrollView(
                   padding: EdgeInsets.symmetric(
                     horizontal: horizontalPadding,
-                    vertical: AppSpacing.lg,
+                    vertical: verticalPadding,
                   ),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 440),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight - verticalPadding * 2,
+                    ),
+                    child: IntrinsicHeight(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -182,7 +191,8 @@ class OnboardingCompleteScreen extends StatelessWidget {
                             emphasis: _ActionEmphasis.secondary,
                             onTap: () => _openTab(context, moodTabIndex),
                           ),
-                          const SizedBox(height: AppSpacing.md),
+                          SizedBox(height: sectionGap),
+                          const Spacer(),
                           _ActionCard(
                             actionKey: const ValueKey(
                               'onboarding-complete-home',

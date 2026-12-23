@@ -241,13 +241,15 @@ class ErrorHandler {
     late OverlayEntry entry;
     entry = OverlayEntry(
       builder: (context) {
-        // Calcola il bottom includendo la tastiera
-        final bottomOffset = MediaQuery.viewInsetsOf(context).bottom + 40;
+        // Uniform gap above the keyboard / system bottom inset on every screen.
+        final bottomOffset = MediaQuery.viewInsetsOf(context).bottom +
+            MediaQuery.paddingOf(context).bottom +
+            AppSpacing.xl;
 
         return Positioned(
           bottom: bottomOffset,
-          left: 16,
-          right: 16,
+          left: AppSpacing.md,
+          right: AppSpacing.md,
           child: Material(
             color: Colors.transparent,
             child: Container(
