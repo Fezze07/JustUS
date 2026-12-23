@@ -266,15 +266,6 @@ void main() {
     expect(await NotificationService().requestNotificationPermission(), isFalse);
   });
 
-  test('requestNotificationPermission returns true on desktop without prompting',
-      () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-
-    expect(await NotificationService().requestNotificationPermission(), isTrue);
-    expect(localCalls, isEmpty);
-    expect(messagingCalls, isEmpty);
-  });
-
   test(
       'ensureNotificationPermission returns true without prompting when already granted',
       () async {
@@ -329,15 +320,6 @@ void main() {
           .length,
       1,
     );
-  });
-
-  test('ensureNotificationPermission returns true on desktop without prompting',
-      () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-
-    expect(await NotificationService().ensureNotificationPermission(), isTrue);
-    expect(localCalls, isEmpty);
-    expect(messagingCalls, isEmpty);
   });
 
   test('applyNotificationToggle saves ON and syncs when permission is granted',

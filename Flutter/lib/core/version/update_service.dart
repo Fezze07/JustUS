@@ -57,8 +57,6 @@ class UpdateService {
   }
 
   Future<void> checkVersionOnStartup(BuildContext context) {
-    if (kIsWeb) return Future.value();
-
     final active = _startupCheck;
     if (active != null) return active;
 
@@ -69,7 +67,7 @@ class UpdateService {
   }
 
   Future<void> retryFailedStartupCheckOnResume(BuildContext context) {
-    if (kIsWeb || !_startupCheckRetryPending) return Future.value();
+    if (!_startupCheckRetryPending) return Future.value();
     return checkVersionOnStartup(context);
   }
 
@@ -90,7 +88,7 @@ class UpdateService {
     BuildContext context, {
     bool showNoUpdateToast = false,
   }) async {
-    if (kIsWeb || _isDialogShowing) return;
+    if (_isDialogShowing) return;
     await _startCheck(context, showNoUpdateToast: showNoUpdateToast);
   }
 

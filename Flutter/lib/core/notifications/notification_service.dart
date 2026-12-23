@@ -40,54 +40,50 @@ class NotificationService {
   Future<void> init({bool registerForegroundHandler = true}) async {
     await initLocalNotifications();
 
-    if (!kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS)) {
-      try {
-        await FirebaseMessaging.instance
-            .setForegroundNotificationPresentationOptions();
-      } catch (_) {}
+    try {
+      await FirebaseMessaging.instance
+          .setForegroundNotificationPresentationOptions();
+    } catch (_) {}
 
-      // Handle notification launch payload (N7)
-      try {
-        final launchDetails =
-            await _notifications.getNotificationAppLaunchDetails();
-        if (launchDetails != null && launchDetails.didNotificationLaunchApp) {
-          final response = launchDetails.notificationResponse;
-          if (response != null && response.payload != null) {
-            _pendingPayload = response.payload;
-            Future.delayed(const Duration(milliseconds: 500), () {
-              _onNotificationTapController.add(response.payload);
-            });
-          }
-        }
-      } catch (e) {
-        AnsiLogger.error('Failed to get launch details: $e',
-            tag: 'NotificationService');
-      }
-
-      // Handle FCM notification tap when app opened from background/terminated (F-N5)
-      try {
-        FirebaseMessaging.onMessageOpenedApp.listen((message) {
-          final payload = jsonEncode(message.data);
-          _pendingPayload = payload;
-          _onNotificationTapController.add(payload);
-        });
-
-        final initialMessage =
-            await FirebaseMessaging.instance.getInitialMessage();
-        if (initialMessage != null) {
-          final payload = jsonEncode(initialMessage.data);
-          _pendingPayload = payload;
+    // Handle notification launch payload (N7)
+    try {
+      final launchDetails =
+          await _notifications.getNotificationAppLaunchDetails();
+      if (launchDetails != null && launchDetails.didNotificationLaunchApp) {
+        final response = launchDetails.notificationResponse;
+        if (response != null && response.payload != null) {
+          _pendingPayload = response.payload;
           Future.delayed(const Duration(milliseconds: 500), () {
-            _onNotificationTapController.add(payload);
+            _onNotificationTapController.add(response.payload);
           });
         }
-      } catch (e) {
-        AnsiLogger.error(
-            'Failed to register FCM message opened app listener: $e',
-            tag: 'NotificationService');
       }
+    } catch (e) {
+      AnsiLogger.error('Failed to get launch details: $e',
+          tag: 'NotificationService');
+    }
+
+    // Handle FCM notification tap when app opened from background/terminated (F-N5)
+    try {
+      FirebaseMessaging.onMessageOpenedApp.listen((message) {
+        final payload = jsonEncode(message.data);
+        _pendingPayload = payload;
+        _onNotificationTapController.add(payload);
+      });
+
+      final initialMessage =
+          await FirebaseMessaging.instance.getInitialMessage();
+      if (initialMessage != null) {
+        final payload = jsonEncode(initialMessage.data);
+        _pendingPayload = payload;
+        Future.delayed(const Duration(milliseconds: 500), () {
+          _onNotificationTapController.add(payload);
+        });
+      }
+    } catch (e) {
+      AnsiLogger.error(
+          'Failed to register FCM message opened app listener: $e',
+          tag: 'NotificationService');
     }
 
     if (registerForegroundHandler && _foregroundSubscription == null) {
@@ -115,8 +111,6 @@ class NotificationService {
   }
 
   Future<void> initLocalNotifications({bool isBackground = false}) async {
-    if (kIsWeb) return;
-
     if (!_localInitialized) {
       const androidSettings = AndroidInitializationSettings('ic_notification');
       const darwinSettings = DarwinInitializationSettings(
@@ -124,19 +118,9 @@ class NotificationService {
         requestSoundPermission: false,
         requestBadgePermission: false,
       );
-      const linuxSettings =
-          LinuxInitializationSettings(defaultActionName: 'Open notification');
-      const windowsSettings = WindowsInitializationSettings(
-        appName: 'JustUS',
-        appUserModelId: 'com.justus.app',
-        guid: '09cd7eb2-30eb-4a5d-a8b9-c84f6ad53c8a',
-      );
       const initSettings = InitializationSettings(
         android: androidSettings,
         iOS: darwinSettings,
-        macOS: darwinSettings,
-        linux: linuxSettings,
-        windows: windowsSettings,
       );
 
       try {
@@ -182,7 +166,6 @@ class NotificationService {
 
   Future<void> showRemoteMessage(RemoteMessage message,
       {bool isBackground = false}) async {
-    if (kIsWeb) return;
     if (!await NotificationService.effectivelyEnabled()) return;
 
     if (!_localInitialized) {
@@ -333,16 +316,9 @@ class NotificationService {
       presentList: true,
       presentSound: true,
     );
-    const linuxDetails =
-        LinuxNotificationDetails(defaultActionName: 'Open notification');
-    const windowsDetails = WindowsNotificationDetails();
-
     const details = NotificationDetails(
       android: androidDetails,
       iOS: darwinDetails,
-      macOS: darwinDetails,
-      linux: linuxDetails,
-      windows: windowsDetails,
     );
 
     await _notifications.show(
@@ -355,15 +331,9 @@ class NotificationService {
   }
 
   /// Returns true only when both the in-app toggle and the OS-level
-  /// notification permission are enabled.  On platforms without FCM support
-  /// (desktop, web), only the in-app toggle is checked.
+  /// notification permission are enabled.
   static Future<bool> effectivelyEnabled() async {
     if (!await StorageService.getNotificationsEnabled()) return false;
-    if (kIsWeb ||
-        !(defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS)) {
-      return true;
-    }
     try {
       final settings =
           await FirebaseMessaging.instance.getNotificationSettings();
@@ -376,12 +346,6 @@ class NotificationService {
   }
 
   Future<bool> requestNotificationPermission() async {
-    if (!(kIsWeb ||
-        defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS)) {
-      return true;
-    }
-
     try {
       final settings =
           await FirebaseMessaging.instance.requestPermission();
@@ -393,12 +357,6 @@ class NotificationService {
   }
 
   Future<bool> ensureNotificationPermission() async {
-    if (kIsWeb ||
-        !(defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS)) {
-      return true;
-    }
-
     try {
       final settings =
           await FirebaseMessaging.instance.getNotificationSettings();

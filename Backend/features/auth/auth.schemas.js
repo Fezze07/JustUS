@@ -6,7 +6,7 @@ const { z } = require("zod");
 // single shared row on the globally UNIQUE installation_id column.
 const updateInstallationSchema = z.object({
   installationId: z.string().min(16).max(512),
-  deviceType: z.string().max(50).optional(),
+  deviceType: z.enum(["android", "ios"]).optional(),
   locale: z.string().max(10).optional(),
   // Device-local toggle mirrored here so the push path can filter it out.
   notificationsEnabled: z.boolean().optional(),

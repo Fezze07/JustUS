@@ -6,7 +6,7 @@ This document provides a detailed reverse-engineered analysis of the **Authentic
 
 Key architectural boundaries:
 - **Password Management**: `ChangePasswordScreen` re-authenticates the current password, then calls `supabase.auth.updateUser(password:)`; every other session of the account is then revoked with `SignOutScope.others`.
-- **Push Device Identity**: Cross-platform resolution differentiating Firebase Installation IDs (FIDs, Android/iOS/Web) from persistent hardware UUID fingerprints (Windows Desktop), backed by PostgreSQL `user_devices` upserts and a logout-time revocation delete.
+- **Push Device Identity**: Firebase Installation IDs (FIDs, Android/iOS) for push delivery, plus a persistent UUID fingerprint for session binding and login-risk checks, backed by PostgreSQL `user_devices` upserts and a logout-time revocation delete.
 - **Logout Protocol**: Multi-stage cleanup — best-effort installation-id revoke, `FlutterSecureStorage`, `SharedPreferences`, in-memory `ApiService` headers, and Supabase Realtime channels (`RealtimeSyncService`).
 - **Account Wipe**: Debug-only per-couple operation clearing application domain data (`debug_wipe_couple_data` procedure, `StorageService.clearAppCache()`, `CacheService.clearAll()`, `MediaCacheService().clear()`) while maintaining active session authentication and the partnership row.
 
@@ -55,7 +55,7 @@ Both password writes end with `InstallationRegistrar.revokeOtherSessions()` ([in
 
 ## Installation ID Registration
 
-JustUS manages hardware device identities and push installation ids across Android, iOS, Web, and Windows Desktop.
+JustUS manages push installation ids on Android and iOS, plus a persistent device fingerprint for session binding and login-risk checks.
 
 ### Installation ID Resolution by Platform
 
@@ -64,31 +64,27 @@ File: [installation_id_service.dart](file:///f:/JustUS/Flutter/lib/features/auth
 ```dart
 static Future<String> getInstallationId() async {
   try {
-    if (supportsFcm) { // Android, iOS, Web
+    if (supportsFcm) { // Android, iOS
       final fcm = FirebaseMessaging.instance;
       final fid = fcm.onRegistered.first
           .timeout(const Duration(seconds: 10), onTimeout: () => '');
       await fcm.register();
       final installationId = await fid;
       if (installationId.isNotEmpty) return installationId;
-    } else if (defaultTargetPlatform == TargetPlatform.windows) {
-      return await getDeviceFingerprint(); // Persistent Windows UUID
     }
   } catch (e) { ... }
   return '';
 }
 ```
 
-1. **FID (Android / iOS / Web)**:
-   - Evaluates `supportsFcm` (`Android`, `iOS`, or `Web`).
+1. **FID (Android / iOS)**:
+   - Evaluates `supportsFcm` (`Android` or `iOS`).
    - Calls `FirebaseMessaging.instance.register()` and awaits the single `onRegistered` stream (10 s timeout) for the Firebase Installation ID.
    - The `InstallationIdService.onRegistered` getter subscribes to the same stream so the backend is updated when FCM rotates the FID. Events are ignored while a logout is running (`_isLoggingOut`), so the `register()` that resolves the FID for the revoke cannot re-register the row being deleted.
-2. **Desktop Hardware UUID (Windows)**:
-   - FCM is not supported on Windows Desktop in this application.
-   - `getInstallationId()` returns `getDeviceFingerprint()`, which reads/generates a persistent UUID stored in secure storage (`StorageService.getOrCreateDeviceFingerprint()`).
-   - **Verification**: The desktop UUID is a hardware device fingerprint for session identification, **not** a Firebase Installation ID.
-3. **Unsupported platforms / failures (macOS, Linux, errors, timeout)**:
-   - `getInstallationId()` returns `''`. Callers guard with `installationId.isEmpty` and skip registration; the backend's `min(16)` also rejects it.
+2. **Device fingerprint (session binding / login risk)**:
+   - `getDeviceFingerprint()` reads/generates a persistent UUID stored in secure storage (`StorageService.getOrCreateDeviceFingerprint()`), used for session binding and login-risk checks and **not** as a Firebase Installation ID.
+3. **Unsupported platforms / failures (errors, timeout)**:
+   - `getInstallationId()` returns `''`. Callers guard with `installationId.isEmpty` and skip registration; the backend's `min(16)` also rejects it. Explicit `deviceType` values are limited to `android`/`ios`.
 
 ### Backend Registration & Database Persistence
 
@@ -380,7 +376,7 @@ Two keys deliberately **survive** logout: `app_language_code` and the theme mode
 |---|---|---|
 | Change Password Flow | **IMPLEMENTED** | Re-authenticates the current password, then `updateUser(password:)`; every other session is revoked with `SignOutScope.others` and every other `user_devices` row with `POST /api/v1/auth/installation-id-revoke-all` (both best-effort, 5 s cap) |
 | FCM Mobile Installation ID Registration | **IMPLEMENTED** | `InstallationIdService` & `POST /api/v1/auth/installation-id` |
-| Windows Desktop Identification | **IMPLEMENTED** | Uses persistent UUID device fingerprint (Not push) |
+| Device Fingerprint (session binding / login risk) | **IMPLEMENTED** | Uses persistent UUID device fingerprint (not push) |
 | Installation ID Reassignment | **IMPLEMENTED** | Database `upsert` on conflict `installation_id` |
 | Local Storage Purge on Logout | **IMPLEMENTED** | Clears `FlutterSecureStorage` and `SharedPreferences` |
 | Realtime Teardown on Logout | **IMPLEMENTED** | Unsubscribes WebSocket channel via `RealtimeSyncScope` |

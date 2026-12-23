@@ -340,7 +340,6 @@ describe("auth routes", () => {
 
     const app = createApp();
 
-    // iPhone UAs also contain "Mac OS X" — ios must win over macos.
     await request(app)
       .post("/api/v1/auth/installation-id")
       .set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)")
@@ -353,13 +352,20 @@ describe("auth routes", () => {
 
     await request(app)
       .post("/api/v1/auth/installation-id")
-      .set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)")
-      .send({ installationId: "fid-that-is-long-enough-0003", deviceType: "web" });
+      .set("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
+      .send({ installationId: "fid-that-is-long-enough-0003", deviceType: "ios" });
 
     expect(userDevicesQuery.upsert).toHaveBeenLastCalledWith(
-      expect.objectContaining({ device_type: "web" }),
+      expect.objectContaining({ device_type: "ios" }),
       { onConflict: "installation_id" }
     );
+
+    const invalid = await request(app)
+      .post("/api/v1/auth/installation-id")
+      .send({ installationId: "fid-that-is-long-enough-0004", deviceType: "web" });
+
+    expect(invalid.status).toBe(400);
+    expect(userDevicesQuery.upsert).toHaveBeenCalledTimes(2);
   });
 
   test("mirrors the notification toggle without resetting it when omitted", async () => {

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:provider/provider.dart';
@@ -18,15 +17,11 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
   WidgetsFlutterBinding.ensureInitialized();
 
-  if (defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS ||
-      kIsWeb) {
-    try {
-      await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      );
-    } catch (_) {}
-  }
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } catch (_) {}
 
   LanguageHelper.initFromSystemLocale();
   await NotificationService().initLocalNotifications(isBackground: true);
@@ -56,19 +51,15 @@ void main() {
       await SupabaseService.initialize();
 
       FirebaseAnalytics? analytics;
-      if (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS ||
-          kIsWeb) {
-        try {
-          await Firebase.initializeApp(
-            options: DefaultFirebaseOptions.currentPlatform,
-          );
-          FirebaseMessaging.onBackgroundMessage(
-              _firebaseMessagingBackgroundHandler);
-          analytics = FirebaseAnalytics.instance;
-        } catch (e) {
-          AnsiLogger.error('Firebase init error: $e', tag: 'Firebase');
-        }
+      try {
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
+        FirebaseMessaging.onBackgroundMessage(
+            _firebaseMessagingBackgroundHandler);
+        analytics = FirebaseAnalytics.instance;
+      } catch (e) {
+        AnsiLogger.error('Firebase init error: $e', tag: 'Firebase');
       }
 
       final notificationService = NotificationService();

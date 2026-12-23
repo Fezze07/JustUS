@@ -261,10 +261,6 @@ class ApiService {
   }
 
   String _buildClientUserAgent() {
-    if (kIsWeb) {
-      return 'justus/flutter/web';
-    }
-
     return 'justus/flutter/${defaultTargetPlatform.name}';
   }
 

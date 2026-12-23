@@ -34,9 +34,6 @@ analyzer:
     - "build/**"
     - android/**
     - ios/**
-    - web/**
-    - windows/**
-    - macos/**
 
 linter:
   rules:

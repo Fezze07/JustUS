@@ -2,7 +2,7 @@
 
 ## Overview
 
-JustUS persists all local state through two Android/iOS/Web storage backends:
+JustUS persists all local state through two Android/iOS storage backends:
 
 - **SharedPreferences** — non-sensitive feature caches, checkpoints, user preferences.
 - **flutter\_secure\_storage** — user/partner IDs, device fingerprint, session binding secret. Tokens live in the Supabase SDK's own session storage.

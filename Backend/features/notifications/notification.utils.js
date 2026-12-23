@@ -195,13 +195,6 @@ function buildFcmMessage({ fids, type, title, data, locale = DEFAULT_LOCALE }) {
         },
       },
     },
-    webpush: {
-      notification: {
-        title: localized.title,
-        body: localized.body,
-      },
-      data: payload,
-    },
   };
 }
 

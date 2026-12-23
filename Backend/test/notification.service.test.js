@@ -517,6 +517,39 @@ describe("sendNotificationToUser targets installation ids", () => {
     expect(mockDb.rows).toHaveLength(1);
   });
 
+  test("skips non-mobile device types such as web", async () => {
+    mockDb.rows = [
+      {
+        id: 1,
+        user_id: 1,
+        installation_id: "fid-web-0001",
+        device_type: "web",
+        notifications_enabled: true,
+        locale: "en",
+      },
+      {
+        id: 2,
+        user_id: 1,
+        installation_id: "fid-mobile-0001",
+        device_type: "ios",
+        notifications_enabled: true,
+        locale: "en",
+      },
+    ];
+    mockSendMulticast.mockResolvedValueOnce({
+      configured: true,
+      successCount: 1,
+      failureCount: 0,
+      responses: [{ success: true }],
+    });
+
+    await sendNotificationToUser({ userId: 1, type: "partner", title: "Hi" });
+
+    expect(mockSendMulticast).toHaveBeenCalledWith(
+      expect.objectContaining({ fids: ["fid-mobile-0001"] })
+    );
+  });
+
   test("skips an installation whose owner disabled notifications", async () => {
     mockDb.rows = [
       {

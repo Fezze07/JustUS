@@ -145,7 +145,7 @@ Every startup execution and every periodic timer execution is monitored with an 
 | **In-Memory Rate Limiting Map Sweeping** | `rateLimit.js` sweeps buckets/penalties every 15 min. | `_sweepRateLimitMaps()` deletes expired window entries. | **NONE (SAFE)** | Prevents unbounded memory growth. |
 | **In-Memory Auth & Idempotency Map Sweeping** | `authRisk.service.js` and `idempotencyStore.js` sweep expired entries every 15 min. | `sweepExpiredLoginAttempts()` and `sweepExpiredResponses()` delete entries whose `expiresAt` has passed; both intervals are `unref()`ed so they never hold the process open. | **NONE (SAFE)** | Prevents unbounded process-heap growth from unique risk triples and idempotency keys. |
 | **Module Barrel Export Pattern** | `all_imports.js` provides single import interface using ES5 getters. | 134 modules registered as dynamic getters (`get AppError() { return require(...); }`). | **NONE (SAFE)** | Prevents circular dependency deadlocks at startup. |
-| **HTML Callback Pages** | `/auth/callback`, `/auth/invite` & `/auth/invite-callback` serve static HTML pages. | Defined in `routes/authCallbacks.js` using `templates/callbackPage.js`. | **NONE (SAFE)** | Serves friendly confirmation UI when deep links fail on desktop browsers, plus the informational landing linked by the partner invite email. |
+| **HTML Callback Pages** | `/auth/callback`, `/auth/invite` & `/auth/invite-callback` serve static HTML pages. | Defined in `routes/authCallbacks.js` using `templates/callbackPage.js`. | **NONE (SAFE)** | Serves friendly confirmation UI when deep links fail in browsers, plus the informational landing linked by the partner invite email. |
 
 ---
 

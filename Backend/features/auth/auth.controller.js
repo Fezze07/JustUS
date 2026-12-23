@@ -15,16 +15,12 @@ const {
   wrapRpc,
 } = require("../../all_imports");
 
-// Sniffs the device type from the client user-agent when the body sent none.
-// ios must win over macos: iPhone UAs also carry "Mac OS X".
 function detectDeviceType(deviceType, clientUserAgent) {
   if (deviceType || !clientUserAgent) return deviceType;
   const ua = clientUserAgent.toLowerCase();
   const hit = (needles) => needles.some((needle) => ua.includes(needle));
   if (hit(["android"])) return "android";
   if (hit(["ios", "iphone", "ipad"])) return "ios";
-  if (hit(["macintosh", "mac os", "macos", "darwin"])) return "macos";
-  if (hit(["web", "browser"])) return "web";
   return deviceType;
 }
 

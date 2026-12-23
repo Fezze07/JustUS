@@ -67,7 +67,7 @@ Your privacy is our priority.
 ## 🚀 Getting Started
 
 ### 1. Prerequisites
-- [Flutter SDK](https://docs.flutter.dev/get-started/install) 3.44+ with Dart SDK `>=3.12.0 <4.0.0` (required by `sentry_flutter` 10.8.0); Android API 24+, iOS 15.0+, macOS 12.0+
+- [Flutter SDK](https://docs.flutter.dev/get-started/install) 3.44+ with Dart SDK `>=3.12.0 <4.0.0` (required by `sentry_flutter` 10.8.0); Android API 24+, iOS 15.0+
 - [Node.js](https://nodejs.org/) (v20.19+ / v22 LTS)
 - A [Supabase](https://supabase.com/) project (PostgreSQL + Auth + Realtime) with the schema from `supabase/schemas/**` applied
 - [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) 3.0.0 (hosted database commands use `--remote`; non-interactive writes need `--yes`)
@@ -140,7 +140,7 @@ Test environment highlights:
 │   ├── middleware/   # JWT validation, HMAC/nonce checks, rate limits, sanitization
 │   ├── services/     # Request signing/fingerprinting, app version metadata
 │   └── all_imports.js # Centralized barrel file
-├── Flutter/          # Main Mobile/Web Application (Dart)
+├── Flutter/          # Main Mobile Application (Dart)
 │   ├── lib/
 │   │   ├── core/      # Infrastructure (Network, Storage, Media, Theme, Localization, Versioning)
 │   │   ├── shared/    # Design System & Utils

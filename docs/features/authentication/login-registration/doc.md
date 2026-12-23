@@ -5,7 +5,7 @@
 This document provides a comprehensive reverse-engineered analysis of the **Login** and **Registration** flows in the JustUS application. It traces the complete execution paths from the Flutter mobile frontend UI through client-side validation, Cloudflare Turnstile CAPTCHA challenges, backend middleware and security risk services, to Supabase Auth and database trigger executions.
 
 The authentication subsystem in JustUS relies on a hybrid architecture:
-- **Client Application**: Flutter (Android, iOS, Web, Desktop) utilizing Provider (`AuthState`, `AuthRepository`, `CaptchaService`).
+- **Client Application**: Flutter (Android, iOS) utilizing Provider (`AuthState`, `AuthRepository`, `CaptchaService`).
 - **Identity Provider & Auth DB**: Supabase Auth (`supabase_flutter` SDK) managing credentials, JWT generation, email redirects, and PostgreSQL user profile triggers (`user_create_from_auth`).
 - **Security & Risk Backend**: Node.js / Express API (`Backend/features/auth`) enforcing IP and device rate limiting, pre-login risk assessment, device token updates, and session binding tracking.
 
@@ -73,7 +73,7 @@ Flutter UI (RegisterScreen)
      - `email`: user's email address
      - `password`: user's raw password
      - `data`: metadata map `{'username': name}`
-     - `emailRedirectTo`: deep link (`justus://auth/callback` on native mobile; web callback URL on web/desktop)
+     - `emailRedirectTo`: deep link (`justus://auth/callback`)
      - `captchaToken`: token from Turnstile
 
 5. **Database Trigger & Profile Provisioning**

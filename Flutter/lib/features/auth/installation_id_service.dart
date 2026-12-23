@@ -15,8 +15,7 @@ class InstallationIdService {
 
   static bool get supportsFcm =>
       defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS ||
-      kIsWeb;
+      defaultTargetPlatform == TargetPlatform.iOS;
 
   /// Emits the Firebase Installation ID (FID) whenever this app instance is
   /// registered with FCM: on every manual `register()` and whenever the FID
@@ -29,10 +28,9 @@ class InstallationIdService {
   }
 
   /// Retrieves the Firebase Installation ID (FID) that FCM direct-send targets.
-  /// - On Android/iOS/Web: registers with FCM and awaits the FID event.
-  /// - On Windows (unsupported by FCM): returns the persistent device UUID.
-  /// - On any failure, or a platform without FCM: returns '' so callers skip
-  ///   registration rather than persisting a shared placeholder.
+  /// On Android/iOS it registers with FCM and awaits the FID event; on any
+  /// failure or unsupported platform it returns '' so callers skip registration
+  /// rather than persisting a shared placeholder.
   static Future<String> getInstallationId() async {
     final override = installationIdOverride;
     if (override != null) return override();
@@ -48,8 +46,6 @@ class InstallationIdService {
         if (installationId.isNotEmpty) {
           return installationId;
         }
-      } else if (defaultTargetPlatform == TargetPlatform.windows) {
-        return await getDeviceFingerprint();
       }
     } catch (e) {
       AnsiLogger.error('Error getting installation id: $e',

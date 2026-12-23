@@ -10,7 +10,7 @@ This audit evaluates the JustUS repository for accidentally committed secrets, h
 
 | Category | Summary | Risk Level |
 | :--- | :--- | :--- |
-| **Firebase Web/Mobile API Keys in Git** | `firebase_options.dart`, `google_services.json`, and `GoogleService-Info.plist` contain live Firebase Client API Keys tracked in Git | **MEDIUM** (Client Keys) |
+| **Firebase Client API Keys in Git** | `firebase_options.dart`, `google_services.json`, and `GoogleService-Info.plist` contain live Firebase Client API Keys tracked in Git | **MEDIUM** (Client Keys) |
 | **Git Tracking Controls** | `.gitignore` properly excludes `.env`, `.env.*` (except `.env.example` and `.env.test`), `secrets/`, and `*.key`/`*.pem` | **LOW / PASS** |
 | **Test Configuration** | `.env.test` is tracked in Git, but contains safe dummy test placeholders | **LOW / PASS** |
 

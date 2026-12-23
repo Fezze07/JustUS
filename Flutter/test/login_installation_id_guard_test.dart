@@ -113,9 +113,27 @@ void main() {
     expect(repo.registeredInstallationIds, [_kInstallationId]);
   });
 
+  test('FCM support is limited to Android and iOS', () {
+    for (final platform in [
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    ]) {
+      debugDefaultTargetPlatformOverride = platform;
+      expect(InstallationIdService.supportsFcm, isTrue, reason: '$platform');
+    }
+    for (final platform in [
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+      TargetPlatform.fuchsia,
+    ]) {
+      debugDefaultTargetPlatformOverride = platform;
+      expect(InstallationIdService.supportsFcm, isFalse, reason: '$platform');
+    }
+  });
+
   test('login makes no request when FCM is unsupported', () async {
-    // macOS/Linux: `getInstallationId()` returns an empty string.
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     final repo = _RecordingAuthRepository();
     final state = _stateWith(repo);
 

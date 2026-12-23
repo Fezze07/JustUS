@@ -82,15 +82,6 @@ flutter_launcher_icons:
   android: true
   ios: true
   image_path: "F:/JustUS/JustUs.png"
-  web:
-    generate: true
-    image_path: "F:/JustUS/JustUs.png"
-  windows:
-    generate: true
-    image_path: "F:/JustUS/JustUs.png"
-  linux:
-    generate: true
-    image_path: "F:/JustUS/JustUs.png"
 
 dependency_overrides:
   flutter_inappwebview: 6.2.0-beta.3

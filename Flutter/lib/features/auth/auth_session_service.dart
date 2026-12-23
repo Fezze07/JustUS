@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User, AuthState;
 
 import 'package:justus/all_imports.dart';
@@ -35,19 +34,7 @@ class AuthSessionService {
   Session? get currentSession => _authRepo.currentSession;
   Stream<dynamic> get onAuthStateChange => _authRepo.onAuthStateChange;
 
-  /// Determines the correct redirect URL based on the platform.
-  /// - Mobile apps use deep links (justus://)
-  /// - Web and Desktop use the server-side callback URL
-  String get emailRedirectTo {
-    if (kIsWeb) return ApiConfig.appUrl(ApiRoutes.authCallbackPath);
-
-    if (defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS) {
-      return 'justus://auth/callback';
-    }
-
-    return ApiConfig.appUrl(ApiRoutes.authCallbackPath);
-  }
+  String get emailRedirectTo => 'justus://auth/callback';
 
   Future<String> _requireCaptchaToken() async {
     final token =

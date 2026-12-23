@@ -14,7 +14,7 @@ const {
 const { enqueueNotification } = require("./notificationOutbox.service");
 const { triggerNotificationWorker } = require("./notificationWorker");
 
-const FCM_DEVICE_TYPES = new Set(["android", "ios", "web"]);
+const FCM_DEVICE_TYPES = new Set(["android", "ios"]);
 const ANSWER_REMINDER_COOLDOWN_MS = 30 * 60 * 1000;
 
 async function safeLogNotification(record) {
