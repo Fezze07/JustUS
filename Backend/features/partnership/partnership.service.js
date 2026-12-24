@@ -44,7 +44,10 @@ async function acceptPartnershipCancellation({ partnershipId, actorId }) {
   if (row.cancel_expires_at && new Date(row.cancel_expires_at) <= new Date()) {
     try {
       await adminSupabase.rpc("partnership_expire_cancellations");
-    } catch (_) { /* best-effort expiry; the request is rejected either way */ }
+    } catch (err) {
+      // Best-effort expiry; the request is rejected either way.
+      console.error("[partnership] Failed to expire cancellation", err?.message || err);
+    }
     throw new AppError({ errorKey: "API_VALIDATION_014" });
   }
 

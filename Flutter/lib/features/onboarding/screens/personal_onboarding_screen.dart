@@ -205,7 +205,9 @@ class _PersonalOnboardingScreenState
   Future<void> _rollbackNotificationPreference(bool previous) async {
     try {
       await StorageService.setNotificationsEnabled(previous);
-    } catch (_) {}
+    } catch (e, st) {
+      ErrorHandler.handle(e, stackTrace: st, showUI: false);
+    }
     if (mounted) {
       setState(() => _notificationsEnabled = previous);
     }

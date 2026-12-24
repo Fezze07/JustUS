@@ -4,6 +4,8 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:light_compressor_v2/light_compressor_v2.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'package:justus/all_imports.dart';
+
 class CompressionService {
   /// Compresses an image to ~80% quality JPEG
   static Future<File> compressImage(File file) async {
@@ -71,8 +73,10 @@ class CompressionService {
 
     try {
       await generated.delete();
-    } catch (_) {
+    } catch (e) {
       // Best effort: a leftover temp file must never fail an upload.
+      AnsiLogger.error('Failed to delete generated temp file: $e',
+          tag: 'CompressionService');
     }
   }
 

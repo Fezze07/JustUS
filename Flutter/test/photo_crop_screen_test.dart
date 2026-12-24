@@ -42,7 +42,9 @@ Future<File> _writePng(WidgetTester tester, Directory dir,
 void _deleteTempDir(Directory dir) {
   try {
     dir.deleteSync(recursive: true);
-  } catch (_) {}
+  } catch (e) {
+    if (e is! FileSystemException) rethrow;
+  }
 }
 
 /// Pumps a launcher that opens the crop screen and records its result.

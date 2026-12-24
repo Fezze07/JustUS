@@ -360,7 +360,10 @@ class ApiService {
             errorMessage =
                 (errorBody['error'] ?? errorBody['message']) as String?;
           }
-        } catch (_) {}
+        } catch (e) {
+          AnsiLogger.error('Error response parse failed: $e',
+              tag: 'ApiService');
+        }
 
         final retryAfter = response.statusCode == 429
             ? _parseRetryAfter(response.headers)

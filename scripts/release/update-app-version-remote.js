@@ -145,19 +145,31 @@ function updateAppVersion({ dataDir, metadata }) {
         } else {
           fs.unlinkSync(target);
         }
-      } catch (restoreError) {}
+      } catch (restoreError) {
+        console.error(
+          `Failed to restore previous app_version.json: ${restoreError?.message || restoreError}`,
+        );
+      }
     }
     throw error;
   } finally {
     if (fd !== undefined) {
       try {
         fs.closeSync(fd);
-      } catch (closeError) {}
+      } catch (closeError) {
+        console.error(
+          `Failed to close temporary app_version.json: ${closeError?.message || closeError}`,
+        );
+      }
     }
     if (tempPath) {
       try {
         fs.unlinkSync(tempPath);
-      } catch (unlinkError) {}
+      } catch (unlinkError) {
+        console.error(
+          `Failed to remove temporary app_version.json: ${unlinkError?.message || unlinkError}`,
+        );
+      }
     }
   }
 }

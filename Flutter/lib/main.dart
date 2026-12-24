@@ -21,7 +21,9 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
-  } catch (_) {}
+  } catch (e) {
+    AnsiLogger.error('Firebase init error: $e', tag: 'Firebase');
+  }
 
   LanguageHelper.initFromSystemLocale();
   await NotificationService().initLocalNotifications(isBackground: true);

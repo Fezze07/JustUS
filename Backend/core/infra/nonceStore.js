@@ -24,8 +24,12 @@ async function consumeNonce({ namespace, userId, nonce, expiresAt }) {
     if (error && error.code === "23505") {
       return false;
     }
-  } catch {
+  } catch (err) {
     // DB unreachable: fall back to memory-only protection for this instance.
+    console.error(
+      "[nonceStore] Failed to persist nonce; falling back to memory",
+      err?.message || err
+    );
   }
 
   consumedNonces.set(key, expiresAt);

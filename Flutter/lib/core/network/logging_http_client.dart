@@ -277,21 +277,27 @@ class LoggingHttpClient extends http.BaseClient {
     if (span == null) return;
     try {
       span.setAttributes(attributes);
-    } catch (_) {}
+    } catch (e) {
+      _logError('Telemetry setAttributes failed: $e');
+    }
   }
 
   void _setStatus(HttpTelemetrySpan? span, SentrySpanStatusV2 status) {
     if (span == null) return;
     try {
       span.setStatus(status);
-    } catch (_) {}
+    } catch (e) {
+      _logError('Telemetry setStatus failed: $e');
+    }
   }
 
   void _endSpan(HttpTelemetrySpan? span) {
     if (span == null) return;
     try {
       span.end();
-    } catch (_) {}
+    } catch (e) {
+      _logError('Telemetry span end failed: $e');
+    }
   }
 
   void _logRequest(String message) {

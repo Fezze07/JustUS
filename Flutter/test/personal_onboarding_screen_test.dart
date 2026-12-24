@@ -300,7 +300,9 @@ void main() {
     addTearDown(() {
       try {
         dir.deleteSync(recursive: true);
-      } catch (_) {}
+      } catch (e) {
+        if (e is! FileSystemException) rethrow;
+      }
     });
     final bytes = await tester.runAsync(createQuadrantPng);
     final file = File('${dir.path}/source.png');

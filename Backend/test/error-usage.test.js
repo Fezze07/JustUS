@@ -8,6 +8,7 @@ const fs = require("fs");
 const path = require("path");
 
 const BACKEND_ROOT = path.join(__dirname, "..");
+const WORKSPACE_ROOT = path.join(BACKEND_ROOT, "..");
 const SKIP_DIRS = new Set(["node_modules", "test", ".git", "coverage"]);
 
 function jsFilesUnder(dir, acc = []) {
@@ -30,6 +31,9 @@ const stripComments = (src) =>
 // Any `throw new X(...)` / `throw X(...)` whose class is not AppError. A bare
 // `throw err;` rethrow has no call and is intentionally not matched.
 const FORBIDDEN_THROW = /throw\s+(?:new\s+)?(?!AppError\b)([A-Za-z_$][\w$]*)\s*\(/;
+
+// A catch block with no executable body once comments are stripped.
+const EMPTY_CATCH = /catch\s*(?:\([^)]*\))?\s*\{\s*\}/;
 
 describe("backend error usage", () => {
   test("the detector flags raw Errors and allows AppError", () => {
@@ -59,6 +63,42 @@ describe("backend error usage", () => {
             );
           }
         });
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  test("the detector flags empty catches and allows handled ones", () => {
+    expect(EMPTY_CATCH.test("try {} catch (_) {" + "}")).toBe(true);
+    expect(EMPTY_CATCH.test(stripComments("try {} catch (e) {\n}"))).toBe(true);
+    expect(
+      EMPTY_CATCH.test(
+        stripComments("try {} catch (_) { " + "/* ignore */ }")
+      )
+    ).toBe(true);
+    expect(
+      EMPTY_CATCH.test("try {} catch (e) { console.error(e); }")
+    ).toBe(false);
+  });
+
+  test("backend and release scripts have no empty catch blocks", () => {
+    const files = [
+      ...jsFilesUnder(BACKEND_ROOT),
+      ...jsFilesUnder(path.join(WORKSPACE_ROOT, "scripts")),
+    ];
+    expect(files.length).toBeGreaterThan(20); // mis-rooted scan guard
+
+    const emptyCatch = new RegExp(EMPTY_CATCH.source, "g");
+    const violations = [];
+    for (const file of files) {
+      const rel = path.relative(WORKSPACE_ROOT, file).replace(/\\/g, "/");
+      const source = stripComments(fs.readFileSync(file, "utf8"));
+      for (const match of source.matchAll(emptyCatch)) {
+        const line = source.slice(0, match.index).split("\n").length;
+        violations.push(
+          `${rel}:${line} has an empty catch — log, handle, or rethrow the error`
+        );
+      }
     }
 
     expect(violations).toEqual([]);

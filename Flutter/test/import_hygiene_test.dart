@@ -31,7 +31,6 @@ const Set<String> _standalone = <String>{
   'lib/core/localization/language_helper.dart',
   'lib/core/navigation/app_routes.dart',
   'lib/core/local_storage/cache_service.dart',
-  'lib/core/media/compression_service.dart',
   'lib/core/network/api_config.dart',
   'lib/core/network/api_routes.dart',
   'lib/core/network/result_wrapper.dart',

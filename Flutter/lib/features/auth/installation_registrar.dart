@@ -172,7 +172,10 @@ class InstallationRegistrar with TrailingEdgeDebounce {
     try {
       await Future.wait(_registrationsInFlight.toList())
           .timeout(_deviceRevokeTimeout);
-    } catch (_) {}
+    } catch (e) {
+      AnsiLogger.error('Pending installation registrations failed: $e',
+          tag: 'AuthState');
+    }
   }
 
   /// Strictly best-effort: it runs before `signOut()`, so the JWT, the binding

@@ -31,6 +31,12 @@ final RegExp _locKey = RegExp(r'(?:appLoc|\.loc)\.([A-Za-z_$][\w$]*)');
 /// A direct, screen-owned snackbar call.
 final RegExp _showSnackBarCall = RegExp(r'ErrorHandler\.showSnackBar\s*\(');
 
+/// A catch block with no executable body once comments are stripped.
+final RegExp _emptyCatch = RegExp(r'\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}');
+
+/// Any catch block header, used to guard the scan covered real code.
+final RegExp _catchHeader = RegExp(r'\bcatch\s*(?:\([^)]*\))?\s*\{');
+
 /// A key declared in the generated `AppLocalizations` base class.
 final RegExp _generatedGetter =
     RegExp(r'^  String (?:get )?([A-Za-z_$][\w$]*)[;(]');
@@ -69,6 +75,57 @@ void main() {
         _appLocMessage.hasMatch('LanguageHelper.appLoc.profile_saved'), isTrue);
     expect(_appLocMessage.hasMatch("'Nome aggiornato!'"), isFalse);
     expect(_appLocMessage.hasMatch('loc.game_answerSent'), isFalse);
+  });
+
+  test('empty catch detector flags empty blocks and allows handled ones', () {
+    expect(_emptyCatch.hasMatch('try {} catch (_) {' '}'), isTrue);
+    expect(
+      _emptyCatch.hasMatch(stripComments('try {} catch (e) {\n}')),
+      isTrue,
+    );
+    expect(
+      _emptyCatch.hasMatch(stripComments(
+          'try {} catch (_) { ' '/* ignore intentionally */ }')),
+      isTrue,
+    );
+    expect(
+      _emptyCatch.hasMatch(
+          'try {} catch (e) { ErrorHandler.handle(e, showUI: false); }'),
+      isFalse,
+    );
+  });
+
+  test('lib/ and test/ never have an empty catch block', () {
+    final offenders = <String>[];
+    var catches = 0;
+
+    final files = [
+      ...handWrittenDartFilesUnder(resolveLibDir()),
+      ...dartFilesUnder(Directory('test')).where(
+        (file) =>
+            normalizePath(file.path) !=
+            'test/error_and_message_hygiene_test.dart',
+      ),
+    ];
+
+    for (final file in files) {
+      final path = normalizePath(file.path);
+      final source = stripComments(file.readAsStringSync());
+      catches += _catchHeader.allMatches(source).length;
+      for (final match in _emptyCatch.allMatches(source)) {
+        offenders.add('$path:${_lineOf(source, match.start)} has an empty '
+            'catch — log, handle, or rethrow the error.');
+      }
+    }
+
+    expect(catches, greaterThan(20),
+        reason: 'Only $catches catch blocks scanned — wrong directory?');
+    expect(
+      offenders,
+      isEmpty,
+      reason: 'Empty catch blocks found (${offenders.length}).\n'
+          '${offenders.join('\n')}',
+    );
   });
 
   test('lib/ never throws a bare Exception (use AppError)', () {

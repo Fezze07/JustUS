@@ -43,7 +43,11 @@ class NotificationService {
     try {
       await FirebaseMessaging.instance
           .setForegroundNotificationPresentationOptions();
-    } catch (_) {}
+    } catch (e) {
+      AnsiLogger.error(
+          'Failed to set foreground notification presentation options: $e',
+          tag: 'NotificationService');
+    }
 
     // Handle notification launch payload (N7)
     try {
@@ -203,7 +207,10 @@ class NotificationService {
       } else if (rawParams is String && rawParams.isNotEmpty) {
         try {
           params = jsonDecode(rawParams) as Map<String, dynamic>;
-        } catch (_) {}
+        } catch (e) {
+          AnsiLogger.error('Failed to decode notification params: $e',
+              tag: 'NotificationService');
+        }
       }
       final localized = _localizeNotification(notificationKey, params);
       if (localized != null) return localized;
@@ -365,7 +372,10 @@ class NotificationService {
           status == AuthorizationStatus.provisional) {
         return true;
       }
-    } catch (_) {}
+    } catch (e) {
+      AnsiLogger.error('Failed to read notification settings: $e',
+          tag: 'NotificationService');
+    }
 
     return requestNotificationPermission();
   }

@@ -512,7 +512,9 @@ void main() {
     tearDown(() {
       try {
         dir.deleteSync(recursive: true);
-      } catch (_) {}
+      } catch (e) {
+        if (e is! FileSystemException) rethrow;
+      }
     });
 
     test('a smaller compressed file replaces the original', () async {

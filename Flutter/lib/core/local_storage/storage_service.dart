@@ -558,9 +558,11 @@ class CacheWriteQueue {
       if (previous != null) {
         try {
           await previous;
-        } catch (_) {
+        } catch (e) {
           // A previous write already reported its error to its own caller;
           // the chain must keep accepting writes.
+          AnsiLogger.error('Previous storage write failed: $e',
+              tag: 'StorageService');
         }
       }
       try {
