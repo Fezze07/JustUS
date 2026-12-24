@@ -367,13 +367,16 @@ class _DriveItemScreenState extends State<DriveItemScreen>
                 ),
               ),
               if (item.reactions.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  child: Wrap(
-                    spacing: 8,
-                    children: item.reactions.map((emoji) {
-                      return Chip(label: Text(emoji));
-                    }).toList(),
+                SafeArea(
+                  top: false,
+                  child: Container(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    child: Wrap(
+                      spacing: 8,
+                      children: item.reactions.map((emoji) {
+                        return Chip(label: Text(emoji));
+                      }).toList(),
+                    ),
                   ),
                 ),
             ],

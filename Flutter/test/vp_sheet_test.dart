@@ -87,4 +87,31 @@ void main() {
     expect(_sheetSize(tester).height,
         moreOrLessEquals(screen.height * 0.5, epsilon: 1));
   });
+
+  testWidgets('sheet content clears the bottom system inset', (tester) async {
+    const bottomInset = 48.0;
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    tester.view.padding = FakeViewPadding(
+      bottom: bottomInset * tester.view.devicePixelRatio,
+    );
+    addTearDown(tester.view.reset);
+
+    await _openSheet(
+      tester,
+      sheet: const VPSheet(children: [ListTile(title: Text('one'))]),
+    );
+
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+    expect(
+      tester.getBottomLeft(find.byType(ListTile)).dy,
+      lessThanOrEqualTo(screen.height - bottomInset),
+      reason: 'sheet content must stay above the system navigation bar',
+    );
+    expect(
+      tester.getBottomLeft(find.byType(VPSheet)).dy,
+      moreOrLessEquals(screen.height, epsilon: 1),
+      reason: 'the sheet surface still reaches the bottom edge',
+    );
+  });
 }

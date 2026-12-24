@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:justus/all_imports.dart';
@@ -29,7 +31,7 @@ class VPSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final bottomInset = media.viewInsets.bottom;
+    final bottomInset = math.max(media.viewInsets.bottom, media.padding.bottom);
     final palette = context.palette;
     const shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(
@@ -48,32 +50,36 @@ class VPSheet extends StatelessWidget {
           AppSpacing.lg,
           bottomInset + AppSpacing.lg,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              width: AppDims.circleButton,
-              height: AppSpacing.xs,
-              decoration: BoxDecoration(
-                color: palette.track,
-                borderRadius: BorderRadius.circular(AppSpacing.xs),
-              ),
-              margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-            ),
-            if (title != null) ...[
-              Text(
-                title!,
-                textAlign: TextAlign.center,
-                style: AppTypography.heading.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: palette.contentPrimary,
+        child: MediaQuery.removePadding(
+          context: context,
+          removeBottom: true,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                width: AppDims.circleButton,
+                height: AppSpacing.xs,
+                decoration: BoxDecoration(
+                  color: palette.track,
+                  borderRadius: BorderRadius.circular(AppSpacing.xs),
                 ),
+                margin: const EdgeInsets.only(bottom: AppSpacing.lg),
               ),
-              const SizedBox(height: AppSpacing.lg),
+              if (title != null) ...[
+                Text(
+                  title!,
+                  textAlign: TextAlign.center,
+                  style: AppTypography.heading.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: palette.contentPrimary,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+              ],
+              ...children,
             ],
-            ...children,
-          ],
+          ),
         ),
       ),
     );

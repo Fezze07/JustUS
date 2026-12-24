@@ -215,7 +215,11 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
       const SizedBox.shrink();
 }
 
-DriveItem _fileItem(int id, String filename) {
+DriveItem _fileItem(
+  int id,
+  String filename, {
+  List<String> reactions = const [],
+}) {
   return DriveItem(
     id: id,
     type: 'file',
@@ -224,6 +228,7 @@ DriveItem _fileItem(int id, String filename) {
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     isFavorite: 0,
+    reactions: reactions,
   );
 }
 
@@ -289,6 +294,47 @@ void main() {
 
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text(LanguageHelper.appLoc.drive_deleted), findsOneWidget);
+  });
+
+  testWidgets('reaction chips clear the bottom system inset', (tester) async {
+    const bottomInset = 48.0;
+    const screenHeight = 800.0;
+    tester.view.physicalSize = const Size(360, screenHeight);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: bottomInset);
+    addTearDown(tester.view.reset);
+
+    final item = _fileItem(1, 'notes.pdf', reactions: const ['❤️', '🔥']);
+    final state = DriveState(repository: _FakeDriveRepository([item]));
+    await tester.runAsync(() async {
+      await MediaCacheService()
+          .manager
+          .putFile(item.content, Uint8List.fromList([1, 2, 3]));
+      await StorageService.saveDriveItems([item]);
+      await CacheService.saveCheckpoint(
+          CacheService.kDriveItems, '2026-01-31T00:00:00.000Z');
+      await state.initialLoad();
+      await settleMicrotasks();
+    });
+    state.loadSingleItem(1);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<DriveState>.value(
+        value: state,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('it'),
+          home: DriveItemScreen(itemId: 1),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => find.byType(PdfView).evaluate().isNotEmpty);
+
+    expect(find.byType(Chip), findsNWidgets(2));
+    final chipBottom = tester.getBottomLeft(find.byType(Chip).last).dy;
+    expect(chipBottom, lessThanOrEqualTo(screenHeight - bottomInset),
+        reason: 'reaction chips must stay above the system navigation bar');
   });
 
   testWidgets('the reaction action uses the shared picker and saves the pick',
