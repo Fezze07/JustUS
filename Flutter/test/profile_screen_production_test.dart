@@ -58,6 +58,26 @@ class _RecordingPartnershipRepository extends PartnershipRepository {
   }
 }
 
+class _CountingProfileState extends ProfileState {
+  _CountingProfileState({
+    super.partnershipRepo,
+    super.userRepo,
+  });
+
+  int loadProfileCalls = 0;
+  int completedLoadCalls = 0;
+
+  @override
+  Future<void> loadProfile({bool force = false}) async {
+    loadProfileCalls += 1;
+    try {
+      await super.loadProfile(force: force);
+    } finally {
+      completedLoadCalls += 1;
+    }
+  }
+}
+
 class _RecordingAuthRepository extends AuthRepository {
   final List<String> revokedInstallationIds = [];
   int signOutCalls = 0;
@@ -163,7 +183,8 @@ void main() {
     await supabase.dispose();
   });
 
-  Widget app() => MultiProvider(
+  Widget app({ProfileState? profileOverride, TabIndexNotifier? tabNotifier}) =>
+      MultiProvider(
         providers: [
           ChangeNotifierProvider<AuthState>.value(value: auth),
           ChangeNotifierProvider<MoodState>.value(value: mood),
@@ -172,7 +193,8 @@ void main() {
           ChangeNotifierProvider<BucketState>.value(value: bucket),
           ChangeNotifierProvider<GameState>.value(value: game),
           ChangeNotifierProvider<DriveState>.value(value: drive),
-          ChangeNotifierProvider<ProfileState>.value(value: profile),
+          ChangeNotifierProvider<ProfileState>.value(
+              value: profileOverride ?? profile),
           Provider<UpdateService>(create: (_) => UpdateService()),
           ChangeNotifierProvider<ThemeProvider>.value(value: ThemeProvider()),
         ],
@@ -183,7 +205,10 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             locale: const Locale('it'),
             navigatorKey: ErrorHandler.navigatorKey,
-            home: const ProfileScreen(),
+            home: ProfileScreen(
+              tabIndex: 6,
+              tabNotifier: tabNotifier ?? (TabIndexNotifier()..index = 6),
+            ),
             routes: {
               AppRoutes.login: (_) => const Scaffold(body: Text('login-route')),
               AppRoutes.partner: (_) =>
@@ -252,6 +277,50 @@ void main() {
     expect(partnershipRepo.partnershipFetches, 1);
     expect(find.text('Profilo e impostazioni'), findsOneWidget);
     expect(find.text('Versione JustUS v2.0.0'), findsOneWidget);
+  });
+
+  testWidgets(
+      'switching back to Profile reloads within the throttle without a duplicate startup load',
+      (tester) async {
+    final counting = _CountingProfileState(
+      partnershipRepo: partnershipRepo,
+      userRepo: userRepo,
+    );
+    final tabNotifier = TabIndexNotifier()..index = 6;
+
+    await tester.pumpWidget(
+      app(profileOverride: counting, tabNotifier: tabNotifier),
+    );
+    await _pumpUntil(
+      tester,
+      () =>
+          counting.completedLoadCalls == 1 &&
+          counting.userProfile?.id == 1 &&
+          !counting.isLoading,
+    );
+
+    expect(counting.loadProfileCalls, 1,
+        reason: 'initial activation must run loadProfile once, not duplicate');
+    expect(userRepo.profileFetches, 1);
+
+    tabNotifier.index = 0;
+    await tester.pump();
+    expect(counting.loadProfileCalls, 1,
+        reason: 'leaving the Profile tab must not reload');
+    expect(userRepo.profileFetches, 1);
+
+    tabNotifier.index = 6;
+    await tester.pump();
+    await _pumpUntil(
+      tester,
+      () => counting.completedLoadCalls == 2 && !counting.isLoading,
+    );
+
+    expect(counting.loadProfileCalls, 2,
+        reason: 'switch-back must call ProfileState.loadProfile');
+    expect(userRepo.profileFetches, 1,
+        reason: 'the 1-minute throttle must skip the server refetch');
+    expect(find.text('Profilo e impostazioni'), findsOneWidget);
   });
 
   testWidgets('a confirmed wipe runs the real state and clears feature data',

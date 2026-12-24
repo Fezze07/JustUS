@@ -129,7 +129,7 @@ class MainShellState extends State<MainShell> {
       case 3: return BucketListScreen(tabIndex: 3, tabNotifier: _tabNotifier);
       case 4: return DriveScreen(tabIndex: 4, tabNotifier: _tabNotifier);
       case 5: return FavoritesScreen(tabIndex: 5, tabNotifier: _tabNotifier);
-      case 6: return const ProfileScreen();
+      case 6: return ProfileScreen(tabIndex: 6, tabNotifier: _tabNotifier);
       default: return const SizedBox.shrink();
     }
   }

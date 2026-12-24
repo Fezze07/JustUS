@@ -197,7 +197,10 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           locale: const Locale('it'),
           navigatorKey: ErrorHandler.navigatorKey,
-          home: const ProfileScreen(),
+          home: ProfileScreen(
+            tabIndex: 6,
+            tabNotifier: TabIndexNotifier()..index = 6,
+          ),
           routes: {
             AppRoutes.partner: (_) =>
                 const Scaffold(body: Text('partner-route')),

@@ -170,7 +170,7 @@ The utilities covered include:
   - `abstract class TabScreen extends StatefulWidget`: Standard tab widget taking `int tabIndex` and `TabIndexNotifier tabNotifier`.
   - `mixin TabScreenMixin<T extends TabScreen> on State<T>`: Implements lifecycle listener on `tabNotifier` and calls abstract `Future<void> loadData({bool force = false})`.
 * **Dependencies**: `flutter/widgets.dart`.
-* **Callers**: Implemented by all main application tab screens: `MoodScreen`, `GameScreen`, `FavoritesScreen`, `DriveScreen`, `BucketListScreen`, and managed by `MainShell` ([`main_shell.dart:15`](file:///f:/JustUS/Flutter/lib/features/home/screens/main_shell.dart#L15)).
+* **Callers**: Implemented by all main application tab screens: `HomepageScreen`, `GameScreen`, `MoodScreen`, `BucketListScreen`, `DriveScreen`, `FavoritesScreen` and `ProfileScreen`, and managed by `MainShell` ([`main_shell.dart:15`](file:///f:/JustUS/Flutter/lib/features/home/screens/main_shell.dart#L15)).
 * **Expected Usage**: Extend `TabScreen` and mixin `TabScreenMixin` on screen state to ensure data loads on initial view and refreshes automatically whenever the tab becomes active.
 * **Error Behavior**: Uses `unawaited(loadData())` inside `_tryLoadData()`. Any exception in `loadData()` must be handled within the implementing screen's state.
 * **Lifecycle Assumptions**: Adds listener in `initState` and removes listener in `dispose`. Triggers initial post-frame load via `WidgetsBinding.instance.addPostFrameCallback`.
@@ -245,7 +245,7 @@ The utilities covered include:
 | **ResultWrapper & Extensions** | `core/network/result_wrapper.dart`, `shared/utils/extensions/result_extensions.dart` | IMPLEMENTED | Robust functional error handling pattern used throughout repositories. |
 | **Supabase Query Extensions** | `shared/utils/extensions/supabase_query_extensions.dart` | IMPLEMENTED | Provides query building helpers (`maybeFilterIn`, `toList`). |
 | **AppDateUtils** | `shared/utils/date/app_date_utils.dart` | IMPLEMENTED | Pure static helpers; some date formatting remains duplicated in feature screens. |
-| **TabScreen / TabScreenMixin** | `shared/widgets/tab_screen.dart` | IMPLEMENTED | Used by Homepage, Game, Mood, Bucket, Drive and Favorites for activation-based loading; `ProfileScreen` is a plain `StatefulWidget`. |
+| **TabScreen / TabScreenMixin** | `shared/widgets/tab_screen.dart` | IMPLEMENTED | Used by all seven tab screens — Homepage, Game, Mood, Bucket, Drive, Favorites and Profile — for activation-based loading and switch-back reloads. |
 | **AnsiLogger** | `core/utils/ansi_logger.dart` | IMPLEMENTED | Widely used across network, auth, and realtime components; disabled in release builds. |
 | **LoggingHttpClient** | `core/network/logging_http_client.dart` | IMPLEMENTED | Injected in `SupabaseService` and `ApiService` with Supabase endpoint parsing; logs locally via `AnsiLogger` and emits privacy-safe Sentry HTTP spans (time-to-response-headers). |
 

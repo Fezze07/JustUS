@@ -14,15 +14,18 @@ import 'package:provider/provider.dart';
 
 import 'package:justus/all_imports.dart';
 
-class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+class ProfileScreen extends TabScreen {
+  const ProfileScreen(
+      {super.key, required super.tabIndex, required super.tabNotifier});
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
 class _ProfileScreenState extends State<ProfileScreen>
-    with StateMessageListener<ProfileState, ProfileScreen> {
+    with
+        TabScreenMixin<ProfileScreen>,
+        StateMessageListener<ProfileState, ProfileScreen> {
   static const _notificationToggleCooldown = Duration(seconds: 5);
 
   String _appVersion = '';
@@ -43,6 +46,11 @@ class _ProfileScreenState extends State<ProfileScreen>
   @override
   ProfileState get messageSource => context.read<ProfileState>();
 
+  @override
+  Future<void> loadData({bool force = false}) async {
+    await context.read<ProfileState>().loadProfile(force: force);
+  }
+
   Future<void> _checkUpdate() async {
     if (_isCheckingUpdate) return;
     setState(() => _isCheckingUpdate = true);
@@ -58,9 +66,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   @override
   void initState() {
     super.initState();
-    // Fix: Call loadProfile after the first frame to avoid setState during build
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(context.read<ProfileState>().loadProfile());
       unawaited(_loadAppVersion());
       unawaited(_loadNotificationSettings());
     });
