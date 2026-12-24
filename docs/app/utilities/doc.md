@@ -94,7 +94,7 @@ The utilities covered include:
 * **Callers**: every non-blocking feedback site — `ProfileScreen`, `LocalizationScreen`, `PartnerInviteDialog`, `PartnerScreen`, `HomepageScreen`, `RegisterScreen`, `LoginScreen`, `ChangePasswordScreen`, `ResetPasswordScreen`, `UpdateService`.
 * **Expected Usage**: Show ephemeral success/info notifications, or non-dismissible debug error toasts.
 * **Error Behavior**: `isError = true` paints `context.palette.dangerSurface`; otherwise `context.palette.surfaceElevated`, or `backgroundColor` when supplied. In `kDebugMode` with `isError = true` the toast persists until the user dismisses it; every other case auto-removes after 4 seconds.
-* **Lifecycle Assumptions**: A previously shown toast is removed before a new one is inserted. Because the overlay lives on the root Navigator, a toast survives the pop of the route that raised it; if the caller's context is already unmounted, the call falls back to `navigatorKey.currentContext`. This replaces the old per-`Scaffold` `ScaffoldMessenger` path, including its `await route.completed` Hero-tag workaround.
+* **Lifecycle Assumptions**: A previously shown toast is removed before a new one is inserted. Because the overlay lives on the root Navigator, a toast survives the pop of the route that raised it; an unmounted caller context falls back to a mounted `navigatorKey.currentContext`, and with no mounted context the error is only logged. UI presentation invoked during frame phases is deferred post-frame, and `ErrorHandler` never throws from UI dispatch. This replaces the old per-`Scaffold` `ScaffoldMessenger` path, including its `await route.completed` Hero-tag workaround.
 
 ---
 
@@ -107,7 +107,7 @@ The utilities covered include:
   - `static void showPartnerInviteEmail(BuildContext context)`
 * **Dependencies**: `flutter/material.dart`, `ErrorDialog`, `PartnerInviteDialog`, `PartnerInviteEmailDialog`.
 * **Callers**:
-  - `showError` called by `ErrorHandler._showErrorDialog` ([`error_handler.dart:240`](file:///f:/JustUS/Flutter/lib/core/error_handling/error_handler.dart#L240)).
+  - `showError` called by `ErrorHandler._showErrorDialog` ([`error_handler.dart:333`](file:///f:/JustUS/Flutter/lib/core/error_handling/error_handler.dart#L333)).
   - `showPartnerInvite` called by `PartnerScreen` ([`partner_screen.dart:129`](file:///f:/JustUS/Flutter/lib/features/partnership/screens/partner_screen.dart#L129)).
   - `showPartnerInviteEmail` called by `PartnerScreen` (the "Il tuo partner non ha ancora JustUS? Invia un invito." entry point).
 * **Expected Usage**: Invoke dialog popups cleanly without having to instantiate `showDialog` boilerplate in screens.

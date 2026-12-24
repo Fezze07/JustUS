@@ -266,7 +266,7 @@ needs a blocking scrim must build it itself from `context.palette.scrim` + a
 - **Loc**: action labels localized; title/message passed by caller.
 - **Theme**: follows the app theme (no forced brightness override).
 - **Deps**: `DialogUtils.showError` forwards `eventId`; `ErrorHandler` supplies it from the capture.
-- **Usage**: via `DialogUtils.showError` (error_handler.dart:240) and `ErrorDialog.show` (5 refs).
+- **Usage**: via `DialogUtils.showError` (error_handler.dart:333) and `ErrorDialog.show` (5 refs).
 
 ### UserFeedbackDialog - `core/error_handling/user_feedback_dialog.dart`
 

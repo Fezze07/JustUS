@@ -40,10 +40,7 @@ class ErrorHandler {
     _log(appError, stackTrace);
 
     if (showUI) {
-      final ctx = context ?? navigatorKey.currentContext;
-      if (ctx != null) {
-        _showUI(ctx, appError);
-      }
+      _scheduleUI(context, appError);
     }
   }
 
@@ -53,15 +50,31 @@ class ErrorHandler {
     _log(appError, stackTrace);
     final eventId = _capture(error, stackTrace);
 
-    // Prova a mostrare UI se c'è un contesto disponibile.
     // Defer always to post-frame: handleGlobal is called by FlutterError.onError
     // which fires during the build phase — inserting into Overlay during build crashes.
-    final ctx = navigatorKey.currentContext;
-    if (ctx != null) {
+    _scheduleUI(null, appError, eventId: eventId, alwaysDefer: true);
+  }
+
+  static void _scheduleUI(
+    BuildContext? context,
+    AppError err, {
+    Future<SentryId?>? eventId,
+    bool alwaysDefer = false,
+  }) {
+    if (alwaysDefer || _isInFrame()) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (ctx.mounted) _showUI(ctx, appError, eventId: eventId);
+        _showUI(context, err, eventId: eventId);
       });
+      return;
     }
+    _showUI(context, err, eventId: eventId);
+  }
+
+  static bool _isInFrame() {
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    return phase == SchedulerPhase.transientCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks ||
+        phase == SchedulerPhase.persistentCallbacks;
   }
 
   // ---------------------------------------------------------------------------
@@ -177,18 +190,25 @@ class ErrorHandler {
   // UI
   // ---------------------------------------------------------------------------
 
-  static void _showUI(BuildContext context, AppError err,
+  static void _showUI(BuildContext? context, AppError err,
       {Future<SentryId?>? eventId}) {
-    final message = kDebugMode
-        ? '[${err.code}] ${err.message}' // debug: tecnico
-        : err.userMessage(context.loc); // produzione: user-friendly
+    try {
+      final ctx = _resolveContext(context);
+      if (ctx == null) return;
 
-    if (err.requiresReauth) {
-      _showReauthDialog(context, err);
-    } else if (err.isCritical) {
-      _showErrorDialog(context, err, message, eventId: eventId);
-    } else {
-      showSnackBar(context, message, isError: true);
+      final message = kDebugMode
+          ? '[${err.code}] ${err.message}' // debug: tecnico
+          : err.userMessage(ctx.loc); // produzione: user-friendly
+
+      if (err.requiresReauth) {
+        _showReauthDialog(ctx, err);
+      } else if (err.isCritical) {
+        _showErrorDialog(ctx, err, message, eventId: eventId);
+      } else {
+        showSnackBar(ctx, message, isError: true);
+      }
+    } catch (e, st) {
+      AnsiLogger.error('ErrorHandler UI failed: $e\n$st', tag: 'ErrorHandler');
     }
   }
 
@@ -207,10 +227,7 @@ class ErrorHandler {
     if (ctx == null) return;
 
     // Guard: if called during a build/layout/paint phase, defer to next frame.
-    final phase = SchedulerBinding.instance.schedulerPhase;
-    final isMidBuild = phase == SchedulerPhase.persistentCallbacks ||
-        phase == SchedulerPhase.transientCallbacks;
-    if (isMidBuild) {
+    if (_isInFrame()) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         showSnackBar(context, message,
             isError: isError, backgroundColor: backgroundColor);
@@ -308,7 +325,8 @@ class ErrorHandler {
 
   static BuildContext? _resolveContext(BuildContext? context) {
     if (context != null && context.mounted) return context;
-    return navigatorKey.currentContext;
+    final fallback = navigatorKey.currentContext;
+    return fallback != null && fallback.mounted ? fallback : null;
   }
 
   // ---- Dialog (errori critici) -----------------------------------------------
