@@ -266,6 +266,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The current password is incorrect';
 
   @override
+  String get auth_partnerSyncFailed =>
+      'Couldn\'t refresh your partner status. Please try again.';
+
+  @override
   String get home_daysTogether => 'DAYS TOGETHER';
 
   @override

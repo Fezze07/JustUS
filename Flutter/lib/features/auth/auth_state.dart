@@ -280,9 +280,7 @@ class AuthState extends BaseState
         }
 
         // Step 5: Fetch partner info via v_active_partnership (single source of truth)
-        try {
-          await syncPartnership(await _partnerships.fetchPartnership());
-        } catch (_) {}
+        await _refreshPartnership(notifyOnFailure: true);
       } finally {
         _isSigningIn = false;
       }
@@ -481,14 +479,18 @@ class AuthState extends BaseState
     }
   }
 
-  Future<void> refreshPartnershipFromRealtime() async {
+  Future<void> _refreshPartnership({bool notifyOnFailure = false}) async {
     try {
       await syncPartnership(await _partnerships.fetchPartnership());
-    } catch (e) {
-      AnsiLogger.error('realtime partnership refresh error: $e',
-          tag: 'AuthState');
+    } catch (e, st) {
+      ErrorHandler.handle(e, stackTrace: st, showUI: false);
+      if (notifyOnFailure) {
+        setMessage(LanguageHelper.appLoc.auth_partnerSyncFailed);
+      }
     }
   }
+
+  Future<void> refreshPartnershipFromRealtime() => _refreshPartnership();
 
   /// Applies the one-shot state left by a completed signup confirmation: the
   /// confirmed email prefills [LoginScreen] and the local token is dropped.

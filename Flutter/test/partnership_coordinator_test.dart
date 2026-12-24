@@ -146,12 +146,15 @@ void main() {
     expect(coordinator.sentInvitations, isEmpty);
   });
 
-  test('fetchPartnership returns the payload and swallows failures', () async {
+  test('fetchPartnership returns the payload and propagates failures', () async {
     final repo = _FakePartnershipRepository()
       ..partnershipResult = const GenericError(message: 'offline');
     final coordinator = _coordinator(repo);
 
-    expect(await coordinator.fetchPartnership(), isNull);
+    expect(
+      () => coordinator.fetchPartnership(),
+      throwsA(isA<GenericError<PartnershipResponse>>()),
+    );
 
     repo.partnershipResult = Success(
       PartnershipResponse(
@@ -163,8 +166,8 @@ void main() {
     );
 
     final partnership = await coordinator.fetchPartnership();
-    expect(partnership?.partnershipId, 42);
-    expect(partnership?.partner?.displayName, 'Kim');
+    expect(partnership.partnershipId, 42);
+    expect(partnership.partner?.displayName, 'Kim');
   });
 
   test('invite, accept and reject delegate to the repository', () async {

@@ -84,11 +84,11 @@ class PartnershipCoordinator {
   Future<ResultWrapper<void>> reject(int invitationId) =>
       _repo.rejectPartnerRequest(invitationId);
 
-  /// Returns the active partnership, or `null` when the lookup failed or none
-  /// exists. A failed lookup never clears the current partner because the
-  /// caller applies `null` as "no change".
-  Future<PartnershipResponse?> fetchPartnership() async {
+  /// Returns the active partnership, or throws the repository failure so
+  /// callers can log/report it instead of treating it as "no partner".
+  Future<PartnershipResponse> fetchPartnership() async {
     final result = await _repo.getPartnership();
-    return result.valueOrNull;
+    if (result is Success<PartnershipResponse>) return result.value;
+    throw result;
   }
 }

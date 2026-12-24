@@ -82,6 +82,7 @@
   "auth_validationPasswordSymbol": "Must contain at least one symbol",
   "auth_validationPasswordMismatch": "Passwords do not match",
   "auth_currentPasswordIncorrect": "The current password is incorrect",
+  "auth_partnerSyncFailed": "Couldn't refresh your partner status. Please try again.",
   "home_daysTogether": "DAYS TOGETHER",
   "home_currentMoodTitle": "OUR CURRENT MOOD",
   "home_updateStatus": "Update Status",

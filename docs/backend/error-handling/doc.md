@@ -154,7 +154,7 @@ The workflow only manages Sentry metadata: it does not SSH into the server, run 
 
 ## Client Error Handling Notes
 
-- `AuthState.login()` performs the partner fetch and partnership sync after the session is established; a failure in that step is discarded by an empty `catch (_)` (`Flutter/lib/features/auth/auth_state.dart:282-285`). `InstallationRegistrar.register()` is best-effort and logs its failures without surfacing them.
+- `AuthState.login()` performs the partner fetch and partnership sync after the session is established through the same `_refreshPartnership` helper used by `refreshPartnershipFromRealtime()` (`Flutter/lib/features/auth/auth_state.dart`). `PartnershipCoordinator.fetchPartnership()` propagates repository failures; `_refreshPartnership` logs them via `ErrorHandler.handle(..., showUI: false)`, and login additionally sets the non-blocking `auth_partnerSyncFailed` state message, so the session is kept and a later refresh/reconciliation can recover the partner. `InstallationRegistrar.register()` is best-effort and logs its failures without surfacing them.
 - `ErrorHandler.handle()` resolves the supplied context (falling back to `navigatorKey.currentContext`) and dispatches the snackbar/dialog immediately; `handleGlobal()` defers through a post-frame callback and checks `ctx.mounted`, while `showSnackBar` defers when called during build/layout and the dialogs check `context.mounted`.
 
 ---

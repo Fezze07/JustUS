@@ -197,7 +197,7 @@ Flutter UI (LoginScreen)
 
 8. **FCM Device Token & Partnership Lookup**
    - Registers Firebase Installation ID (FID) via `POST /api/v1/auth/installation-id`.
-   - Calls `_partnershipRepo.getPartnership()` querying view `v_active_partnership`.
+   - Calls `PartnershipCoordinator.fetchPartnership()` querying view `v_active_partnership` and reconciles `AuthState` through `_refreshPartnership`. A lookup or sync failure is logged via `ErrorHandler.handle(..., showUI: false)` and sets the non-blocking `auth_partnerSyncFailed` state message, while the successful login session is kept; later routing/refresh reads recover the partnership.
 
 9. **Navigation Routing**
    - File: [login_screen.dart](file:///f:/JustUS/Flutter/lib/features/auth/screens/login_screen.dart#L105-L116)

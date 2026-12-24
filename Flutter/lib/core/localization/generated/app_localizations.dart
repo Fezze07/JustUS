@@ -587,6 +587,12 @@ abstract class AppLocalizations {
   /// **'La password attuale non è corretta'**
   String get auth_currentPasswordIncorrect;
 
+  /// No description provided for @auth_partnerSyncFailed.
+  ///
+  /// In it, this message translates to:
+  /// **'Impossibile aggiornare lo stato del partner. Riprova.'**
+  String get auth_partnerSyncFailed;
+
   /// No description provided for @home_daysTogether.
   ///
   /// In it, this message translates to:
