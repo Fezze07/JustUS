@@ -26,7 +26,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   static const _notificationToggleCooldown = Duration(seconds: 5);
 
   String _appVersion = '';
-  bool _notificationsEnabled = true;
+  bool? _notificationsEnabled;
   bool _isCheckingUpdate = false;
   bool _isSyncingNotification = false;
   bool _isNotificationToggleCoolingDown = false;
@@ -35,6 +35,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   Timer? _notificationRetryAfterTimer;
 
   bool get _notificationsSwitchDisabled =>
+      _notificationsEnabled == null ||
       _isSyncingNotification ||
       _isNotificationToggleCoolingDown ||
       _isNotificationRetryAfterActive;
@@ -73,15 +74,18 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Future<void> _loadNotificationSettings() async {
-    final enabled = await StorageService.getNotificationsEnabled();
+    final enabled = await NotificationService.effectivelyEnabled();
     if (mounted) setState(() => _notificationsEnabled = enabled);
   }
 
   Future<void> _onNotificationsChanged(bool enabled) async {
-    if (_notificationsSwitchDisabled || enabled == _notificationsEnabled) {
+    final current = _notificationsEnabled;
+    if (_notificationsSwitchDisabled ||
+        current == null ||
+        enabled == current) {
       return;
     }
-    final previous = _notificationsEnabled;
+    final previous = current;
     setState(() {
       _notificationsEnabled = enabled;
       _isSyncingNotification = true;
@@ -362,17 +366,27 @@ class _ProfileScreenState extends State<ProfileScreen>
                       icon: Icons.notifications_active,
                       title: context.loc.settings_notificationsTitle,
                       subtitle: context.loc.settings_notificationsSubtitle,
-                      trailing: Switch(
-                        value: _notificationsEnabled,
-                        onChanged: _notificationsSwitchDisabled
-                            ? null
-                            : (enabled) =>
-                                unawaited(_onNotificationsChanged(enabled)),
-                        activeThumbColor: context.palette.onPrimary,
-                        activeTrackColor: context.palette.primary,
-                        inactiveThumbColor: context.palette.contentTertiary,
-                        inactiveTrackColor: context.palette.track,
-                      ),
+                      trailing: _notificationsEnabled == null
+                          ? SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: context.palette.accentBlue,
+                              ),
+                            )
+                          : Switch(
+                              value: _notificationsEnabled!,
+                              onChanged: _notificationsSwitchDisabled
+                                  ? null
+                                  : (enabled) => unawaited(
+                                        _onNotificationsChanged(enabled)),
+                              activeThumbColor: context.palette.onPrimary,
+                              activeTrackColor: context.palette.primary,
+                              inactiveThumbColor:
+                                  context.palette.contentTertiary,
+                              inactiveTrackColor: context.palette.track,
+                            ),
                       color: context.palette.primary,
                     ),
                     const VPDivider(),

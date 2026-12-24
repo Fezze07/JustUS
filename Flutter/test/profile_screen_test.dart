@@ -714,6 +714,8 @@ void main() {
   testWidgets(
       'enabling notifications requests OS permission, persists ON and syncs; repeat toggle reuses granted permission',
       (tester) async {
+    SharedPreferences.setMockInitialValues({'notifications_enabled': false});
+    StorageService.resetForTest();
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final messenger =
@@ -821,7 +823,7 @@ void main() {
       await tester.pump();
     }
 
-    expect(settingsCalls, 1);
+    expect(settingsCalls, 2);
     expect(permissionRequests, 1);
     expect(await StorageService.getNotificationsEnabled(), isFalse);
     expect(auth.notificationSyncCalls, 0);
@@ -829,5 +831,83 @@ void main() {
     expect(find.text('Notifiche disattivate'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets(
+      'profile toggle starts OFF when stored ON but OS permission is not granted',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'notifications_enabled': true});
+    StorageService.resetForTest();
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var permissionRequests = 0;
+    messenger.setMockMethodCallHandler(messagingChannel, (call) async {
+      switch (call.method) {
+        case 'Messaging#getNotificationSettings':
+          return <String, int>{'authorizationStatus': 0};
+        case 'Messaging#requestPermission':
+          permissionRequests += 1;
+          return <String, int>{'authorizationStatus': 0};
+        default:
+          return null;
+      }
+    });
+    addTearDown(
+        () => messenger.setMockMethodCallHandler(messagingChannel, null));
+
+    await pumpProfile(tester, hasPartner: false);
+
+    final switchFinder = await notificationSwitchFinder(tester);
+    expect(tester.widget<Switch>(switchFinder).value, isFalse);
+    expect(permissionRequests, 0,
+        reason: 'loading the profile must not prompt for permission');
+    expect(await StorageService.getNotificationsEnabled(), isTrue);
+  });
+
+  testWidgets(
+      'profile notification toggle shows no default value until the real state loads',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'notifications_enabled': true});
+    StorageService.resetForTest();
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final gate = Completer<Map<String, int>>();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(messagingChannel, (call) async {
+      if (call.method == 'Messaging#getNotificationSettings') {
+        return gate.future;
+      }
+      return null;
+    });
+    addTearDown(
+        () => messenger.setMockMethodCallHandler(messagingChannel, null));
+
+    await pumpProfile(tester, hasPartner: false, settle: false);
+
+    final tile = find.ancestor(
+      of: find.byIcon(Icons.notifications_active),
+      matching: find.byType(VPSettingTile),
+    );
+    expect(find.descendant(of: tile, matching: find.byType(Switch)),
+        findsNothing);
+    expect(
+      find.descendant(
+          of: tile, matching: find.byType(CircularProgressIndicator)),
+      findsOneWidget,
+    );
+
+    gate.complete(<String, int>{'authorizationStatus': 1});
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<Switch>(
+              find.descendant(of: tile, matching: find.byType(Switch)))
+          .value,
+      isTrue,
+    );
   });
 }

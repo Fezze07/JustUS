@@ -348,7 +348,7 @@ void main() {
   }
 
   testWidgets(
-      'prefills the display name, shows an empty optional avatar and prompts no permission on mount',
+      'prefills the display name, shows an empty optional avatar, defaults notifications ON and prompts no permission on mount',
       (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -380,7 +380,7 @@ void main() {
     expect(find.byIcon(Icons.person), findsOneWidget);
     expect(find.text('Aggiungi una foto (facoltativa)'), findsOneWidget);
     final switchFinder = await notificationSwitch(tester);
-    expect(tester.widget<Switch>(switchFinder).value, isFalse);
+    expect(tester.widget<Switch>(switchFinder).value, isTrue);
     expect(settingsCalls, 0);
     expect(permissionRequests, 0);
   });
@@ -556,6 +556,8 @@ void main() {
   testWidgets(
       'denied OS notification permission keeps the toggle and storage OFF and skips backend sync',
       (tester) async {
+    SharedPreferences.setMockInitialValues({'notifications_enabled': false});
+    StorageService.resetForTest();
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final messenger =
@@ -603,6 +605,8 @@ void main() {
   testWidgets(
       'enabling notifications with granted OS permission persists ON, syncs and Continue completes without a second prompt',
       (tester) async {
+    SharedPreferences.setMockInitialValues({'notifications_enabled': false});
+    StorageService.resetForTest();
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final messenger =
@@ -654,6 +658,92 @@ void main() {
     expect(permissionRequests, 1);
     expect(harness.authState.notificationSyncCalls, 1);
     expect(await StorageService.getNotificationsEnabled(), isTrue);
+    expect(profile.completedNames, ['Alex']);
+    expect(find.text('couple-onboarding'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Continue with default notifications ON requests permission, persists ON, syncs and completes',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var settingsCalls = 0;
+    var permissionRequests = 0;
+    var authorizationStatus = 0;
+    messenger.setMockMethodCallHandler(messagingChannel, (call) async {
+      switch (call.method) {
+        case 'Messaging#getNotificationSettings':
+          settingsCalls += 1;
+          return <String, int>{'authorizationStatus': authorizationStatus};
+        case 'Messaging#requestPermission':
+          permissionRequests += 1;
+          authorizationStatus = 1;
+          return <String, int>{'authorizationStatus': authorizationStatus};
+        default:
+          return null;
+      }
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(messagingChannel, null),
+    );
+
+    final harness = await pumpOnboarding(tester);
+    final profile = harness.profileState as _FakeProfileState;
+    final switchFinder = await notificationSwitch(tester);
+    expect(tester.widget<Switch>(switchFinder).value, isTrue);
+    expect(settingsCalls, 0);
+    expect(permissionRequests, 0);
+
+    await tapContinue(tester);
+    await tester.pumpAndSettle();
+
+    expect(settingsCalls, 1);
+    expect(permissionRequests, 1);
+    expect(harness.authState.notificationSyncCalls, 1);
+    expect(await StorageService.getNotificationsEnabled(), isTrue);
+    expect(profile.completedNames, ['Alex']);
+    expect(find.text('couple-onboarding'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Continue with default notifications ON and denied permission leaves notifications OFF, skips sync and completes',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var settingsCalls = 0;
+    var permissionRequests = 0;
+    messenger.setMockMethodCallHandler(messagingChannel, (call) async {
+      switch (call.method) {
+        case 'Messaging#getNotificationSettings':
+          settingsCalls += 1;
+          return <String, int>{'authorizationStatus': 0};
+        case 'Messaging#requestPermission':
+          permissionRequests += 1;
+          return <String, int>{'authorizationStatus': 0};
+        default:
+          return null;
+      }
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(messagingChannel, null),
+    );
+
+    final harness = await pumpOnboarding(tester);
+    final profile = harness.profileState as _FakeProfileState;
+    final switchFinder = await notificationSwitch(tester);
+    expect(tester.widget<Switch>(switchFinder).value, isTrue);
+
+    await tapContinue(tester);
+    await tester.pumpAndSettle();
+
+    expect(settingsCalls, 1);
+    expect(permissionRequests, 1);
+    expect(harness.authState.notificationSyncCalls, 0);
+    expect(await StorageService.getNotificationsEnabled(), isFalse);
     expect(profile.completedNames, ['Alex']);
     expect(find.text('couple-onboarding'), findsOneWidget);
   });

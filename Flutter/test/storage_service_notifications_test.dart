@@ -11,8 +11,8 @@ void main() {
     StorageService.resetForTest();
   });
 
-  test('getNotificationsEnabled defaults to false on fresh storage', () async {
-    expect(await StorageService.getNotificationsEnabled(), isFalse);
+  test('getNotificationsEnabled defaults to true on fresh storage', () async {
+    expect(await StorageService.getNotificationsEnabled(), isTrue);
   });
 
   test('getNotificationsEnabled preserves an explicitly stored true', () async {
