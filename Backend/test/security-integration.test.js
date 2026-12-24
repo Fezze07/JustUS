@@ -42,7 +42,7 @@ jest.mock("../features/auth/auth.controller", () => ({
   checkLoginRiskController: jest.fn((req, res) => res.status(200).json({ success: true })),
   registerFailedLoginController: jest.fn((req, res) => res.status(200).json({ success: true })),
   bindSessionController: jest.fn((req, res) => res.status(200).json({ success: true, bindingSecret: "secret-123", anomalies: [] })),
-  webCallbackController: jest.fn((req, res) => res.status(200).send("ok")),
+  callbackController: jest.fn((req, res) => res.status(200).send("ok")),
   inviteCallbackController: jest.fn((req, res) => res.status(200).send("ok")),
 }));
 

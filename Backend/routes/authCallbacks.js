@@ -49,9 +49,10 @@ const inviteLandingController = asyncHandler(async (req, res) => {
   );
 });
 
-const webCallbackController = asyncHandler(async (req, res) => {
-  // This route is hit when the deep link fails (e.g. opened on PC)
-  // Serve a friendly success page instructing the user to return to the app.
+const callbackController = asyncHandler(async (req, res) => {
+  // This route is hit when the deep link fails (e.g. the email link opens
+  // in a browser). Serve a friendly success page telling the user to return
+  // to the app.
   res.status(200).send(
     buildCallbackPage({
       title: "Email Confermata!",
@@ -61,7 +62,7 @@ const webCallbackController = asyncHandler(async (req, res) => {
   );
 });
 
-router.get("/callback", webCallbackController);
+router.get("/callback", callbackController);
 router.get("/invite", inviteLandingController);
 router.get("/invite-callback", inviteCallbackController);
 

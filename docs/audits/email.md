@@ -59,12 +59,12 @@ This audit evaluates all email-related declarations, capabilities, endpoints, te
   - [`Backend/routes/authCallbacks.js`](file:///f:/JustUS/Backend/routes/authCallbacks.js)
   - [`Backend/templates/callbackPage.js`](file:///f:/JustUS/Backend/templates/callbackPage.js)
 * **Endpoints**:
-  - `GET /callback` (Web callback for email confirmation fallback)
+  - `GET /callback` (Browser fallback page for email confirmation)
   - `GET /invite` (Informational landing page linked by the partner invite email)
-  - `GET /invite-callback` (Legacy web callback for partner invitation deep link fallback)
+  - `GET /invite-callback` (Legacy invite callback page for partner invitation deep link fallback)
 * **Functionality**:
   - Renders a responsive, mobile-friendly HTML landing page ("Email Confermata!" / "Benvenuto su JustUS!" / "Invito Accettato!").
-  - Used as HTTP redirect targets when deep-linking from native mobile apps to web browsers fails, and as the target of the invite email CTA.
+  - Used as HTTP redirect targets when opening the app via deep link fails, and as the target of the invite email CTA.
 * **Status**: **IMPLEMENTED (HTML Presentation Pages)**.
 
 ---
@@ -89,7 +89,7 @@ This audit evaluates all email-related declarations, capabilities, endpoints, te
 | **Partner Pairing Request Endpoint** | `Backend/features/auth/auth.controller.js` | `POST /api/v1/auth/invite` | Inserts DB record via Supabase RPC; no email by design | **IMPLEMENTED (no email, in-app + push)** |
 | **Partner Account Invite Endpoint** | `Backend/features/auth/auth.controller.js` | `POST /api/v1/auth/invite-user` | Case-insensitive `public.users` check; existing accounts and lookup errors are rejected before `sendPartnerInviteEmail()` → Resend HTTP API | **IMPLEMENTED (Resend HTTP, no Auth account)** |
 | **Email Signup & Verification** | `Flutter/lib/features/auth/auth_state.dart` | `RegisterScreen` | Offloaded to Supabase Auth SMTP (Resend) | **IMPLEMENTED (Supabase)** |
-| **Web Callback HTML Templates** | `Backend/templates/callbackPage.js` | `Backend/routes/authCallbacks.js` | Serves HTML page for browser redirects and the invite landing | **IMPLEMENTED (Static HTML)** |
+| **Email Callback HTML Templates** | `Backend/templates/callbackPage.js` | `Backend/routes/authCallbacks.js` | Serves HTML page for browser redirects and the invite landing | **IMPLEMENTED (Static HTML)** |
 | **Backend Mailer Service / SDK** | `Backend/services/emailService.js` | `inviteUserController` | Resend REST API through global `fetch`; no Nodemailer/Resend/SendGrid SDK | **IMPLEMENTED (HTTP only)** |
 
 ---

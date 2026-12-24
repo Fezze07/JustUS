@@ -50,6 +50,17 @@ class _RateLimitedApi extends ApiService {
   }
 }
 
+class _RecordingDeviceTypeApi extends ApiService {
+  final List<String?> deviceTypes = [];
+
+  @override
+  Future<ResultWrapper<UpdateInstallationResponse>> updateInstallationId(
+      UpdateInstallationRequest body) async {
+    deviceTypes.add(body.deviceType);
+    return Success(UpdateInstallationResponse(success: true));
+  }
+}
+
 class _RecordingAuthRepository extends AuthRepository {
   final List<String> installationIds = [];
 
@@ -140,6 +151,20 @@ void main() {
     expect(error.code, 429);
     expect(error.retryAfter, const Duration(seconds: 7));
     expect((error.details as AppError).code, ErrorCodes.secBlock001);
+  });
+
+  test('AuthRepository sends lowercase deviceType for Android and iOS',
+      () async {
+    const expected = {
+      TargetPlatform.android: 'android',
+      TargetPlatform.iOS: 'ios',
+    };
+    for (final entry in expected.entries) {
+      debugDefaultTargetPlatformOverride = entry.key;
+      final api = _RecordingDeviceTypeApi();
+      await AuthRepository(api: api).updateInstallationId(_kInstallationId);
+      expect(api.deviceTypes, [entry.value], reason: '${entry.key}');
+    }
   });
 
   test(

@@ -37,7 +37,7 @@ Future<File> _writePng(WidgetTester tester, Directory dir,
   return file;
 }
 
-/// Windows can keep the decoded image file locked briefly; cleanup is best
+/// Some hosts can keep the decoded image file locked briefly; cleanup is best
 /// effort.
 void _deleteTempDir(Directory dir) {
   try {

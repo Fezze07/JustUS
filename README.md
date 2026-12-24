@@ -49,7 +49,7 @@ Your privacy is our priority.
 
 ## 🛠️ Tech Stack
 
-### **Frontend** (Cross-Platform)
+### **Frontend** (Android & iOS)
 - **Framework**: [Flutter](https://flutter.dev/) (Dart 3.x, Material 3)
 - **State Management**: [Provider](https://pub.dev/packages/provider) for reactive UI.
 - **Localization**: `flutter_localizations` + `intl` with ARB catalogs (`Flutter/lib/core/localization`).

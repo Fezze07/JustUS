@@ -116,7 +116,7 @@ class AuthRepository extends BaseRepository {
   }) async {
     final result = await _api.updateInstallationId(UpdateInstallationRequest(
       installationId: installationId,
-      deviceType: defaultTargetPlatform.name,
+      deviceType: defaultTargetPlatform.name.toLowerCase(),
       locale: locale,
       // The toggle is device-local, so every registration also mirrors it to
       // the backend for the push filter.

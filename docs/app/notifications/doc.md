@@ -156,7 +156,7 @@ assertDbSuccess(await adminSupabase.from("user_devices").upsert(
 ```
 
 - `installation_id` is `UNIQUE` — if an installation id is registered by a different user, the `user_id` of the existing row is overwritten (a device transfer reassigns ownership).
-- `device_type` is inferred from `x-client-user-agent`/`user-agent` when the body omits it.
+- The Flutter client sends `deviceType` lowercase (`android`/`ios`); the backend validates explicit values against that enum and infers `device_type` from `x-client-user-agent`/`user-agent` when the body omits it.
 - `notificationsEnabled` is optional (`auth.schemas.js`); the repository always sends the current device preference. When a legacy client omits it, the column is left untouched, so an upsert never flips a disabled device back on. Because the body carries an absolute value, replaying the same registration is idempotent; `AuthState.syncNotificationPreference()` (delegating to `InstallationRegistrar`) serializes toggle-driven registrations so two rapid taps cannot land out of order.
 - Route chain: `authenticated()` → `limited(authRateLimit)` → `signed("auth-installation-id")` → `validated({body})` (`auth.routes.js`).
 
