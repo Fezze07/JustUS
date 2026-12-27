@@ -19,6 +19,11 @@ class MoodState extends BaseState with CheckpointMixin {
   List<MoodEntry> _timeline = [];
   int _timelineOffset = 0;
   bool _hasMoreTimeline = false;
+  bool _isLoadingMoreTimeline = false;
+  final RequestGuard _myMoodRequests = RequestGuard();
+  final RequestGuard _partnerMoodRequests = RequestGuard();
+  final RequestGuard _recentEmojisRequests = RequestGuard();
+  final RequestGuard _timelineRequests = RequestGuard();
   String get userMood => _userMood;
   String get partnerMood => _partnerMood;
   List<String> get recentEmojis => _recentEmojis;
@@ -40,6 +45,7 @@ class MoodState extends BaseState with CheckpointMixin {
         ]);
         await _updateMoodsCheckpoint(epoch: epoch, token: token);
       },
+      requestKey: 'initHome',
     );
   }
 
@@ -56,6 +62,7 @@ class MoodState extends BaseState with CheckpointMixin {
         ]);
         await _updateMoodsCheckpoint(epoch: epoch, token: token);
       },
+      requestKey: 'initMoodScreen',
     );
   }
 
@@ -172,11 +179,14 @@ class MoodState extends BaseState with CheckpointMixin {
   }
 
   Future<void> fetchMyMood() async {
+    final token = _myMoodRequests.begin();
     await runSafe(() async {
       final result = await _repo.fetchMyMood();
+      if (!_myMoodRequests.isCurrent(token)) return;
 
       await result.handleAsync(
         onSuccess: (value) async {
+          if (!_myMoodRequests.isCurrent(token)) return;
           _userMood = value.emoji ?? '😐';
           _userMoodUpdatedAt = value.createdAt;
           await StorageService.saveMood('me', _userMood);
@@ -186,11 +196,14 @@ class MoodState extends BaseState with CheckpointMixin {
   }
 
   Future<void> fetchPartnerMood() async {
+    final token = _partnerMoodRequests.begin();
     await runSafe(() async {
       final result = await _repo.fetchPartnerMood();
+      if (!_partnerMoodRequests.isCurrent(token)) return;
 
       await result.handleAsync(
         onSuccess: (value) async {
+          if (!_partnerMoodRequests.isCurrent(token)) return;
           _partnerMood = value.emoji ?? '😐';
           _partnerMoodUpdatedAt = value.createdAt;
           await StorageService.saveMood('partner', _partnerMood);
@@ -200,11 +213,14 @@ class MoodState extends BaseState with CheckpointMixin {
   }
 
   Future<void> fetchRecentEmojis() async {
+    final token = _recentEmojisRequests.begin();
     await runSafe(() async {
       final result = await _repo.fetchRecentCoupleEmojis();
+      if (!_recentEmojisRequests.isCurrent(token)) return;
 
       await result.handleAsync(
         onSuccess: (value) async {
+          if (!_recentEmojisRequests.isCurrent(token)) return;
           _recentEmojis = value;
           await StorageService.saveRecentEmojis(value);
         },
@@ -214,10 +230,13 @@ class MoodState extends BaseState with CheckpointMixin {
 
   Future<void> fetchTimeline({required int epoch, int? token}) async {
     final writeToken = token ?? _beginCheckpointToken();
+    final requestToken = _timelineRequests.begin();
     await runSafe(() async {
       final result = await _repo.fetchTimeline();
+      if (!_timelineRequests.isCurrent(requestToken)) return;
       await result.handleAsync(
         onSuccess: (value) async {
+          if (!_timelineRequests.isCurrent(requestToken)) return;
           // Merge the fresh first page with the pages already loaded instead
           // of replacing them: a full refetch (init, pull-to-refresh, partner
           // activity) used to truncate the history the user had scrolled back
@@ -247,7 +266,9 @@ class MoodState extends BaseState with CheckpointMixin {
           _timelineOffset = _timeline.length;
           _hasMoreTimeline = fresh.length >= 4;
           await StorageService.saveTimeline(_timeline);
+          if (!_timelineRequests.isCurrent(requestToken)) return;
           await _updateMoodsCheckpoint(epoch: epoch, token: writeToken);
+          if (!_timelineRequests.isCurrent(requestToken)) return;
           notifyListeners();
         },
       );
@@ -255,21 +276,32 @@ class MoodState extends BaseState with CheckpointMixin {
   }
 
   Future<void> loadMoreTimeline() async {
+    if (_isLoadingMoreTimeline) return;
+    _isLoadingMoreTimeline = true;
     final epoch = CacheService.checkpointEpoch;
     final token = _beginCheckpointToken();
-    await runSafe(() async {
-      final result = await _repo.fetchTimeline(offset: _timelineOffset);
-      await result.handleAsync(
-        onSuccess: (value) async {
-          _timeline.addAll(value);
-          _timelineOffset += value.length;
-          _hasMoreTimeline = value.length >= 4;
-          await StorageService.saveTimeline(_timeline);
-          await _updateMoodsCheckpoint(epoch: epoch, token: token);
-          notifyListeners();
-        },
-      );
-    }, showLoading: false);
+    final requestToken = _timelineRequests.begin();
+    try {
+      await runSafe(() async {
+        final result = await _repo.fetchTimeline(offset: _timelineOffset);
+        if (!_timelineRequests.isCurrent(requestToken)) return;
+        await result.handleAsync(
+          onSuccess: (value) async {
+            if (!_timelineRequests.isCurrent(requestToken)) return;
+            _timeline.addAll(value);
+            _timelineOffset += value.length;
+            _hasMoreTimeline = value.length >= 4;
+            await StorageService.saveTimeline(_timeline);
+            if (!_timelineRequests.isCurrent(requestToken)) return;
+            await _updateMoodsCheckpoint(epoch: epoch, token: token);
+            if (!_timelineRequests.isCurrent(requestToken)) return;
+            notifyListeners();
+          },
+        );
+      }, showLoading: false);
+    } finally {
+      _isLoadingMoreTimeline = false;
+    }
   }
 
   Future<void> refreshFromRealtime({int? changedUserId}) async {
@@ -303,6 +335,7 @@ class MoodState extends BaseState with CheckpointMixin {
   Future<void> updateMood(String emoji) async {
     final epoch = CacheService.checkpointEpoch;
     final token = _beginCheckpointToken();
+    _invalidateFetches();
     await runSafe(() async {
       // Optimistic update — in-memory only. The cache is never written before
       // the server confirms, so a failed (or killed) update cannot persist a
@@ -323,6 +356,7 @@ class MoodState extends BaseState with CheckpointMixin {
 
       await result.handleAsync(
         onSuccess: (value) async {
+          _invalidateFetches();
           _userMood = value.emoji;
           _userMoodUpdatedAt = value.createdAt;
           // The timeline only receives the server-confirmed row, so the first
@@ -357,7 +391,17 @@ class MoodState extends BaseState with CheckpointMixin {
     });
   }
 
+  void _invalidateFetches() {
+    _myMoodRequests.invalidate();
+    _recentEmojisRequests.invalidate();
+    _timelineRequests.invalidate();
+  }
+
   void clear() {
+    _myMoodRequests.invalidate();
+    _partnerMoodRequests.invalidate();
+    _recentEmojisRequests.invalidate();
+    _timelineRequests.invalidate();
     _userMood = '😐';
     _partnerMood = '😐';
     _recentEmojis = [];
@@ -366,6 +410,7 @@ class MoodState extends BaseState with CheckpointMixin {
     _timeline = [];
     _timelineOffset = 0;
     _hasMoreTimeline = false;
+    _isLoadingMoreTimeline = false;
     notifyListeners();
   }
 }

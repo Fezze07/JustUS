@@ -44,6 +44,44 @@ class _TwoStepMissYouRepository extends MissYouRepository {
   }
 }
 
+class _GatedMissYouRepository extends MissYouRepository {
+  final Completer<void> started = Completer<void>();
+  final Completer<void> release = Completer<void>();
+  int calls = 0;
+
+  @override
+  Future<ResultWrapper<MissYouResponse>> fetchMissYouTotal() async {
+    calls += 1;
+    if (!started.isCompleted) started.complete();
+    await release.future;
+    return Success(MissYouResponse(success: true, total: 4));
+  }
+}
+
+class _SequencedMissYouRepository extends MissYouRepository {
+  final List<Completer<void>> gates = [];
+  final List<Completer<void>> started = [];
+  final List<int> totals = [];
+  int calls = 0;
+
+  @override
+  Future<ResultWrapper<MissYouResponse>> fetchMissYouTotal() async {
+    final call = calls++;
+    started[call].complete();
+    await gates[call].future;
+    return Success(MissYouResponse(success: true, total: totals[call]));
+  }
+}
+
+Future<void> _waitUntil(bool Function() condition) async {
+  final stopwatch = Stopwatch()..start();
+  while (stopwatch.elapsed < const Duration(seconds: 5)) {
+    if (condition()) return;
+    await Future<void>.delayed(Duration.zero);
+  }
+  expect(condition(), isTrue);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -146,6 +184,56 @@ void main() {
       // returned the authoritative post-insert total.
       expect(repository.calls, 2);
       expect(state.totalMissYou, 1);
+
+      state.clear();
+    });
+
+    test('overlapping init calls trigger one network fetch', () async {
+      final repository = _GatedMissYouRepository();
+      final state = HomepageState(repository: repository);
+
+      final first = state.init();
+      final second = state.init();
+      await repository.started.future.timeout(const Duration(seconds: 5));
+      await Future.wait([first, second]).timeout(const Duration(seconds: 5));
+
+      expect(repository.calls, 1);
+
+      repository.release.complete();
+      await _waitUntil(() => state.totalMissYou == 4);
+      expect(await StorageService.getTotalMissYou(), 4);
+
+      state.clear();
+    });
+
+    test('a gated older fetch cannot overwrite a newer fetch or cache',
+        () async {
+      final repository = _SequencedMissYouRepository()
+        ..gates.addAll([Completer<void>(), Completer<void>()])
+        ..started.addAll([Completer<void>(), Completer<void>()])
+        ..totals.addAll([1, 5]);
+      final state = HomepageState(repository: repository);
+
+      final older = state.fetchTotalMissYou();
+      await repository.started[0].future.timeout(const Duration(seconds: 5));
+
+      final newer = state.fetchTotalMissYou();
+      await repository.started[1].future.timeout(const Duration(seconds: 5));
+      repository.gates[1].complete();
+      await newer.timeout(const Duration(seconds: 5));
+
+      expect(state.totalMissYou, 5);
+      expect(await StorageService.getTotalMissYou(), 5);
+      final newerCheckpoint =
+          await CacheService.getCheckpoint(CacheService.kMissYou);
+
+      repository.gates[0].complete();
+      await older.timeout(const Duration(seconds: 5));
+
+      expect(state.totalMissYou, 5);
+      expect(await StorageService.getTotalMissYou(), 5);
+      expect(await CacheService.getCheckpoint(CacheService.kMissYou),
+          newerCheckpoint);
 
       state.clear();
     });

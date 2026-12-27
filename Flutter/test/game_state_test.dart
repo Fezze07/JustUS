@@ -94,6 +94,41 @@ class GatedCooldownGameRepository extends FakeGameRepository {
   }
 }
 
+class GatedInitGameRepository extends FakeGameRepository {
+  final Completer<void> historyStarted = Completer<void>();
+  final Completer<void> activeStarted = Completer<void>();
+  final Completer<void> historyGate = Completer<void>();
+  final Completer<void> activeGate = Completer<void>();
+  int historyCalls = 0;
+  int activeCalls = 0;
+
+  @override
+  Future<ResultWrapper<List<GameHistoryItem>>> fetchGameHistory(
+      {int limit = GameRepository.historyPageSize, int offset = 0}) async {
+    historyCalls++;
+    if (!historyStarted.isCompleted) historyStarted.complete();
+    await historyGate.future;
+    return const Success<List<GameHistoryItem>>([]);
+  }
+
+  @override
+  Future<ResultWrapper<GameNewQuestionResponse?>> fetchActiveQuestion() async {
+    activeCalls++;
+    if (!activeStarted.isCompleted) activeStarted.complete();
+    await activeGate.future;
+    return const Success<GameNewQuestionResponse?>(null);
+  }
+
+  @override
+  Future<ResultWrapper<GameQuestionAvailability>>
+      checkQuestionAvailability() async =>
+          const Success(GameQuestionAvailability.available);
+
+  @override
+  Future<ResultWrapper<DateTime?>> fetchReminderCooldown() async =>
+      const Success<DateTime?>(null);
+}
+
 class GatedReminderGameRepository extends FakeGameRepository {
   int questionId = 101;
   final Completer<ResultWrapper<Map<String, dynamic>>> _reminder =
@@ -615,6 +650,30 @@ void main() {
 
     expect(repo.reminderCooldownCalls, 1);
     expect(state.reminderAvailableAt!.isAtSameMomentAs(availableAt), isTrue);
+  });
+
+  test('concurrent init calls share one history and question fetch',
+      () async {
+    await StorageService.saveUserId(42);
+    final repo = GatedInitGameRepository();
+    final state = GameState(repository: repo);
+    addTearDown(state.dispose);
+
+    final first = state.init();
+    final second = state.init();
+    await Future.wait([
+      repo.historyStarted.future.timeout(const Duration(seconds: 5)),
+      repo.activeStarted.future.timeout(const Duration(seconds: 5)),
+    ]);
+    await Future.wait([first, second]).timeout(const Duration(seconds: 5));
+
+    expect(repo.historyCalls, 1);
+    expect(repo.activeCalls, 1);
+
+    repo.historyGate.complete();
+    repo.activeGate.complete();
+    await pumpEventQueue();
+    expect(state.noQuestionAvailable, isFalse);
   });
 
   test('a failed cooldown fetch is not cached and retries on next init',

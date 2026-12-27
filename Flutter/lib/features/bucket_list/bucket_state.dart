@@ -32,6 +32,7 @@ class BucketState extends BaseState
   /// snapshot fetch that captured an older value will NOT clobber the list —
   /// the already-applied events are the fresher source of truth (F-RT4).
   int _itemsVersion = 0;
+  final RequestGuard _bucketRequests = RequestGuard();
 
   List<BucketItem> get items => _items;
   int get offset => _offset;
@@ -74,6 +75,7 @@ class BucketState extends BaseState
         loadFromCache: _loadFromCache,
         hasChanges: () => _hasBucketChanges(epoch: epoch),
         fetchFromNetwork: () => fetchBucket(epoch: epoch),
+        requestKey: 'init',
       );
     } finally {
       _isInitLoading = false;
@@ -112,11 +114,16 @@ class BucketState extends BaseState
   }
 
   Future<void> fetchBucket({required int epoch}) async {
+    final requestToken = _bucketRequests.begin();
     await runSafe(() async {
       final versionAtFetchStart = _itemsVersion;
       final result = await _repository.fetchBucketList();
+      if (!_bucketRequests.isCurrent(requestToken)) return;
       await handleResult(result, onSuccess: (value) async {
-        if (versionAtFetchStart != _itemsVersion) return;
+        if (!_bucketRequests.isCurrent(requestToken) ||
+            versionAtFetchStart != _itemsVersion) {
+          return;
+        }
         _items = value;
         _knownIds
           ..clear()
@@ -130,11 +137,16 @@ class BucketState extends BaseState
 
   Future<void> refreshFromRealtime() async {
     final epoch = CacheService.checkpointEpoch;
+    final requestToken = _bucketRequests.begin();
     await runSafe(() async {
       final versionAtFetchStart = _itemsVersion;
       final result = await _repository.fetchBucketList();
+      if (!_bucketRequests.isCurrent(requestToken)) return;
       await handleResult(result, onSuccess: (value) async {
-        if (versionAtFetchStart != _itemsVersion) return;
+        if (!_bucketRequests.isCurrent(requestToken) ||
+            versionAtFetchStart != _itemsVersion) {
+          return;
+        }
         _items = value;
         _knownIds
           ..clear()
@@ -300,6 +312,7 @@ class BucketState extends BaseState
 
   void clear() {
     cancelPending();
+    _bucketRequests.invalidate();
     _itemsVersion++;
     _items = [];
     _knownIds.clear();

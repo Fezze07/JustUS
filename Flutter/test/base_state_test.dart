@@ -553,6 +553,70 @@ void main() {
       expect(_printed.join('\n'), contains('fetch boom'));
       expect(_uncaught, isEmpty);
     });
+
+    test('concurrent loads with the same requestKey share one fetch', () async {
+      final state = _TestState();
+      final started = Completer<void>();
+      final release = Completer<void>();
+      var cacheCalls = 0;
+      var fetchCalls = 0;
+
+      Future<void> fetch() async {
+        fetchCalls++;
+        started.complete();
+        await release.future;
+      }
+
+      final first = state.loadWithChangeDetection(
+        loadFromCache: () async {
+          cacheCalls++;
+        },
+        hasChanges: () async => true,
+        fetchFromNetwork: fetch,
+        requestKey: 'feature',
+      );
+      final second = state.loadWithChangeDetection(
+        loadFromCache: () async {
+          cacheCalls++;
+        },
+        hasChanges: () async => true,
+        fetchFromNetwork: fetch,
+        requestKey: 'feature',
+      );
+
+      await Future.wait([first, second]).timeout(const Duration(seconds: 5));
+      expect(cacheCalls, 1);
+      expect(fetchCalls, 1);
+      expect(started.isCompleted, isTrue);
+
+      release.complete();
+      await pumpEventQueue();
+
+      var laterFetches = 0;
+      await state.loadWithChangeDetection(
+        loadFromCache: () async {},
+        hasChanges: () async => true,
+        fetchFromNetwork: () async {
+          laterFetches++;
+        },
+        requestKey: 'feature',
+      );
+      await pumpEventQueue();
+      expect(laterFetches, 1,
+          reason: 'the request key is released once the fetch settles');
+    });
+
+    test('RequestGuard drops older tokens and invalidated streams', () {
+      final guard = RequestGuard();
+      final first = guard.begin();
+      final second = guard.begin();
+
+      expect(guard.isCurrent(first), isFalse);
+      expect(guard.isCurrent(second), isTrue);
+
+      guard.invalidate();
+      expect(guard.isCurrent(second), isFalse);
+    });
   });
 
   group('BaseRepository.hasChanges', () {

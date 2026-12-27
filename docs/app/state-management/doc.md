@@ -10,7 +10,7 @@ The five building blocks are:
 2. Feature states — nine classes extending `BaseState` (some with `CheckpointMixin`).
 3. `ResultWrapper<T>` (`Flutter/lib/core/network/result_wrapper.dart`, 25 lines) — sealed Success / GenericError / NetworkError.
 4. `CheckpointMixin` (`Flutter/lib/core/local_storage/checkpoint_mixin.dart`, 57 lines) — writes max-timestamp checkpoints into `CacheService` (SharedPreferences).
-5. `StateMessageListener<T extends BaseState, W extends StatefulWidget>` (same file, base_state.dart:118-156) — screen mixin that renders `BaseState.message` through `ErrorHandler.showSnackBar` and clears it; mixed into the eight screens that own a message-bearing state, plus the global `AuthMessageHost` mounted in `MaterialApp.builder` for the shared `AuthState`.
+5. `StateMessageListener<T extends BaseState, W extends StatefulWidget>` (same file, base_state.dart:161-200) - screen mixin that renders `BaseState.message` through `ErrorHandler.showSnackBar` and clears it; mixed into the eight screens that own a message-bearing state, plus the global `AuthMessageHost` mounted in `MaterialApp.builder` for the shared `AuthState`.
 
 State definition sites:
 
@@ -30,18 +30,20 @@ State definition sites:
 
 ## BaseState
 
-`BaseState` (base_state.dart:10) adds to `ChangeNotifier`:
-- `isLoading` getter backed by `_isLoading` (base_state.dart:15).
-- `message` getter backed by `_message` (base_state.dart:16); per-screen consumption is centralized in the `StateMessageListener` mixin (below), which renders it and then clears it.
-- `notifyListeners()` override (base_state.dart:20-29) — frame coalescing: one delivery at the end of the next frame, and the state schedules that frame itself.
-- `setLoading` / `setMessage` / `clearMessage` (base_state.dart:31-44) — mutators that also notify.
-- `loadWithChangeDetection` (base_state.dart:46-65) — cache → change-check → optional fire-and-forget fetch.
-- `handleResult<T>` (base_state.dart:67-84) — switch over `ResultWrapper`; Success runs optional `onSuccess`, GenericError/NetworkError route to `ErrorHandler` and notify.
-- `runSafe` (base_state.dart:86-106) — loading-state + error envelope for async actions; returns `Future<bool>`.
+`RequestGuard` (base_state.dart:10-18) is the shared monotonic request token: `begin()` starts a newer request, `isCurrent(token)` checks whether it is still the latest, and `invalidate()` discards in-flight results after a mutation/reset.
+
+`BaseState` (base_state.dart:20) adds to `ChangeNotifier`:
+- `isLoading` getter backed by `_isLoading` (base_state.dart:21).
+- `message` getter backed by `_message` (base_state.dart:22); per-screen consumption is centralized in the `StateMessageListener` mixin (below), which renders it and then clears it.
+- `notifyListeners()` override (base_state.dart:31-40) — frame coalescing: one delivery at the end of the next frame, and the state schedules that frame itself.
+- `setLoading` / `setMessage` / `clearMessage` (base_state.dart:42-55) — mutators that also notify.
+- `loadWithChangeDetection` (base_state.dart:63-108) — cache → change-check → optional fire-and-forget fetch; optional `requestKey` single-flight.
+- `handleResult<T>` (base_state.dart:111-127) — switch over `ResultWrapper`; Success runs optional `onSuccess`, GenericError/NetworkError route to `ErrorHandler` and notify.
+- `runSafe` (base_state.dart:130-150) — loading-state + error envelope for async actions; returns `Future<bool>`.
 
 ### Frame coalescing analysis
 
-Implementation (base_state.dart:20-29):
+Implementation (base_state.dart:31-40):
 
 ```dart
 void notifyListeners() {
@@ -73,7 +75,7 @@ Edge cases / risks:
 
 ## StateMessageListener
 
-`StateMessageListener<T extends BaseState, W extends StatefulWidget> on State<W>` (base_state.dart:118-156) is the single path that turns a state's `message` into user-visible feedback. A screen that owns a message-bearing state mixes it in and supplies the provider read:
+`StateMessageListener<T extends BaseState, W extends StatefulWidget> on State<W>` (base_state.dart:161-200) is the single path that turns a state's `message` into user-visible feedback. A screen that owns a message-bearing state mixes it in and supplies the provider read:
 
 ```dart
 class _MoodScreenState extends State<MoodScreen>
@@ -95,9 +97,11 @@ class _MoodScreenState extends State<MoodScreen>
 
 ## loadWithChangeDetection
 
-Real implementation (base_state.dart:46-65):
+Real implementation (base_state.dart:63-108, `requestKey` guard and error absorption abbreviated):
 
 ```dart
+if (requestKey != null && _activeLoads.containsKey(requestKey)) return;
+// register key; released when the background fetch settles
 await loadFromCache();                 // (1) seed state from disk
 bool changed = true;                   // (2) compare checkpoint vs server
 try {
@@ -107,32 +111,31 @@ try {
   changed = true;
 }
 if (changed) {
-  unawaited(fetchFromNetwork()         // (3) fire-and-forget full refresh
-    .catchError((e, st) => ErrorHandler.handle(e, stackTrace: st)));
+  // (3) fire-and-forget full refresh; errors go to ErrorHandler
 }
 ```
 
 The user-supplied pipeline "cache → checkpoint → network → comparison → state update" maps to:
 1. **cache**: `loadFromCache` populates in-memory state from `StorageService` (SharedPreferences) and is expected to call `notifyListeners()` itself (e.g. `bucket_state.dart:41-45`, `mood_state.dart:81-101`).
 2. **checkpoint**: the `<state>Changes()` callback reads the checkpoint and compares against server max-timestamp — via `CheckpointMixin`-persisted values and repository helpers (`base_repository.dart:79-108` `hasChanges`, `CacheService.needsRefresh` `cache_service.dart:66-77`). Some states perform an extra network RPC inside `hasChanges` (e.g. `_hasBucketChanges` calls `getActivePartnership` + `hasNewBucketItems`, bucket_state.dart:47-57).
-3. **network**: `fetchFromNetwork` is invoked **unawaited** only if `hasChanges` returned `true`. Each state's `fetchFromNetwork` runs its own repo fetches, writes StorageService, writes the checkpoint (optimistically cleared in some states: `mood_state.dart:63-67`, `bucket_state.dart:52-55`). Checkpoint writes carry the `CacheService.checkpointEpoch` captured at operation start; a logout/wipe `clearAll` bumps the epoch, so an in-flight fetch that completes afterwards drops its write-back instead of re-persisting the previous user's checkpoint.
-4. **comparison**: the ONLY comparison is the boolean `hasChanges` decision. The network result is unconditionally applied — there is no merge, no diff, no conflict resolution. The "comparison" is purely a gate that decides *whether to fetch*, not *how to apply*.
-5. **state update**: occurs inside each state's success handler (`handleResult`/`handleAsync` onSuccess) which replaces the whole collection/object, then persists.
+3. **network**: `fetchFromNetwork` is invoked **unawaited** only if `hasChanges` returned `true`, and optional `requestKey` single-flight dedupe rejects a duplicate call while the cache/check/fetch chain is still in flight. Each state's `fetchFromNetwork` runs its own repo fetches, writes StorageService, writes the checkpoint (optimistically cleared in some states: `mood_state.dart:63-67`, `bucket_state.dart:52-55`). Checkpoint writes carry the `CacheService.checkpointEpoch` captured at operation start; a logout/wipe `clearAll` bumps the epoch, so an in-flight fetch that completes afterwards drops its write-back instead of re-persisting the previous user's checkpoint. Network apply paths also capture a per-resource `RequestGuard` token and re-check it after awaits before mutating memory/cache/checkpoint.
+4. **comparison**: the ONLY comparison is the boolean `hasChanges` decision. The network result is applied only if its captured request token is still current (stale responses are discarded before memory/cache/checkpoint writes); there is still no merge, diff or conflict resolution within a current response. The "comparison" is a gate that decides *whether to fetch* plus a token guard that decides *whether the result may apply*.
+5. **state update**: occurs inside each state's success handler (`handleResult`/`handleAsync` onSuccess) which replaces the whole collection/object, then persists, guarded by the captured request token.
 
-Callers: `HomepageState.init` (homepage_state.dart:26-34), `MoodState.initHome`/`initMoodScreen` (mood_state.dart:30-56), `BucketState.init` (bucket_state.dart:27-39), `GameState.init` (game_state.dart:78-86), `DriveState.initialLoad` (drive_state.dart facade; delegates the three callbacks to `DriveSyncCoordinator`).
+Callers: `HomepageState.init` (`requestKey: 'init'`), `MoodState.initHome` (`'initHome'`) / `initMoodScreen` (`'initMoodScreen'`), `BucketState.init` (`'init'`), `GameState.init` (`'init'`), `DriveState.initialLoad` (drive_state.dart facade; delegates the three callbacks to `DriveSyncCoordinator`, which has its own single-flight sync queue).
 
 ### Failure cases
 
-1. **Fire-and-forget: no completion signal from `loadWithChangeDetection` — by design** — `fetchFromNetwork()` is unawaited (base_state.dart:61). The cache *is* the UI and the network is a silent revalidation, so the refresh is deliberately not awaited: callers cannot await completion through `loadWithChangeDetection` itself, subsequent operations have no generic completion hook, and `isLoading` is never set by `loadWithChangeDetection`, so there is no loading indicator for the refresh. `DriveState` exposes an explicit awaitable instead of changing that contract: `DriveState.waitForSync()` → `DriveSyncCoordinator.waitForSync()` awaits the coordinator's single-flight `_activeSync` future when present (all pages, tombstone reconciliation, cache writes and queued follow-up included), while the load itself stays cache-first and fire-and-forget. Confidence: HIGH (structural).
-2. **`hasChanges` failure no longer skips the refresh** — if `hasChanges` throws (e.g. offline during `_hasBucketChanges` network calls), the exception is caught inside `loadWithChangeDetection` (base_state.dart:53-58) and routed to `ErrorHandler.handle`, and `changed` is set to `true` → the network fetch still runs and the caller's future never rejects → so `BucketState.init`'s `try/finally` still clears `_isInitLoading` and the unhandled-async-error path is gone; the app refreshes instead of silently keeping stale cache, and the user does get a surface (error snackbar/dialog, `error_handler.dart:163-175`) instead of a silent failure. Confidence: HIGH.
-3. **Re-`init` duplication / no dedupe** — `loadWithChangeDetection` has no in-flight guard. `HomepageState.init` and `MoodState.initHome` call it with no internal guard (unlike `BucketState._isInitLoading` bucket_state.dart:28, `DriveState._initialLoading` in the facade, `GameState._isFetchingQuestion`). Tab re-activation (TabScreenMixin loadData) and pull-to-refresh can start a second fetch while the first is still running → two concurrent network fetches, last-write-wins, no ordering guarantee. Confidence: HIGH.
-4. **Stale-response overwrite (no generation token)** — because fetch is unawaited and un-guarded, a slow first fetch can land *after* a faster second fetch and overwrite the newer data with older data. Guards exist for specific paths: `BucketState` skips a snapshot whose version was bumped mid-fetch (bucket_state.dart:80-91, 130-162), `HomepageState` refetches a miss-you total observed stale (homepage_state.dart:39-58, 65-75), and `CheckpointMixin` write-order tokens drop an older-observed checkpoint write (checkpoint_mixin.dart). Other states (mood/game/drive snapshot sockets) replace in-memory collections without a request-id check — a slow fetch landing after a faster one can replace newer data, though checkpoints (and hence cold-start correctness) are protected. Confidence: MEDIUM (possible, not observed in tests).
+1. **Fire-and-forget: no completion signal from `loadWithChangeDetection` — by design** - `fetchFromNetwork()` is unawaited (base_state.dart:84-98). The cache *is* the UI and the network is a silent revalidation, so the refresh is deliberately not awaited: callers cannot await completion through `loadWithChangeDetection` itself, subsequent operations have no generic completion hook, and `isLoading` is never set by `loadWithChangeDetection`, so there is no loading indicator for the refresh. A `requestKey` entry stays registered until that background fetch settles and is removed afterwards (including on error), so the single-flight semantics do not change the fire-and-forget return contract. `DriveState` exposes an explicit awaitable instead of changing that contract: `DriveState.waitForSync()` → `DriveSyncCoordinator.waitForSync()` awaits the coordinator's single-flight `_activeSync` future when present (all pages, tombstone reconciliation, cache writes and queued follow-up included), while the load itself stays cache-first and fire-and-forget. Confidence: HIGH (structural).
+2. **`hasChanges` failure no longer skips the refresh** - if `hasChanges` throws (e.g. offline during `_hasBucketChanges` network calls), the exception is caught inside `loadWithChangeDetection` (base_state.dart:76-81) and routed to `ErrorHandler.handle`, and `changed` is set to `true` → the network fetch still runs and the caller's future never rejects → so `BucketState.init`'s `try/finally` still clears `_isInitLoading` and the unhandled-async-error path is gone; the app refreshes instead of silently keeping stale cache, and the user does get a surface (error snackbar/dialog, `error_handler.dart:163-175`) instead of a silent failure. Confidence: HIGH.
+3. **Re-`init` duplication is single-flighted per state** — `loadWithChangeDetection` takes an optional `requestKey`; while that key's cache/check/fetch chain is active, a second call with the same key returns immediately without repeating cache reads, change checks or the network fetch. Homepage/Mood/Bucket/Game init calls pass fixed keys (`'init'`, `'initHome'`, `'initMoodScreen'`), so homepage `_loadData`'s four-way `Future.wait`, pull-to-refresh during an in-flight init, and TabScreenMixin re-activation do not start duplicate inits. The key is released only when the background fetch settles (success or error), preserving the fire-and-forget contract; a forced refresh arriving during an in-flight init is a no-op rather than a duplicate load. Confidence: HIGH.
+4. **Stale-response overwrite is token-guarded on apply** — `BaseState` exposes `RequestGuard` (`begin`/`isCurrent`/`invalidate`, base_state.dart). Homepage (miss-you total), Mood (my/partner mood, recent emojis, timeline, load-more), Game (history, active/new question, availability) and Bucket (snapshot/refetch) capture the token after each network await, then re-check it before mutating memory and after each cache/checkpoint write; local mutations, realtime applies and `clear()` invalidate the affected guards so an older gated response cannot overwrite newer state or save older caches/checkpoints. Homepage still refetches when `_missYouVersion` changes mid-fetch, Bucket keeps its `_itemsVersion` check, and `CheckpointMixin` write-order tokens still drop older-observed checkpoint writes. In-flight requests are discarded, not cancelled (no abort/timeout). Confidence: HIGH.
 5. **Checkpoint semantics can force repeated fetches** — optimistic checkpoint resets (`CacheService.kCheckpointEmpty`, `cache_service.dart:9`) are written inside `hasChanges` only when `changed == true` (mood_state.dart:63-67). If the subsequent network fetch fails, the checkpoint stays `EMPTY`, so every subsequent `init()` computes `hasChanges == true` again and refires the network fetch — a retry-every-init loop, and a duplicate fetch per init even while the network is down. Confidence: HIGH (both states do this).
 6. **Null/empty server data misread as deletion** — `BaseRepository.hasChanges` returns `checkpoint != kCheckpointEmpty` when the server returns no max row (base_repository.dart:95-98): an `EMPTY` checkpoint plus an empty server table is treated as "no changes", but a *real* timestamp checkpoint plus empty server table is treated as "everything was deleted" → forces a full refetch. Correct in most cases but conflates "server hole / RLS-invisible data" with "deleted". Confidence: MEDIUM.
 
 ## ResultWrapper
 
-`ResultWrapper<T>` (result_wrapper.dart:6-25) is a sealed class with `Success<T>.value`, `GenericError<T>.code/message/details`, and `NetworkError<T>.message`. It is consumed through extensions on `Result` types defined in `all_imports.dart` (e.g. `handleAsync`, `handle`, `valueOrNull`, `isSuccess`, `isError`) that are used pervasively in states. BaseState's `handleResult` (base_state.dart:67-84) routes `GenericError`/`NetworkError` into `ErrorHandler.handle` and calls `notifyListeners()`, but does NOT clear data or revert state — errors leave the last good state intact. Note: two states use the raw `handle` while others use `handleAsync`; `GameState.handleAnswerUpdate` uses `result.handle(...)` (game_state.dart:536-555) while `fetchHistory` uses `handleAsync` (game_state.dart:373-387) — inconsistent style, and `ProfileState.loadProfile` reads `valueOrNull` directly (profile_state.dart:79).
+`ResultWrapper<T>` (result_wrapper.dart:6-25) is a sealed class with `Success<T>.value`, `GenericError<T>.code/message/details`, and `NetworkError<T>.message`. It is consumed through extensions on `Result` types defined in `all_imports.dart` (e.g. `handleAsync`, `handle`, `valueOrNull`, `isSuccess`, `isError`) that are used pervasively in states. BaseState's `handleResult` (base_state.dart:111-127) routes `GenericError`/`NetworkError` into `ErrorHandler.handle` and calls `notifyListeners()`, but does NOT clear data or revert state — errors leave the last good state intact. Note: two states use the raw `handle` while others use `handleAsync`; `GameState.handleAnswerUpdate` uses `result.handle(...)` (game_state.dart:536-555) while `fetchHistory` uses `handleAsync` (game_state.dart:373-387) — inconsistent style, and `ProfileState.loadProfile` reads `valueOrNull` directly (profile_state.dart:79).
 
 ## Provider wiring
 
@@ -235,9 +238,9 @@ Callers: `HomepageState.init` (homepage_state.dart:26-34), `MoodState.initHome`/
 
 ## Concurrent operation handling
 
-- Guards: `BucketState._isInitLoading` (+try/finally, bucket_state.dart:28-38), `DriveState._initialLoading` (facade), `DriveSyncCoordinator`'s single-flight sync queue and `isLoadingMore` guard, `DriveFavoritesCoordinator.isLoadingMore`, `DriveState.loadSingleItem` last-write-wins (facade), `GameState._isFetchingQuestion` (line 65, guarded 217-218), `ProfileState` in-flight load coalescing + `_lastFetch` throttle + generation invalidation in `clear()` (profile_state.dart:41-59, 182-192), `MoodState._isSyncingLocale` in AuthState's locale sync (`InstallationRegistrar.syncLocale`), `_currentUserId ??=` in GameState (line 89) to avoid duplicate reads, and the `DriveOperationToken` guard on Drive sync/favorites/upload/mutation operations (checked against generation, partnership scope and checkpoint epoch).
-- Debounced: all trailing-edge timers come from the shared `TrailingEdgeDebounce` mixin (`lib/core/realtime/trailing_edge_debounce.dart`) — per-feature realtime handlers 120-150 ms, plus 300 ms lifecycle resume in `RealtimeSyncConnection`; Bucket cache flush 2s (bucket_state.dart:212-218, epoch captured in `_pendingCacheEpoch`); locale sync 500 ms on resume (`auth_state.dart` + `InstallationRegistrar.syncLocale`); `BaseRepository.fetchMaxTimestamp` dedupes concurrent duplicate timestamp queries via a static pending-futures map (base_repository.dart:16-57) — the *only* shared concurrent-operation dedupe in the codebase.
-- Absent: no request cancellation, no timeout-abort, no generation tokens for in-flight fetches outside `ProfileState` and Drive (sync, favorites, upload, delete, reaction and favorite mutations), no global serialization of init vs realtime (a realtime apply can race a full fetch), no dedupe of `init()` on Homepage/Mood.
+- Guards: shared `loadWithChangeDetection(requestKey:)` single-flight and `RequestGuard` tokens in `BaseState` across Homepage/Mood/Bucket/Game, `BucketState._isInitLoading` (+try/finally), `BucketState._itemsVersion`, `DriveState._initialLoading`, `DriveSyncCoordinator`'s single-flight sync queue and `isLoadingMore` guard, `DriveFavoritesCoordinator.isLoadingMore`, `DriveState.loadSingleItem` last-write-wins, `GameState._isFetchingQuestion`, `ProfileState` in-flight load coalescing + `_lastFetch` throttle + generation invalidation in `clear()`, `MoodState._isSyncingLocale` in AuthState's locale sync (`InstallationRegistrar.syncLocale`), `_currentUserId ??=` in GameState to avoid duplicate reads, and the `DriveOperationToken` guard on Drive sync/favorites/upload/mutation operations (checked against generation, partnership scope and checkpoint epoch).
+- Debounced: all trailing-edge timers come from the shared `TrailingEdgeDebounce` mixin (`lib/core/realtime/trailing_edge_debounce.dart`) — per-feature realtime handlers 120-150 ms, plus 300 ms lifecycle resume in `RealtimeSyncConnection`; Bucket cache flush 2s (bucket_state.dart:212-218, epoch captured in `_pendingCacheEpoch`); locale sync 500 ms on resume (`auth_state.dart` + `InstallationRegistrar.syncLocale`); `BaseRepository.fetchMaxTimestamp` dedupes concurrent duplicate timestamp queries via a static pending-futures map (base_repository.dart:16-57), alongside the init-level single-flight keys.
+- Absent: no request cancellation or timeout-abort; stale results are dropped at apply time, not aborted; there is no global serialization of init vs realtime (realtime apply invalidates affected fetch tokens instead).
 
 ## Whether state survives navigation
 
@@ -254,7 +257,7 @@ Callers: `HomepageState.init` (homepage_state.dart:26-34), `MoodState.initHome`/
 ## Current behavior caveats
 
 - Partner identity is duplicated across `AuthState` (`_partnerId`, `_partnershipId`, `_partnerDisplayName`) and `PartnerState` (`_partnershipInfo`), with separate refresh paths; realtime updates both from the same source, and `RealtimeSyncScope` merges them in `resolveRealtimeIdentity()` (`realtime_sync_scope.dart:22-45`). A transient divergence can occur until the next notify converges both.
-- Homepage `_loadData` launches four concurrent inits (`Future.wait([homepageState.init(), moodState.initHome(), profileState.loadProfile(), bucketState.init()])`, `homepage_screen.dart:50-69`) with no shared loading state, cancel or dedupe across them and no aggregate loading indicator.
+- Homepage `_loadData` launches four concurrent inits (`Future.wait([homepageState.init(), moodState.initHome(), profileState.loadProfile(), bucketState.init()])`, `homepage_screen.dart:50-69`). Overlapping invocations no longer duplicate in-flight work (each init is single-flight; `ProfileState` coalesces its in-flight load), but there is still no shared aggregate loading indicator across the four states.
 
 ## Invariants
 
@@ -271,16 +274,16 @@ Callers: `HomepageState.init` (homepage_state.dart:26-34), `MoodState.initHome`/
 
 | Concern | Status |
 |---|---|
-| BaseState hooking into ChangeNotifier | IMPLEMENTED (base_state.dart:10-29) |
+| BaseState hooking into ChangeNotifier | IMPLEMENTED (base_state.dart:20-40; `RequestGuard` at 10-18) |
 | State message → snackbar surfacing | IMPLEMENTED (`StateMessageListener` mixin, 8 screens + the global `AuthMessageHost`; the state owns the message, the screen/root renders and clears it, `showPendingMessage()` drains it before a pop) |
 | Frame coalescing | IMPLEMENTED (per-instance only; the state schedules the frame that delivers the notification) |
-| loadWithChangeDetection | IMPLEMENTED (base_state.dart:46-65); `hasChanges` exceptions caught and routed to `ErrorHandler.handle`, refetch triggered on failure |
+| loadWithChangeDetection | IMPLEMENTED (base_state.dart); `hasChanges` exceptions caught and routed to `ErrorHandler.handle`, refetch triggered on failure; optional `requestKey` single-flight keeps the key until the background fetch settles |
 | Change-check via checkpoint vs server max-timestamp | IMPLEMENTED (base_repository.dart:79-108, checkpoint_mixin.dart) |
 | Stale-while-revalidate cache pattern | IMPLEMENTED (all cache states) |
 | Optimistic updates w/ rollback | IMPLEMENTED (drive: delete/toggle rollback, serialized cache writes; mood: in-memory-only optimistic + full rollback; bucket: done toggle optimistic + rollback) |
 | Realtime push into local state | IMPLEMENTED (`lib/core/realtime/` facade + connection + handlers; mode-scoped bindings and refreshes) |
-| De-duplication of concurrent fetches | PARTIALLY IMPLEMENTED (per-state guards; homepage/mood unguarded; no shared coordinator) |
-| Stale-response handling (ordering) | PARTIALLY IMPLEMENTED (Bucket version gate, Homepage stale-snapshot refetch, CheckpointMixin writer tokens; other states replace collections without request-id checks) |
+| De-duplication of concurrent fetches | IMPLEMENTED (BaseState `requestKey` single-flight for Homepage/Mood/Bucket/Game init; Profile in-flight coalescing; Drive single-flight sync queue; per-state refresh guards) |
+| Stale-response handling (ordering) | IMPLEMENTED (`RequestGuard` tokens on Homepage/Mood/Game/Bucket apply paths, Bucket version gate, Homepage stale-snapshot refetch, Drive operation tokens, CheckpointMixin writer tokens) |
 | State survival across navigation | IMPLEMENTED (root-provided) |
 | Theme preference persistence | IMPLEMENTED (`ThemeProvider.storageKey`; restored pre-`runApp`; preserved by `clearAll`) |
 | State survival across lifecycle | IMPLEMENTED (resume refresh-all; background unsubscribe) |

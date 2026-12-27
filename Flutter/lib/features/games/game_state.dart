@@ -71,6 +71,9 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
   bool _suspended = false;
 
   int _checkpointToken = 0;
+  final RequestGuard _historyRequests = RequestGuard();
+  final RequestGuard _questionRequests = RequestGuard();
+  final RequestGuard _availabilityRequests = RequestGuard();
 
   int _beginCheckpointToken() => ++_checkpointToken;
 
@@ -125,6 +128,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
       loadFromCache: _loadFromCache,
       hasChanges: () async => localeRefresh || await _hasGameChanges(),
       fetchFromNetwork: () => _fetchAllInBackground(epoch: epoch),
+      requestKey: 'init',
     );
   }
 
@@ -302,7 +306,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
       fetchHistory(epoch: epoch, token: token),
       _fetchActiveQuestion(epoch: epoch, token: token),
     ]);
-    if (_currentQuestion == null) {
+    if (_currentQuestion == null && token == _checkpointToken) {
       await _checkQuestionAvailability();
     }
   }
@@ -315,10 +319,13 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
   /// created while this device was offline. Never inserts and never notifies
   /// the partner.
   Future<void> _fetchActiveQuestion({required int epoch, int? token}) async {
+    final requestToken = _questionRequests.begin();
     final result = await _repo.fetchActiveQuestion();
+    if (!_questionRequests.isCurrent(requestToken)) return;
 
     await result.handleAsync(
       onSuccess: (value) async {
+        if (!_questionRequests.isCurrent(requestToken)) return;
         if (value != null) {
           _currentQuestion = value;
           _noQuestionAvailable = false;
@@ -329,7 +336,9 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
           _noQuestionAvailable = true;
           await StorageService.clearCachedGameQuestion();
         }
+        if (!_questionRequests.isCurrent(requestToken)) return;
         await _updateQuestionCheckpoint(epoch: epoch, token: token);
+        if (!_questionRequests.isCurrent(requestToken)) return;
         notifyListeners();
       },
     );
@@ -339,8 +348,11 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
   /// remains, whether the whole catalogue was played, or whether it is empty.
   /// A failed request leaves the current state untouched.
   Future<void> _checkQuestionAvailability() async {
+    final token = _availabilityRequests.begin();
     final result = await _repo.checkQuestionAvailability();
-    if (_currentQuestion != null) return;
+    if (!_availabilityRequests.isCurrent(token) || _currentQuestion != null) {
+      return;
+    }
 
     switch (result) {
       case Success<GameQuestionAvailability>(:final value):
@@ -407,40 +419,46 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
   Future<void> fetchNewQuestion({bool showLoading = true}) async {
     if (_isFetchingQuestion) return;
     _isFetchingQuestion = true;
+    final requestToken = _questionRequests.begin();
+    _availabilityRequests.invalidate();
     if (showLoading) {
       setLoading(true);
     }
     notifyListeners();
 
     final result = await _repo.fetchNewGameQuestion();
+    final isCurrent = _questionRequests.isCurrent(requestToken);
 
     var noQuestionAvailable = false;
 
-    await result.handleAsync(
-      onSuccess: (value) async {
-        if (value == null) {
-          noQuestionAvailable = true;
-          return;
-        }
-        _noQuestionAvailable = false;
-        _allQuestionsCompleted = false;
-        // Don't save if question text is empty
-        if (value.question.isNotEmpty) {
-          _currentQuestion = value;
-          await StorageService.saveGameQuestion(value);
-        } else {
-          noQuestionAvailable = true;
-          _currentQuestion = null;
-          await StorageService.clearCachedGameQuestion();
-        }
-      },
-    );
+    if (isCurrent) {
+      await result.handleAsync(
+        onSuccess: (value) async {
+          if (!_questionRequests.isCurrent(requestToken)) return;
+          if (value == null) {
+            noQuestionAvailable = true;
+            return;
+          }
+          _noQuestionAvailable = false;
+          _allQuestionsCompleted = false;
+          // Don't save if question text is empty
+          if (value.question.isNotEmpty) {
+            _currentQuestion = value;
+            await StorageService.saveGameQuestion(value);
+          } else {
+            noQuestionAvailable = true;
+            _currentQuestion = null;
+            await StorageService.clearCachedGameQuestion();
+          }
+        },
+      );
+    }
 
     // A terminal "there is no question" answer must clear the PERSISTED
     // question too. Nulling only `_currentQuestion` left the stale row in the
     // cache, so the next cold start resurrected a question the server had
     // already retired (every other terminal path here clears the cache).
-    if (noQuestionAvailable) {
+    if (noQuestionAvailable && _questionRequests.isCurrent(requestToken)) {
       _currentQuestion = null;
       _noQuestionAvailable = true;
       await StorageService.clearCachedGameQuestion();
@@ -452,7 +470,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
     _isFetchingQuestion = false;
     notifyListeners();
 
-    if (noQuestionAvailable) {
+    if (noQuestionAvailable && _questionRequests.isCurrent(requestToken)) {
       await _checkQuestionAvailability();
     }
   }
@@ -529,10 +547,12 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
       return;
     }
 
+    _invalidateGameFetches();
     final result = await _repo.submitAnswer(_currentQuestion!.id, option);
 
     await result.handleAsync(
       onSuccess: (value) async {
+        _invalidateGameFetches();
         final wasPending = !_currentQuestion!.partnerAnswered;
         setMessage(LanguageHelper.appLoc.game_answerSent);
         _currentQuestion = _currentQuestion!.copyWith(
@@ -597,18 +617,24 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
   Future<void> fetchHistory(
       {required int epoch, int? token, void Function()? onSuccess}) async {
     final writeToken = token ?? _beginCheckpointToken();
+    final requestToken = _historyRequests.begin();
     final result = await _repo.fetchGameHistory();
+    if (!_historyRequests.isCurrent(requestToken)) return;
 
     await result.handleAsync(
       onSuccess: (value) async {
+        if (!_historyRequests.isCurrent(requestToken)) return;
         _history = value;
         _historyOffset = value.length;
         _hasMoreHistory = value.length >= GameRepository.historyPageSize;
         await StorageService.saveGameHistory(value);
+        if (!_historyRequests.isCurrent(requestToken)) return;
         await _updateGameCheckpoint(epoch: epoch, token: writeToken);
+        if (!_historyRequests.isCurrent(requestToken)) return;
         onSuccess?.call();
       },
     );
+    if (!_historyRequests.isCurrent(requestToken)) return;
     notifyListeners();
   }
 
@@ -618,24 +644,29 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
     if (_isLoadingMoreHistory || !_hasMoreHistory) return;
 
     _isLoadingMoreHistory = true;
+    final requestToken = _historyRequests.begin();
 
-    final result = await _repo.fetchGameHistory(offset: _historyOffset);
+    try {
+      final result = await _repo.fetchGameHistory(offset: _historyOffset);
+      if (!_historyRequests.isCurrent(requestToken)) return;
 
-    _isLoadingMoreHistory = false;
-
-    await result.handleAsync(
-      onSuccess: (value) async {
-        final knownIds = _history.map((item) => item.questionId).toSet();
-        _history = [
-          ..._history,
-          ...value.where((item) => !knownIds.contains(item.questionId)),
-        ];
-        _historyOffset = _history.length;
-        _hasMoreHistory = value.length >= GameRepository.historyPageSize;
-        notifyListeners();
-        await StorageService.saveGameHistory(_history);
-      },
-    );
+      await result.handleAsync(
+        onSuccess: (value) async {
+          if (!_historyRequests.isCurrent(requestToken)) return;
+          final knownIds = _history.map((item) => item.questionId).toSet();
+          _history = [
+            ..._history,
+            ...value.where((item) => !knownIds.contains(item.questionId)),
+          ];
+          _historyOffset = _history.length;
+          _hasMoreHistory = value.length >= GameRepository.historyPageSize;
+          notifyListeners();
+          await StorageService.saveGameHistory(_history);
+        },
+      );
+    } finally {
+      _isLoadingMoreHistory = false;
+    }
   }
 
   Future<void> refreshFromRealtime() async {
@@ -648,6 +679,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
 
     if (gameId == null || userId == null) return;
 
+    _invalidateGameFetches();
     _currentUserId ??= await StorageService.getUserId();
 
     if (_currentUserId != null &&
@@ -688,6 +720,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
     final id = rowInt(oldRecord, 'id');
     if (id == null) return;
 
+    _invalidateGameFetches();
     if (_currentQuestion != null && _currentQuestion!.id == id) {
       _currentQuestion = null;
       await StorageService.clearCachedGameQuestion();
@@ -708,6 +741,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
     final status = newRecord['status'] as String?;
     if (status == null) return;
 
+    _questionRequests.invalidate();
     _currentQuestion = _currentQuestion!.copyWith(
       status: status,
     );
@@ -739,6 +773,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
         _currentQuestion!.id == gameId;
     if (isOwnInsert) return;
 
+    _invalidateGameFetches();
     if (_currentQuestion != null && _currentQuestion!.id == gameId) {
       _currentQuestion = _currentQuestion!.copyWith(partnerAnswered: true);
       await StorageService.saveGameQuestion(_currentQuestion!);
@@ -792,6 +827,7 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
     final result = await _repo.fetchAnswerStatus(gameId);
     result.handle(
       onSuccess: (value) async {
+        _invalidateGameFetches();
         if (_currentQuestion != null && _currentQuestion!.id == gameId) {
           _currentQuestion = _currentQuestion!.copyWith(
             hasAnswered: value.hasAnswered,
@@ -812,7 +848,15 @@ class GameState extends BaseState with CheckpointMixin, WidgetsBindingObserver {
     );
   }
 
+  void _invalidateGameFetches() {
+    _questionRequests.invalidate();
+    _historyRequests.invalidate();
+    _availabilityRequests.invalidate();
+  }
+
   void clear() {
+    _invalidateGameFetches();
+    _checkpointToken++;
     _currentQuestion = null;
     _history = [];
     _historyOffset = 0;

@@ -355,6 +355,180 @@ void main() {
           reason: 'paging resumes right after the replaced page');
     });
   });
+
+  group('concurrent mood fetches (48.5)', () {
+    test('overlapping initHome calls share one network fetch', () async {
+      await StorageService.saveUserId(42);
+      await StorageService.savePartner(77, 'Partner');
+      final repo = _GatedInitHomeMoodRepository();
+      final state = MoodState(repository: repo);
+
+      final first = state.initHome();
+      final second = state.initHome();
+      await Future.wait([first, second]).timeout(const Duration(seconds: 5));
+      await repo.myStarted.future.timeout(const Duration(seconds: 5));
+
+      expect(repo.hasNewMoodsCalls, 1);
+      expect(repo.myCalls, 1);
+      expect(repo.partnerCalls, 1);
+
+      repo.myGate.complete();
+      repo.partnerGate.complete();
+      await pumpEventQueue();
+      expect(state.userMood, '😄');
+      expect(state.partnerMood, '🥰');
+
+      state.clear();
+    });
+
+    test('older gated my-mood response cannot overwrite newer state or cache',
+        () async {
+      final repo = _SequencedMyMoodRepository(
+        gates: [Completer<void>(), Completer<void>()],
+        started: [Completer<void>(), Completer<void>()],
+        emojis: ['😄', '😡'],
+      );
+      final state = MoodState(repository: repo);
+
+      final older = state.fetchMyMood();
+      await repo.started[0].future.timeout(const Duration(seconds: 5));
+      final newer = state.fetchMyMood();
+      await repo.started[1].future.timeout(const Duration(seconds: 5));
+
+      repo.gates[1].complete();
+      await newer.timeout(const Duration(seconds: 5));
+      expect(state.userMood, '😡');
+      expect(await StorageService.getMood('me'), '😡');
+
+      repo.gates[0].complete();
+      await older.timeout(const Duration(seconds: 5));
+
+      expect(state.userMood, '😡');
+      expect(await StorageService.getMood('me'), '😡',
+          reason: 'the stale response must not overwrite the newer cache');
+
+      state.clear();
+    });
+
+    test(
+        'older gated timeline response cannot overwrite newer history or '
+        'checkpoint', () async {
+      final repo = _SequencedTimelineRepository(
+        gates: [Completer<void>(), Completer<void>()],
+        started: [Completer<void>(), Completer<void>()],
+        ids: [
+          [1, 2],
+          [9, 10],
+        ],
+      );
+      final state = MoodState(repository: repo);
+
+      final older =
+          state.fetchTimeline(epoch: CacheService.checkpointEpoch);
+      await repo.started[0].future.timeout(const Duration(seconds: 5));
+      final newer =
+          state.fetchTimeline(epoch: CacheService.checkpointEpoch);
+      await repo.started[1].future.timeout(const Duration(seconds: 5));
+
+      repo.gates[1].complete();
+      await newer.timeout(const Duration(seconds: 5));
+      expect(state.timeline.map((e) => e.id), [9, 10]);
+      expect((await StorageService.getTimeline()).map((e) => e.id), [9, 10]);
+      final newerCheckpoint =
+          await CacheService.getCheckpoint(CacheService.kMoods);
+
+      repo.gates[0].complete();
+      await older.timeout(const Duration(seconds: 5));
+
+      expect(state.timeline.map((e) => e.id), [9, 10]);
+      expect((await StorageService.getTimeline()).map((e) => e.id), [9, 10]);
+      expect(await CacheService.getCheckpoint(CacheService.kMoods),
+          newerCheckpoint);
+
+      state.clear();
+    });
+  });
+}
+
+class _GatedInitHomeMoodRepository extends MoodRepository {
+  final Completer<void> myGate = Completer<void>();
+  final Completer<void> partnerGate = Completer<void>();
+  final Completer<void> myStarted = Completer<void>();
+  int hasNewMoodsCalls = 0;
+  int myCalls = 0;
+  int partnerCalls = 0;
+
+  @override
+  Future<bool> hasNewMoods(int uid, int? partnerId) async {
+    hasNewMoodsCalls++;
+    return true;
+  }
+
+  @override
+  Future<ResultWrapper<MoodResponse>> fetchMyMood() async {
+    myCalls++;
+    if (!myStarted.isCompleted) myStarted.complete();
+    await myGate.future;
+    return Success(MoodResponse(success: true, emoji: '😄'));
+  }
+
+  @override
+  Future<ResultWrapper<MoodResponse>> fetchPartnerMood() async {
+    partnerCalls++;
+    await partnerGate.future;
+    return Success(MoodResponse(success: true, emoji: '🥰'));
+  }
+}
+
+class _SequencedMyMoodRepository extends MoodRepository {
+  _SequencedMyMoodRepository({
+    required this.gates,
+    required this.started,
+    required this.emojis,
+  });
+
+  final List<Completer<void>> gates;
+  final List<Completer<void>> started;
+  final List<String> emojis;
+  int _calls = 0;
+
+  @override
+  Future<ResultWrapper<MoodResponse>> fetchMyMood() async {
+    final call = _calls++;
+    started[call].complete();
+    await gates[call].future;
+    return Success(MoodResponse(success: true, emoji: emojis[call]));
+  }
+}
+
+class _SequencedTimelineRepository extends MoodRepository {
+  _SequencedTimelineRepository({
+    required this.gates,
+    required this.started,
+    required this.ids,
+  });
+
+  final List<Completer<void>> gates;
+  final List<Completer<void>> started;
+  final List<List<int>> ids;
+  int _calls = 0;
+
+  @override
+  Future<ResultWrapper<List<MoodEntry>>> fetchTimeline(
+      {int limit = 4, int offset = 0}) async {
+    final call = _calls++;
+    started[call].complete();
+    await gates[call].future;
+    return Success<List<MoodEntry>>([
+      for (final id in ids[call])
+        MoodEntry(
+          id: id,
+          userId: 42,
+          emoji: 'e$id',
+          createdAt: DateTime.utc(2026, 5, id).toIso8601String(),
+        ),
+    ]);
+  }
 }
 
 /// Serves deterministic, page-sized timeline slices and records the offsets it

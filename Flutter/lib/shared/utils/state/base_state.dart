@@ -7,10 +7,21 @@ import 'package:justus/all_imports.dart';
 
 import 'package:flutter/widgets.dart';
 
+class RequestGuard {
+  int _current = 0;
+
+  int begin() => ++_current;
+
+  bool isCurrent(int token) => token == _current;
+
+  void invalidate() => _current++;
+}
+
 abstract class BaseState extends ChangeNotifier {
   bool _isLoading = false;
   String? _message;
   bool _pendingNotify = false;
+  final Map<String, Completer<void>> _activeLoads = {};
 
   bool get isLoading => _isLoading;
   String? get message => _message;
@@ -53,20 +64,46 @@ abstract class BaseState extends ChangeNotifier {
     required Future<void> Function() loadFromCache,
     required Future<bool> Function() hasChanges,
     required Future<void> Function() fetchFromNetwork,
+    String? requestKey,
   }) async {
-    await loadFromCache();
-    bool changed = true;
+    if (requestKey != null && _activeLoads.containsKey(requestKey)) return;
+    final done = requestKey == null ? null : Completer<void>();
+    if (done != null) _activeLoads[requestKey!] = done;
+    var handedOff = false;
     try {
-      changed = await hasChanges();
-    } catch (e, st) {
-      ErrorHandler.handle(e, stackTrace: st);
-      changed = true;
-    }
-
-    if (changed) {
-      unawaited(fetchFromNetwork().catchError((Object e, StackTrace st) {
+      await loadFromCache();
+      bool changed = true;
+      try {
+        changed = await hasChanges();
+      } catch (e, st) {
         ErrorHandler.handle(e, stackTrace: st);
-      }));
+        changed = true;
+      }
+
+      if (changed) {
+        final fetch = fetchFromNetwork();
+        handedOff = true;
+        final handled = fetch.then<void>((_) {}, onError: (Object e, StackTrace st) {
+          ErrorHandler.handle(e, stackTrace: st);
+        });
+        if (done == null) {
+          unawaited(handled);
+        } else {
+          unawaited(handled.whenComplete(() {
+            if (identical(_activeLoads[requestKey!], done)) {
+              _activeLoads.remove(requestKey);
+            }
+            if (!done.isCompleted) done.complete();
+          }));
+        }
+      }
+    } finally {
+      if (!handedOff && done != null) {
+        if (identical(_activeLoads[requestKey!], done)) {
+          _activeLoads.remove(requestKey);
+        }
+        if (!done.isCompleted) done.complete();
+      }
     }
   }
 

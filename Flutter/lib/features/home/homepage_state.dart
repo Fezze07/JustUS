@@ -15,6 +15,7 @@ class HomepageState extends BaseState {
   int _missYouVersion = 0;
 
   final LinkedHashSet<int> _countedMissYouKeys = LinkedHashSet<int>();
+  final RequestGuard _missYouRequests = RequestGuard();
 
   int get totalMissYou => _totalMissYou;
 
@@ -25,6 +26,7 @@ class HomepageState extends BaseState {
         CacheService.kMissYou,
       ),
       fetchFromNetwork: fetchTotalMissYou,
+      requestKey: 'init',
     );
   }
 
@@ -37,17 +39,22 @@ class HomepageState extends BaseState {
   }
 
   Future<void> fetchTotalMissYou() async {
+    final token = _missYouRequests.begin();
     final epoch = CacheService.checkpointEpoch;
     final versionAtFetchStart = _missYouVersion;
     final result = await _repo.fetchMissYouTotal();
+    if (!_missYouRequests.isCurrent(token)) return;
 
     await result.handleAsync(
       onSuccess: (value) async {
+        if (!_missYouRequests.isCurrent(token)) return;
         if (versionAtFetchStart != _missYouVersion) {
           return fetchTotalMissYou();
         }
         _totalMissYou = value.total;
+        if (!_missYouRequests.isCurrent(token)) return;
         await StorageService.saveTotalMissYou(value.total);
+        if (!_missYouRequests.isCurrent(token)) return;
         await CacheService.saveCheckpoint(
           CacheService.kMissYou,
           DateTime.now().toUtc().toIso8601String(),
@@ -55,6 +62,7 @@ class HomepageState extends BaseState {
         );
       },
     );
+    if (!_missYouRequests.isCurrent(token)) return;
     notifyListeners();
   }
 
@@ -116,6 +124,7 @@ class HomepageState extends BaseState {
   }
 
   void clear() {
+    _missYouRequests.invalidate();
     _totalMissYou = 0;
     _countedMissYouKeys.clear();
     _missYouVersion = 0;
