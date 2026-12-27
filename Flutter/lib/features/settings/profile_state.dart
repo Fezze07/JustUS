@@ -9,12 +9,15 @@ import 'package:justus/all_imports.dart';
 class ProfileState extends BaseState {
   final PartnershipRepository _partnershipRepo;
   final UserRepository _userRepo;
+  final PartnershipCoordinator? _partnerships;
 
   ProfileState({
     PartnershipRepository? partnershipRepo,
     UserRepository? userRepo,
+    PartnershipCoordinator? coordinator,
   })  : _partnershipRepo = partnershipRepo ?? PartnershipRepository(),
-        _userRepo = userRepo ?? UserRepository();
+        _userRepo = userRepo ?? UserRepository(),
+        _partnerships = coordinator;
 
   User? _userProfile;
   User? _partnerProfile;
@@ -120,7 +123,12 @@ class ProfileState extends BaseState {
                 partnership.partner == null)) {
           _partnerProfile = null;
           _anniversaryDate = null;
-          await StorageService.clearPartner();
+          final partnerships = _partnerships;
+          if (partnerships != null) {
+            await partnerships.clearPartnerStorageForProfile();
+          } else {
+            await PartnershipCoordinator.clearPartnerStorage();
+          }
         } else {
           await handleResult(partnerResult, onSuccess: (value) async {
             _partnerProfile = value;

@@ -143,7 +143,11 @@ class JustUsApp extends StatelessWidget {
 
         // Global state
         ChangeNotifierProvider(create: (_) => AuthState()),
-        ChangeNotifierProvider(create: (_) => PartnerState()),
+        ChangeNotifierProvider(
+          create: (context) => PartnerState(
+            coordinator: context.read<AuthState>().partnershipCoordinator,
+          ),
+        ),
 
         // Feature states
         ChangeNotifierProvider(create: (_) => HomepageState()),
@@ -152,7 +156,11 @@ class JustUsApp extends StatelessWidget {
         ChangeNotifierProvider(
             create: (_) => GameState(languageProvider: languageProvider)),
         ChangeNotifierProvider(create: (_) => DriveState()),
-        ChangeNotifierProvider(create: (_) => ProfileState()),
+        ChangeNotifierProvider(
+          create: (context) => ProfileState(
+            coordinator: context.read<AuthState>().partnershipCoordinator,
+          ),
+        ),
       ],
       child: PostAuthNavigationCoordinator(
         builder: (context, navigationObserver) => RealtimeSyncScope(

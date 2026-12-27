@@ -201,7 +201,7 @@ Flutter UI (LoginScreen)
 
 9. **Navigation Routing**
    - File: [login_screen.dart](file:///f:/JustUS/Flutter/lib/features/auth/screens/login_screen.dart#L105-L116)
-   - Checks `AuthState.hasPartner` (`_partnerId != null`):
+   - Checks `AuthState.hasPartner` (shared `PartnershipCoordinator.partnerId != null`):
      - `true`: Replaces stack with `AppRoutes.mainShell` (`MainShell`).
      - `false`: Replaces stack with `PartnerScreen()`.
 

@@ -5,39 +5,63 @@
 import 'package:justus/all_imports.dart';
 
 class PartnerState extends BaseState {
-  PartnerState({PartnershipRepository? repository})
-    : _repo = repository ?? PartnershipRepository();
+  PartnerState({
+    PartnershipRepository? repository,
+    PartnershipCoordinator? coordinator,
+  }) : _coordinator =
+            coordinator ??
+            PartnershipCoordinator(
+              repo: repository ?? PartnershipRepository(),
+              isLoggedIn: () => true,
+              isLoggingOut: () => false,
+              onInvitationsChanged: () {},
+            ) {
+    _coordinator.addPartnershipListener(_handlePartnershipChanged);
+  }
 
-  final PartnershipRepository _repo;
+  final PartnershipCoordinator _coordinator;
 
-  PartnershipResponse? _partnershipInfo;
-  PartnershipCancellation? _cancellation;
-  int _generation = 0;
+  void _handlePartnershipChanged() => notifyListeners();
 
-  PartnershipResponse? get partnershipInfo => _partnershipInfo;
-  PartnershipCancellation? get cancellation => _cancellation;
+  PartnershipResponse? get partnershipInfo => _coordinator.partnershipInfo;
+  PartnershipCancellation? get cancellation => _coordinator.cancellation;
 
-  User? get partner => _partnershipInfo?.partner;
+  User? get partner => _coordinator.partnershipInfo?.partner;
 
   void clear() {
-    _generation++;
-    _partnershipInfo = null;
-    _cancellation = null;
-    notifyListeners();
+    _coordinator.clearPartnership();
   }
 
   Future<void> fetchPartnership() async {
     if (!await hasActiveSession()) return;
-    final generation = _generation;
+    final generation = _coordinator.generation;
     await runSafe(() async {
-      final hadCancellation = _cancellation != null;
-      final result = await _repo.getPartnership();
-      if (generation != _generation || !await hasActiveSession()) return;
-      await handleResult(result, onSuccess: _applyPartnership);
-      if (result is! Success<PartnershipResponse>) return;
-      await fetchCancellation();
-      if (generation != _generation || !await hasActiveSession()) return;
-      _teleportIfEnded(hadCancellation);
+      final hadCancellation = _coordinator.cancellation != null;
+      await _coordinator.serialize(() async {
+        if (generation != _coordinator.generation ||
+            !await hasActiveSession()) {
+          return;
+        }
+        final result = await _coordinator.fetchPartnershipResult();
+        if (generation != _coordinator.generation ||
+            !await hasActiveSession()) {
+          return;
+        }
+        await handleResult(
+          result,
+          onSuccess: (value) => _coordinator.applyPartnership(
+            value,
+            generation: generation,
+          ),
+        );
+        if (result is! Success<PartnershipResponse>) return;
+        await fetchCancellation();
+        if (generation != _coordinator.generation ||
+            !await hasActiveSession()) {
+          return;
+        }
+        _teleportIfEnded(hadCancellation);
+      });
     });
   }
 
@@ -50,147 +74,177 @@ class PartnerState extends BaseState {
         ),
       );
     }
-    final generation = _generation;
-    final result = await _repo.getPartnership();
-    if (generation != _generation || !await hasActiveSession()) {
-      return const GenericError<PartnershipResponse>(
-        details: AppError(
-          code: ErrorCodes.authFail002,
-          message: 'Session ended during partnership lookup',
-        ),
-      );
-    }
-    if (result is Success<PartnershipResponse>) {
-      await _applyPartnership(result.value);
-      notifyListeners();
-    }
-    return result;
+    final generation = _coordinator.generation;
+    return _coordinator.serialize(() async {
+      if (generation != _coordinator.generation ||
+          !await hasActiveSession()) {
+        return const GenericError<PartnershipResponse>(
+          details: AppError(
+            code: ErrorCodes.authFail002,
+            message: 'Session ended during partnership lookup',
+          ),
+        );
+      }
+      final result = await _coordinator.fetchPartnershipResult();
+      if (generation != _coordinator.generation ||
+          !await hasActiveSession()) {
+        return const GenericError<PartnershipResponse>(
+          details: AppError(
+            code: ErrorCodes.authFail002,
+            message: 'Session ended during partnership lookup',
+          ),
+        );
+      }
+      if (result is Success<PartnershipResponse>) {
+        await _coordinator.applyPartnership(
+          result.value,
+          generation: generation,
+        );
+        notifyListeners();
+      }
+      return result;
+    });
   }
 
   Future<void> refreshFromRealtime() async {
     if (!await hasActiveSession()) return;
-    final generation = _generation;
+    final generation = _coordinator.generation;
     await runSafe(() async {
-      final hadCancellation = _cancellation != null;
-      final result = await _repo.getPartnership();
-      if (generation != _generation || !await hasActiveSession()) return;
-      await handleResult(result, onSuccess: _applyPartnership);
-      if (result is! Success<PartnershipResponse>) return;
-      await fetchCancellation(showLoading: false);
-      if (generation != _generation || !await hasActiveSession()) return;
-      _teleportIfEnded(hadCancellation);
+      final hadCancellation = _coordinator.cancellation != null;
+      await _coordinator.serialize(() async {
+        if (generation != _coordinator.generation ||
+            !await hasActiveSession()) {
+          return;
+        }
+        final result = await _coordinator.fetchPartnershipResult();
+        if (generation != _coordinator.generation ||
+            !await hasActiveSession()) {
+          return;
+        }
+        await handleResult(
+          result,
+          onSuccess: (value) => _coordinator.applyPartnership(
+            value,
+            generation: generation,
+          ),
+        );
+        if (result is! Success<PartnershipResponse>) return;
+        await fetchCancellation(showLoading: false);
+        if (generation != _coordinator.generation ||
+            !await hasActiveSession()) {
+          return;
+        }
+        _teleportIfEnded(hadCancellation);
+      });
     }, showLoading: false);
   }
 
   Future<void> fetchCancellation({bool showLoading = true}) async {
     if (!await hasActiveSession()) return;
-    final generation = _generation;
+    final generation = _coordinator.generation;
     await runSafe(() async {
-      final result = await _repo.getCancellation();
-      if (generation != _generation || !await hasActiveSession()) return;
-      await handleResult(
-        result,
-        onSuccess: (value) async {
-          _cancellation = value;
-        },
-      );
+      await _coordinator.serialize(() async {
+        if (generation != _coordinator.generation ||
+            !await hasActiveSession()) {
+          return;
+        }
+        final result = await _coordinator.fetchCancellationResult();
+        if (generation != _coordinator.generation ||
+            !await hasActiveSession()) {
+          return;
+        }
+        await handleResult(
+          result,
+          onSuccess: (value) async {
+            _coordinator.applyCancellation(value, generation: generation);
+          },
+        );
+      });
     }, showLoading: showLoading);
   }
 
-  Future<ResultWrapper<void>> requestCancellation(int partnershipId) async {
-    PartnershipRepository.clearPartnershipCache();
-    final result = await _repo.requestCancellation(partnershipId);
-    if (result is Success<void>) {
-      await fetchPartnership();
-    }
-    return result;
+  Future<ResultWrapper<void>> requestCancellation(int partnershipId) {
+    return _coordinator.serialize(() async {
+      PartnershipRepository.clearPartnershipCache();
+      final result = await _coordinator.requestCancellation(partnershipId);
+      if (result is Success<void>) {
+        await fetchPartnership();
+      }
+      return result;
+    });
   }
 
   Future<ResultWrapper<void>> completeCoupleOnboarding({
     required int partnershipId,
     required String coupleEmojis,
     required DateTime anniversaryDate,
-  }) async {
-    PartnershipRepository.clearPartnershipCache();
-    final result = await _repo.completeCoupleOnboarding(
-      partnershipId: partnershipId,
-      coupleEmojis: coupleEmojis,
-      anniversaryDate: anniversaryDate,
-    );
-    if (result is Success<void>) {
-      await fetchPartnership();
-    }
-    return result;
+  }) {
+    return _coordinator.serialize(() async {
+      PartnershipRepository.clearPartnershipCache();
+      final result = await _coordinator.completeCoupleOnboarding(
+        partnershipId: partnershipId,
+        coupleEmojis: coupleEmojis,
+        anniversaryDate: anniversaryDate,
+      );
+      if (result is Success<void>) {
+        await fetchPartnership();
+      }
+      return result;
+    });
   }
 
-  Future<ResultWrapper<void>> revertCancellation(int partnershipId) async {
-    PartnershipRepository.clearPartnershipCache();
-    final result = await _repo.revertCancellation(partnershipId);
-    if (result is Success<void>) {
-      await fetchPartnership();
-    }
-    return result;
+  Future<ResultWrapper<void>> revertCancellation(int partnershipId) {
+    return _coordinator.serialize(() async {
+      PartnershipRepository.clearPartnershipCache();
+      final result = await _coordinator.revertCancellation(partnershipId);
+      if (result is Success<void>) {
+        await fetchPartnership();
+      }
+      return result;
+    });
   }
 
   Future<ResultWrapper<Map<String, dynamic>>> acceptCancellation(
     int partnershipId,
-  ) async {
-    PartnershipRepository.clearPartnershipCache();
-    final result = await _repo.acceptCancellation(partnershipId);
-    if (result is Success<Map<String, dynamic>>) {
-      await fetchPartnership();
-      return result;
-    }
-    // Lost response reconciliation: the request is gone only when the
-    // partnership row is gone too (an expired request reverts to accepted).
-    await fetchCancellation(showLoading: false);
-    await fetchPartnership();
-    if (_cancellation == null && _partnershipInfo?.partner == null) {
-      return const Success<Map<String, dynamic>>(<String, dynamic>{
-        'ended': true,
-      });
-    }
-    return result;
-  }
-
-  Future<void> _applyPartnership(PartnershipResponse value) async {
-    final previousPartner = _partnershipInfo?.partner;
-    final previousPartnershipId = _partnershipInfo?.partnershipId;
-    _partnershipInfo = value;
-    final dissolved =
-        previousPartner != null &&
-        (value.partner == null ||
-            (value.partnershipId != null &&
-                previousPartnershipId != null &&
-                value.partnershipId != previousPartnershipId));
-    if (dissolved) {
-      await MediaCacheService().clear();
-    }
-    if (value.status == 'accepted' && value.partner != null) {
-      await StorageService.savePartner(
-        value.partner!.id,
-        value.partner!.username,
-      );
-      final pid = value.partnershipId;
-      if (pid != null && pid > 0) {
-        await StorageService.savePartnershipId(pid);
+  ) {
+    return _coordinator.serialize(() async {
+      PartnershipRepository.clearPartnershipCache();
+      final result = await _coordinator.acceptCancellation(partnershipId);
+      if (result is Success<Map<String, dynamic>>) {
+        await fetchPartnership();
+        return result;
       }
-    } else {
-      await StorageService.clearPartner();
-    }
+      // Lost response reconciliation: the request is gone only when the
+      // partnership row is gone too (an expired request reverts to accepted).
+      await fetchCancellation(showLoading: false);
+      await fetchPartnership();
+      if (_coordinator.cancellation == null &&
+          _coordinator.partnershipInfo?.partner == null) {
+        return const Success<Map<String, dynamic>>(<String, dynamic>{
+          'ended': true,
+        });
+      }
+      return result;
+    });
   }
 
   /// A cancellation that was known and is now gone with no accepted partner
   /// means the partner accepted: leave any pushed route for PartnerScreen.
   void _teleportIfEnded(bool hadCancellation) {
     if (!hadCancellation ||
-        _cancellation != null ||
-        _partnershipInfo?.partner != null) {
+        _coordinator.cancellation != null ||
+        _coordinator.partnershipInfo?.partner != null) {
       return;
     }
     final nav = ErrorHandler.navigatorKey.currentState;
     if (nav != null && nav.mounted) {
       nav.pushNamedAndRemoveUntil(AppRoutes.partner, (route) => false);
     }
+  }
+
+  @override
+  void dispose() {
+    _coordinator.removePartnershipListener(_handlePartnershipChanged);
+    super.dispose();
   }
 }

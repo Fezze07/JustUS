@@ -67,14 +67,16 @@ class AuthState extends BaseState
       isLoggingOut: () => _isLoggingOut,
       onInvitationsChanged: notifyListeners,
     );
+    _partnerships.addPartnershipListener(_handlePartnershipChanged);
   }
+
+  PartnershipCoordinator get partnershipCoordinator => _partnerships;
+
+  void _handlePartnershipChanged() => notifyListeners();
 
   String? _accessToken;
   String? _username;
   int? _userId;
-  int? _partnerId;
-  int? _partnershipId;
-  String? _partnerDisplayName;
   String? _pendingLoginEmail;
   bool _isSigningIn = false;
   bool _isLoggingOut = false;
@@ -93,16 +95,16 @@ class AuthState extends BaseState
 
   String? get username => _username;
   int? get userId => _userId;
-  int? get partnerId => _partnerId;
-  int? get partnershipId => _partnershipId;
-  String? get partnerDisplayName => _partnerDisplayName;
+  int? get partnerId => _partnerships.partnerId;
+  int? get partnershipId => _partnerships.partnershipId;
+  String? get partnerDisplayName => _partnerships.partnerDisplayName;
   List<PartnershipInvitation> get sentInvitations =>
       _partnerships.sentInvitations;
   List<PartnershipInvitation> get receivedInvitations =>
       _partnerships.receivedInvitations;
 
   bool get isLoggedIn => _accessToken != null && _accessToken!.isNotEmpty;
-  bool get hasPartner => _partnerId != null;
+  bool get hasPartner => _partnerships.partnerId != null;
 
   Future<void> init() async {
     ApiService.onSessionExpired = () async {
@@ -132,21 +134,23 @@ class AuthState extends BaseState
     _accessToken = session?.accessToken;
     _username = results[0] as String?;
     _userId = results[1] as int?;
-    _partnerId = results[2] as int?;
-    _partnerDisplayName = results[3] as String?;
-    _partnershipId = results[4] as int?;
+    _partnerships.restoreIdentity(
+      partnerId: results[2] as int?,
+      partnershipId: results[4] as int?,
+      partnerDisplayName: results[3] as String?,
+    );
 
     // Bind the storage namespace to the persisted partnership so feature
     // caches and checkpoints are never read under a different partnership
     // (F-SC8). No cache clearing at cold start — the same partnership.
-    StorageService.setActivePartnership(_partnershipId);
+    StorageService.setActivePartnership(_partnerships.partnershipId);
 
     // 2. Check Supabase session
     if (session == null) {
       if (_username != null ||
           _userId != null ||
-          _partnerId != null ||
-          _partnershipId != null) {
+          _partnerships.partnerId != null ||
+          _partnerships.partnershipId != null) {
         await logout();
       }
     } else {
@@ -392,22 +396,24 @@ class AuthState extends BaseState
 
   Future<bool> acceptInvitation(int invitationId) async {
     return runSafe(() async {
-      final result = await _partnerships.accept(invitationId);
-      if (result.isError) {
-        throw result;
-      }
-      AnsiLogger.auth('RPC partnership_accept success', tag: 'AuthState');
-      await _partnerships.fetchInvitations();
+      await _partnerships.serialize(() async {
+        final result = await _partnerships.accept(invitationId);
+        if (result.isError) {
+          throw result;
+        }
+        AnsiLogger.auth('RPC partnership_accept success', tag: 'AuthState');
+        await _partnerships.fetchInvitations();
 
-      AnsiLogger.auth('Fetching active partnership info...', tag: 'AuthState');
-      final partnership = await _partnerships.fetchPartnership();
+        AnsiLogger.auth('Fetching active partnership info...', tag: 'AuthState');
+        final partnership = await _partnerships.fetchPartnership();
 
-      AnsiLogger.auth('Partnership data: $partnership', tag: 'AuthState');
+        AnsiLogger.auth('Partnership data: $partnership', tag: 'AuthState');
 
-      await syncPartnership(partnership);
-      if (hasPartner) {
-        AnsiLogger.auth('Partner set successfully', tag: 'AuthState');
-      }
+        await syncPartnership(partnership);
+        if (hasPartner) {
+          AnsiLogger.auth('Partner set successfully', tag: 'AuthState');
+        }
+      });
       setMessage(LanguageHelper.appLoc.partner_requestAccepted);
     });
   }
@@ -441,47 +447,29 @@ class AuthState extends BaseState
     required int partnerId,
     required String displayName,
     int? partnershipId,
-  }) async {
-    _partnerId = partnerId;
-    _partnerDisplayName = displayName;
-    _partnershipId = partnershipId;
-
-    await StorageService.savePartner(partnerId, displayName);
-    if (partnershipId != null) {
-      await StorageService.savePartnershipId(partnershipId);
-    }
-    notifyListeners();
-  }
+  }) =>
+      _partnerships.setPartner(
+        partnerId: partnerId,
+        displayName: displayName,
+        partnershipId: partnershipId,
+      );
 
   /// Reconciles [AuthState] with a fetched [PartnershipResponse]. A null
   /// response (e.g. a failed lookup) is ignored so transient errors never
   /// clear an existing partner.
   Future<void> syncPartnership(PartnershipResponse? partnership) async {
     if (partnership == null) return;
-
-    final partner = partnership.partner;
-    final pid = partnership.partnershipId;
-    if (partner != null &&
-        partnership.status == 'accepted' &&
-        pid != null &&
-        pid > 0) {
-      await setPartner(
-        partnerId: partner.id,
-        displayName: partner.username,
-        partnershipId: pid,
-      );
-    } else {
-      _partnerId = null;
-      _partnershipId = null;
-      _partnerDisplayName = null;
-      await StorageService.clearPartner();
-      notifyListeners();
-    }
+    await _partnerships.applyPartnership(partnership);
   }
 
   Future<void> _refreshPartnership({bool notifyOnFailure = false}) async {
     try {
-      await syncPartnership(await _partnerships.fetchPartnership());
+      await _partnerships.serialize(() async {
+        final generation = _partnerships.generation;
+        final partnership = await _partnerships.fetchPartnership();
+        if (generation != _partnerships.generation) return;
+        await syncPartnership(partnership);
+      });
     } catch (e, st) {
       ErrorHandler.handle(e, stackTrace: st, showUI: false);
       if (notifyOnFailure) {
@@ -505,6 +493,7 @@ class AuthState extends BaseState
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     cancelPending();
+    _partnerships.removePartnershipListener(_handlePartnershipChanged);
     _installations.dispose();
     unawaited(_authSubscription?.cancel());
     unawaited(_installationIdSubscription?.cancel());
@@ -526,9 +515,6 @@ class AuthState extends BaseState
       _accessToken = null;
       _username = null;
       _userId = null;
-      _partnerId = null;
-      _partnershipId = null;
-      _partnerDisplayName = null;
       _pendingLoginEmail = null;
       _partnerships.reset();
       onClearFeatureStates?.call();

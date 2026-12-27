@@ -44,8 +44,8 @@ There are **three coordinated logout/invalidation mechanisms** — `StorageServi
 | Key constant | Storage key string | Data type | Producer | Consumer | Lifetime | Logout | Wipe | Notes |
 |---|---|---|---|---|---|---|---|---|
 | `_keyUserId` | `user_id` | `int?` (stored as string) | `AuthState.setLoginData` | `StorageService.getUserId` (all repos, `BaseRepository`) | Account lifetime | `deleteAll` | `deleteAll` | Legacy sentinel `-1` translated to `null` on read (`:207`) |
-| `_keyPartnerId` | `partner_id` | `int?` (stored as string) | `AuthState.setPartner`, `PartnerState.refreshFromRealtime` | `StorageService.getPartnerId` (all feature states/repos) | Partnership lifetime | `deleteAll` | `deleteAll` | Sentinel `-1` translated to `null` (`:207`) |
-| `_keyPartnershipId` | `partnership_id` | `int?` (stored as string) | `AuthState.setPartner`, `PartnerState.refreshFromRealtime` | `StorageService.getPartnershipId`, `AuthState.init` | Partnership lifetime | `deleteAll` | `deleteAll` | |
+| `_keyPartnerId` | `partner_id` | `int?` (stored as string) | `PartnershipCoordinator.setPartner`/`applyPartnership` (shared by `AuthState`/`PartnerState`/`ProfileState` in production) | `StorageService.getPartnerId` (all feature states/repos) | Partnership lifetime | `deleteAll` | `deleteAll` | Sentinel `-1` translated to `null` (`:207`) |
+| `_keyPartnershipId` | `partnership_id` | `int?` (stored as string) | `PartnershipCoordinator.setPartner`/`applyPartnership` (shared by `AuthState`/`PartnerState`/`ProfileState` in production) | `StorageService.getPartnershipId`, `AuthState.init` | Partnership lifetime | `deleteAll` | `deleteAll` | |
 | `device_fingerprint` | `device_fingerprint` | `String` (UUID v4) | `StorageService.getOrCreateDeviceFingerprint` | `ApiService._buildHeaders`, `ApiService.authHeaders` (protected media), `InstallationIdService.getDeviceFingerprint`, `AuthSessionService.syncBackendSession` | Device lifetime — persists logout; regenerates only on app-data clear / reinstall | **preserved** by `clearAll` | kept (wipe never touches secure storage) | Device attribute, not user data. `main()` primes the in-memory cache via `ApiService.primeDeviceFingerprint()` so media requests before the first API call still carry the header |
 | `_keyRequestBindingSecret` | `request_binding_secret` | `String?` | `AuthSessionService.syncBackendSession` via `StorageService.saveRequestBindingSecret` | `ApiService._buildHeaders` | Session lifetime | `deleteAll` | `deleteAll` | Also bridges into `ApiService._cachedRequestBindingSecret`; if missing, `ApiService._buildHeaders` re-runs session bind through `onMissingBindingSecret` before signing (deduplicated in-flight, 30s cooldown) |
 
@@ -54,7 +54,7 @@ There are **three coordinated logout/invalidation mechanisms** — `StorageServi
 | Key constant | Storage key string | Data type | Producer | Consumer | Lifetime | Logout | Wipe | Notes |
 |---|---|---|---|---|---|---|---|---|
 | `_keyUsername` | `username` | `String?` | `AuthState.setLoginData` | `GameState._resolveCachedNames`, `GameRepository.submitAnswer`, all `notifyPartnerOnce` calls | Account lifetime | `p.clear()` | `clearAppCache` **does not** remove this | Non-sensitive (display name prefix). |
-| `_keyPartnerDisplayName` | `partner_display_name` | `String?` | `StorageService.savePartner` | `StorageService.getPartnerDisplayName`, `AuthState.init` | Partnership lifetime | `p.clear()` | Not cleared (retained across wipe) | Removed by `clearPartner()` on dissolution. |
+| `_keyPartnerDisplayName` | `partner_display_name` | `String?` | `PartnershipCoordinator` via `StorageService.savePartner` | `StorageService.getPartnerDisplayName`, `AuthState.init` | Partnership lifetime | `p.clear()` | Not cleared (retained across wipe) | Removed by `clearPartner()` on dissolution. |
 
 ### SharedPreferences — Device Preferences
 
