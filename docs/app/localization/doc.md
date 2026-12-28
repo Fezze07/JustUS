@@ -19,7 +19,7 @@ The platform supports two languages:
   - Maintains `supportedLanguages` catalog (`AppLanguage` objects containing `code`, `englishName`, `nativeName`, `flagEmoji`).
   - Resolves locales with fallback fallback logic (`resolveLocale`, `resolveLanguageCode`).
   - Implements `localeResolutionCallback` for Flutter `MaterialApp`.
-  - Manages static `AppLocalizations? _appLoc` for non-contextual or background isolate translation access (`LanguageHelper.appLoc`, `LanguageHelper.initFromSystemLocale()`).
+  - Manages static `AppLocalizations? _appLoc` for non-contextual translation access (`LanguageHelper.appLoc`, `LanguageHelper.initFromSystemLocale()`), used by foreground notification localization.
 - **`LanguageProvider`** ([language_provider.dart](file:///f:/JustUS/Flutter/lib/core/localization/language_provider.dart)):
   - `ChangeNotifier` state manager controlling active app `Locale`.
   - Persists and loads locale preference via `SharedPreferences`.
@@ -47,13 +47,12 @@ The platform supports two languages:
                 └─► MaterialApp rebuilt via Selector2(languageProvider.locale)
 ```
 
-### Background Isolate Initialization (Push Notifications)
-When a push notification arrives while the app is killed/backgrounded:
-1. `_firebaseMessagingBackgroundHandler` is triggered in a separate Dart VM isolate.
-2. Calls `WidgetsFlutterBinding.ensureInitialized()`.
-3. Calls `LanguageHelper.initFromSystemLocale()`.
-4. Obtains system locale via `ui.PlatformDispatcher.instance.locale`.
-5. Resolves against supported locales (`it`/`en`) and initializes `LanguageHelper.appLoc` to display localized local notifications.
+### Non-Contextual Notification Localization
+Foreground notifications are localized in the main isolate:
+1. `NotificationService.showRemoteMessage` loads the saved locale via `LanguageHelper.currentLocaleCode()`.
+2. If no saved preference exists, it falls back to `LanguageHelper.initFromSystemLocale()`.
+3. `LanguageHelper.appLoc` resolves the notification ARB strings.
+No Dart background isolate handler is registered; background/killed notifications are localized server-side and rendered by the OS system tray.
 
 ---
 
@@ -149,7 +148,7 @@ The cancellation flow reads its copy from the ARB files (no hardcoded English):
 | `partner_cancellationEndContent` | This will delete all shared data. This action is final. | Tutti i dati condivisi verranno eliminati. L'azione è definitiva. |
 | `partner_cancellationEnded` | Partnership ended. All shared data was deleted. | Partnership interrotta. Tutti i dati condivisi sono stati eliminati. |
 
-The three push keys (`notif_cancellationRequested_*`, `notif_cancellationDeclined_*`, `notif_cancellationAccepted_*`) mirror the backend templates and are consumed by `NotificationService._localizeNotification` when a data-only push arrives.
+The three push keys (`notif_cancellationRequested_*`, `notif_cancellationDeclined_*`, `notif_cancellationAccepted_*`) mirror the backend templates and are consumed by `NotificationService._localizeNotification` when a push arrives in the foreground.
 
 ---
 
@@ -172,7 +171,7 @@ The three push keys (`notif_cancellationRequested_*`, `notif_cancellationDecline
 - **Flutter ARB Localizations (`it` / `en`):** **100% IMPLEMENTED**
 - **Runtime Language Switcher:** **100% IMPLEMENTED**
 - **Persistence (`SharedPreferences`):** **100% IMPLEMENTED**
-- **Background Isolate Localizations:** **100% IMPLEMENTED**
+- **Non-Contextual Notification Localizations:** **100% IMPLEMENTED** (foreground `LanguageHelper.appLoc`, saved-locale or system-locale fallback)
 - **Backend Notification Localization:** **100% IMPLEMENTED** (including `cancellationRequested` / `cancellationDeclined` / `cancellationAccepted`)
 - **Cancellation RPC Error Messages (`010`–`014`):** **100% IMPLEMENTED** (allowlist + EN/IT ARB + generated code)
 - **Onboarding ARB Copy:** **100% IMPLEMENTED** (personal onboarding keys 45.20, couple onboarding keys 45.21, success screen keys 45.28, both locales)

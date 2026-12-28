@@ -2,33 +2,11 @@ import 'dart:async';
 
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:provider/provider.dart';
 
 import 'package:justus/all_imports.dart';
-
-@pragma('vm:entry-point')
-Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  if (message.notification != null) {
-    return;
-  }
-
-  WidgetsFlutterBinding.ensureInitialized();
-
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-  } catch (e) {
-    AnsiLogger.error('Firebase init error: $e', tag: 'Firebase');
-  }
-
-  LanguageHelper.initFromSystemLocale();
-  await NotificationService().initLocalNotifications(isBackground: true);
-  await NotificationService().showRemoteMessage(message, isBackground: true);
-}
 
 void main() {
   unawaited(runZonedGuarded(
@@ -57,8 +35,6 @@ void main() {
         await Firebase.initializeApp(
           options: DefaultFirebaseOptions.currentPlatform,
         );
-        FirebaseMessaging.onBackgroundMessage(
-            _firebaseMessagingBackgroundHandler);
         analytics = FirebaseAnalytics.instance;
       } catch (e) {
         AnsiLogger.error('Firebase init error: $e', tag: 'Firebase');

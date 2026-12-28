@@ -109,8 +109,6 @@ abstract final class LanguageHelper {
   }
 
   /// Initializes [appLoc] from the device system locale.
-  /// Safe to call from background isolates (after
-  /// [WidgetsFlutterBinding.ensureInitialized]).
   /// Always refreshes so runtime locale changes are picked up.
   static void initFromSystemLocale() {
     final locale = ui.PlatformDispatcher.instance.locale;

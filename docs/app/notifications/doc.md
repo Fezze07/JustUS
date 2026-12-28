@@ -4,11 +4,10 @@
 
 JustUS delivers partner-to-partner push notifications using **Firebase Cloud Messaging (FCM)** for delivery via Firebase Installation IDs (FIDs) plus the **Firebase Admin SDK** on the backend to multicast messages, with **flutter_local_notifications** for custom foreground rendering and stable notification IDs on Android/iOS.
 
-The system operates in three OS presentation modes:
+The system operates in two OS presentation modes:
 
 1. **Foreground** (Android/iOS): the Dart `FirebaseMessaging.onMessage` handler re-localizes and renders a local notification via `flutter_local_notifications`.
-2. **Background / killed** (Android/iOS): the OS system tray renders the notification built from the FCM `notification` field, using the icon/channel metadata declared in the Android manifest and the server-localized title/body.
-3. **Background isolate handler** (`main.dart`): registered with `@pragma('vm:entry-point')` for data-only messages — unreachable with the production payload because the backend always includes a `notification` field; OS system-tray rendering is the background path.
+2. **Background / killed** (Android/iOS): the OS system tray renders the notification built from the FCM `notification` field, using the icon/channel metadata declared in the Android manifest and the server-localized title/body. No Dart background handler is registered.
 
 Because the toggle is device-local, the backend cannot filter it from the FCM payload alone. A fresh install has no stored `notifications_enabled` key, and `StorageService.getNotificationsEnabled()` defaults to `true`, so Personal Onboarding shows notifications ON by default without prompting on mount; an explicitly stored `true`/`false` is preserved. Continuing onboarding with notifications ON, or enabling from the Profile toggle, runs the shared permission-aware flow below: a granted OS permission stores ON and syncs the backend, while denial forces the preference `false` and skips sync. `ProfileScreen` reads no default toggle state: it shows a loader until `NotificationService.effectivelyEnabled()` resolves (stored ON plus granted OS permission), so the switch always reflects the real effective value and starts OFF whenever either condition is missing; enabling from Profile with permission not yet granted triggers the OS prompt. Each installation row stores `user_devices.notifications_enabled` (default `true`), mirrored on every registration from the device preference; `fetchUserDevices` only selects rows where it is `true`, so a disabled device is never targeted in any app state. This is deliberately preferred over data-only payloads, whose background delivery iOS does not guarantee.
 
@@ -94,24 +93,7 @@ On iOS the OS presentation is disabled (`alert: false, badge: false, sound: fals
 
 ### Background / Killed (app not in focus)
 
-The FCM payload always carries a `notification` field (`buildFcmMessage`), so Android/iOS render a system-tray notification using the server-localized title/body and the Android manifest default channel/icon metadata.
-
-`_firebaseMessagingBackgroundHandler` (`main.dart:13-34`) returns immediately when `message.notification != null` (`main.dart:15-16`) → no custom Dart rendering occurs in this state.
-
-### Background isolate handler (data-only messages)
-
-`@pragma('vm:entry-point')` handler intended for data-only messages:
-
-```
-message.notification != null → return (line 15-16)
-WidgetsFlutterBinding.ensureInitialized()
-Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform)  (try/catch)
-LanguageHelper.initFromSystemLocale()
-NotificationService().initLocalNotifications(isBackground: true)
-NotificationService().showRemoteMessage(message, isBackground: true)
-```
-
-**Unreachable with the current backend** — the backend always sends `notification`, so the handler returns before any custom background rendering.
+The FCM payload always carries a `notification` field (`buildFcmMessage`), so Android/iOS render a system-tray notification using the server-localized title/body and the Android manifest default channel/icon metadata. The client registers no `FirebaseMessaging.onBackgroundMessage` handler; `NotificationService` runs in the main isolate for foreground rendering and tap payloads only.
 
 ---
 
@@ -352,13 +334,13 @@ The sender is taken exclusively from the verified token (`req.user.profileId`); 
 
 `init()` performs technical setup only and never triggers an OS notification permission prompt on Android or iOS. `requestNotificationPermission()` calls `FirebaseMessaging.instance.requestPermission()` and returns `true` only for `authorized` or `provisional` (any error returns `false`). `ensureNotificationPermission()` checks `getNotificationSettings()` first: Android/iOS return `true` without prompting when the status is already `authorized`/`provisional`, otherwise request permission on the user action. `effectivelyEnabled()` is the read-only effective state: stored preference ON plus OS `authorized`/`provisional` permission (it returns `false` without querying OS permission when storage is OFF); `ProfileScreen` shows a loader instead of a switch until it resolves, so no default toggle value is displayed. The shared `applyNotificationToggle()` flow used by `ProfileScreen` and Personal Onboarding stores ON and invokes the sync callback only when permission is granted; denial forces the stored preference to `false` and skips sync; disabling never requests permission and still syncs. A fresh install defaults the stored preference to `true`, so Personal Onboarding starts ON and requests permission when Continue proceeds unless the user switched notifications off.
 
-### `initLocalNotifications({isBackground})` (`:117-181`)
+### `initLocalNotifications()` (`:117-169`)
 
 - Wire formats: `AndroidInitializationSettings('ic_notification')`, `DarwinInitializationSettings(requestAlertPermission: false, requestSoundPermission: false, requestBadgePermission: false)` (initialization never prompts on iOS).
 - `_notifications.initialize(onDidReceiveNotificationResponse: (r) => _onNotificationTapController.add(r.payload))`.
-- Android: creates channel `justus_channel` / `'JustUS Notifications'` / `importance: Importance.high` — only when NOT in a background isolate (`:159-180`). No permission request is issued (no Android `requestNotificationsPermission()` call, no Darwin permission flags), so background-handler initialization is non-prompting as well.
+- Android: creates channel `justus_channel` / `'JustUS Notifications'` / `importance: Importance.high`. No permission request is issued (no Android `requestNotificationsPermission()` call, no Darwin permission flags).
 
-### `showRemoteMessage(message, {isBackground})` (`:183-204`)
+### `showRemoteMessage(message)` (`:171-190`)
 
 1. Load locale from `SharedPreferences` (`LanguageHelper.storageKey = 'app_language_code'`), else `initFromSystemLocale()`.
 2. `resolveNotificationContent(message)`: if `notificationKey` is present → `_localizeNotification(key, params)`; an unknown key falls back to `data['title']/['body']`, then to `(title: 'JustUS', body: '')`.
@@ -466,7 +448,7 @@ The server generates `notificationId` per dispatch (`Date.now()-random`), so nea
 ## Platform Behavior Notes
 
 - **Platform scope**: only Android and iOS are supported; unsupported platforms cannot register installations.
-- **Background isolate handler**: `_firebaseMessagingBackgroundHandler` returns when `message.notification != null` (`main.dart:15-16`), and `buildFcmMessage` always includes a `notification` field (`notification.utils.js`), so custom Dart background rendering is unreachable for production payloads; the OS system tray is the background renderer.
+- **Background rendering**: no Dart background handler is registered; `buildFcmMessage` always includes a `notification` field (`notification.utils.js`), so the OS system tray is the background/killed renderer using the server-localized title/body.
 - **Launch detection**: tapping a system-tray FCM notification may not populate flutter_local_notifications' `getNotificationAppLaunchDetails` extras; `FirebaseMessaging.getInitialMessage` covers FCM-originated launches (`notification_service.dart:77-85`), and local-notification launches are reported by the plugin.
 
 ---
@@ -504,7 +486,7 @@ The server generates `notificationId` per dispatch (`Date.now()-random`), so nea
 | Notification tap → destination navigation | IMPLEMENTED (`onNotificationTap` listener in `MainShellState`) |
 | `getNotificationAppLaunchDetails` payload consumption | IMPLEMENTED (read at launch, routes via `onNotificationTap`) |
 | `FirebaseMessaging.getInitialMessage` consumption | IMPLEMENTED (read at launch, routes via `onNotificationTap`) |
-| Background isolate custom rendering | UNREACHABLE (backend always sends `notification`; handler returns early) |
+| Background/killed rendering | IMPLEMENTED (OS system tray renders the FCM `notification` field; no Dart background handler registered) |
 
 ---
 
@@ -531,7 +513,7 @@ The `sendNotificationController` is mocked in `Backend/test/notify.routes.test.j
 
 `Flutter/test/notification_service_test.dart` covers `resolveNotificationContent`: an unknown `notificationKey` uses the server `title`/`body`, and falls back to `(title: 'JustUS', body: '')` only when the server text is absent.
 
-`Flutter/test/notification_service_permission_test.dart` mocks the local-notifications and Firebase Messaging channels to pin the prompt-free initialization contract: Android `init()` initializes the plugin, creates `justus_channel` and registers the foreground handler without `requestNotificationsPermission` or FCM `Messaging#requestPermission`; iOS `init()` sends false Darwin permission flags and skips `requestPermissions`; background `initLocalNotifications(isBackground: true)` is non-prompting and skips channel creation on both platforms; `requestNotificationPermission()` maps `authorized`/`provisional` to `true` and `denied`/`notDetermined`/`deniedPermanently` or errors to `false`, and returns `false` on errors. It also covers `ensureNotificationPermission()` returning `true` without prompting when already authorized/provisional, requesting on not-yet-granted status and mapping denial; and `applyNotificationToggle()` saving ON + syncing when granted, forcing storage OFF with no sync when denied, and disabling without requesting permission while still syncing.
+`Flutter/test/notification_service_permission_test.dart` mocks the local-notifications and Firebase Messaging channels to pin the prompt-free initialization contract: Android `init()` initializes the plugin, creates `justus_channel` and registers the foreground handler without `requestNotificationsPermission` or FCM `Messaging#requestPermission`; iOS `init()` sends false Darwin permission flags and skips `requestPermissions`; a source scan verifies `main.dart` registers no `onBackgroundMessage` handler and `NotificationService` has no background-isolate flag; `requestNotificationPermission()` maps `authorized`/`provisional` to `true` and `denied`/`notDetermined`/`deniedPermanently` or errors to `false`, and returns `false` on errors. It also covers `ensureNotificationPermission()` returning `true` without prompting when already authorized/provisional, requesting on not-yet-granted status and mapping denial; and `applyNotificationToggle()` saving ON + syncing when granted, forcing storage OFF with no sync when denied, and disabling without requesting permission while still syncing.
 
 `Flutter/test/profile_screen_test.dart` covers the permission-gated Profile toggle through the shared flow: initial state uses effective storage+permission (stored ON without OS permission starts OFF without prompting), enabling requests OS permission, persists ON and syncs the backend when granted (including a repeat off→on toggle reusing the already-granted status without a second prompt), denying permission leaves toggle and storage OFF with zero backend sync calls, and the existing cooldown, rollback and `Retry-After` behavior remains intact. `Flutter/test/personal_onboarding_screen_test.dart` covers the onboarding toggle: fresh install defaults ON with no OS settings/permission call on mount, denied permission requests once and keeps toggle and storage OFF (showing disabled feedback), granted permission persists ON and syncs once, Continue with default ON requests permission and either persists ON + syncs or, on denial, leaves notifications OFF without sync while still completing onboarding, and Continue does not prompt or sync a second time after a successful toggle.
 

@@ -114,7 +114,7 @@ class NotificationService {
     _pendingPayload = null;
   }
 
-  Future<void> initLocalNotifications({bool isBackground = false}) async {
+  Future<void> initLocalNotifications() async {
     if (!_localInitialized) {
       const androidSettings = AndroidInitializationSettings('ic_notification');
       const darwinSettings = DarwinInitializationSettings(
@@ -145,7 +145,7 @@ class NotificationService {
     }
 
     // Android channel creation (N3)
-    if (!isBackground && !_channelCreated && _localInitialized) {
+    if (!_channelCreated && _localInitialized) {
       try {
         final androidImplementation =
             _notifications.resolvePlatformSpecificImplementation<
@@ -168,12 +168,11 @@ class NotificationService {
     }
   }
 
-  Future<void> showRemoteMessage(RemoteMessage message,
-      {bool isBackground = false}) async {
+  Future<void> showRemoteMessage(RemoteMessage message) async {
     if (!await NotificationService.effectivelyEnabled()) return;
 
     if (!_localInitialized) {
-      await initLocalNotifications(isBackground: isBackground);
+      await initLocalNotifications();
     }
 
     // Load the user's saved locale (N1)

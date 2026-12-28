@@ -32,7 +32,7 @@ Entry: `Flutter/lib/main.dart`.
 4. `FlutterError.onError` is overridden -> `FlutterError.presentError` + `ErrorHandler.handleGlobal`. This runs **after** Sentry init on purpose: Sentry installs its own `FlutterError.onError` hook, and reporting through `ErrorHandler` alone keeps one event per error.
 5. `await StorageService.init()` - initializes the `SharedPreferences` singleton.
 6. `await SupabaseService.initialize()` - reads `SUPABASE_URL`/`SUPABASE_ANON_KEY` from dotenv, throws `AppError(LOCAL-CONFIG-001)` if empty, then `Supabase.initialize(url, publishableKey, httpClient: LoggingHttpClient)`.
-7. `await Firebase.initializeApp` (wrapped in try/catch, failure only logged), registers `FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler)`, grabs `FirebaseAnalytics.instance`.
+7. `await Firebase.initializeApp` (wrapped in try/catch, failure only logged), grabs `FirebaseAnalytics.instance`; no background message handler is registered (background notifications render through the OS system tray).
 8. `final notificationService = NotificationService(); await notificationService.init();` - local notifications and foreground handler, technical initialization only with no OS permission prompt (see Notifications Initialization).
 9. `final languageProvider = LanguageProvider(); await languageProvider.loadSavedLocale();` - reads persisted locale before first frame.
 10. `runApp(SentrySetup.wrap(JustUsApp(...)))` - `SentrySetup.wrap` mounts `SentryWidget` above `MaterialApp`, which `ReplayIntegration` needs in order to capture screenshots and interactions.
@@ -319,17 +319,14 @@ The realtime stack was split by responsibility (files under `lib/core/realtime/`
 1. `initLocalNotifications()`:
    - Platform settings (Android `ic_notification`, iOS Darwin with `requestAlertPermission`/`requestSoundPermission`/`requestBadgePermission` set to `false`).
    - Plugin initialize with a global `onDidReceiveNotificationResponse` -> push tap payload into the broadcast `onNotificationTap` stream.
-   - Android `justus_channel` creation (skipped in background); no Android permission request.
+   - Android `justus_channel` creation; no Android permission request.
 2. `setForegroundNotificationPresentationOptions()` with the defaults (`alert/badge/sound: false`), so the iOS foreground is rendered by the app's local notification; local-notification launch payloads (`getNotificationAppLaunchDetails`) and FCM tap payloads (`onMessageOpenedApp`, `getInitialMessage`) -> `onNotificationTap`/`_pendingPayload`; `FirebaseMessaging.onMessage.listen(showRemoteMessage)` (foreground handler, registered once).
 
-Neither `init()` nor `initLocalNotifications()` requests OS notification permission, so cold startup, splash/login and the background handler never trigger a permission prompt. `NotificationService.requestNotificationPermission()` requests FCM permission (returning `true` only for `authorized`/`provisional`, `false` on denial or error). `NotificationService.ensureNotificationPermission()` checks the existing OS status first: it returns `true` without prompting when already `authorized`/`provisional`, otherwise requests permission on the user action. `NotificationService.effectivelyEnabled()` reports stored preference AND granted OS permission without prompting; `ProfileScreen` shows a loader until it resolves (no default switch value), so stored ON without permission starts OFF. The shared `NotificationService.applyNotificationToggle()` flow used by `ProfileScreen` and Personal Onboarding persists ON and invokes the backend sync only when permission is granted, forces the stored preference OFF and skips sync on denial, and disables without requesting permission while still syncing. Fresh storage defaults the preference ON, so Personal Onboarding starts with notifications ON and requests permission on Continue unless switched off.
+Neither `init()` nor `initLocalNotifications()` requests OS notification permission, so cold startup and splash/login never trigger a permission prompt. `NotificationService.requestNotificationPermission()` requests FCM permission (returning `true` only for `authorized`/`provisional`, `false` on denial or error). `NotificationService.ensureNotificationPermission()` checks the existing OS status first: it returns `true` without prompting when already `authorized`/`provisional`, otherwise requests permission on the user action. `NotificationService.effectivelyEnabled()` reports stored preference AND granted OS permission without prompting; `ProfileScreen` shows a loader until it resolves (no default switch value), so stored ON without permission starts OFF. The shared `NotificationService.applyNotificationToggle()` flow used by `ProfileScreen` and Personal Onboarding persists ON and invokes the backend sync only when permission is granted, forces the stored preference OFF and skips sync on denial, and disables without requesting permission while still syncing. Fresh storage defaults the preference ON, so Personal Onboarding starts with notifications ON and requests permission on Continue unless switched off.
 
-### Background handler (`lib/main.dart`)
+### Background rendering
 
-`_firebaseMessagingBackgroundHandler` (`@pragma('vm:entry-point')`):
-
-- **Early-returns if `message.notification == null`** -> data-only messages are dropped in the background/terminated case.
-- Initializes `WidgetsFlutterBinding`, Firebase, locale from system, then non-prompting `initLocalNotifications(isBackground: true)` + `showRemoteMessage(isBackground: true)`.
+No Dart background message handler is registered (`FirebaseMessaging.onBackgroundMessage` is not used). The backend always sends an FCM `notification` field (`buildFcmMessage`), so the OS system tray renders background/killed notifications; the foreground `onMessage` listener is the only client rendering entry point.
 
 ### Localization of notification text
 
@@ -349,7 +346,7 @@ Feature actions call `BaseRepository.notifyPartnerOnce(notificationKey, params)`
 - `LanguageHelper` (`lib/core/localization/language_helper.dart`):
   - `fallbackLocale = it`; supported `it`, `en`.
   - `localeResolutionCallback` resolves to a supported locale or `it`.
-  - Static cached `appLoc` for non-widget code (e.g. background notifications); `setAppLocale`, `initFromSystemLocale`.
+  - Static cached `appLoc` for non-widget code (e.g. foreground notification localization); `setAppLocale`, `initFromSystemLocale`.
 - `LanguageProvider.loadSavedLocale()` runs **before `runApp`** - the correct locale is applied from the first frame. `setLocale` persists to `SharedPreferences`.
 - The `MaterialApp` is rebuilt via `Selector2<LanguageProvider, ThemeProvider, _AppThemeData>`; equality on `_AppThemeData` limits rebuilds to actual locale/theme changes.
 - Runtime locale changes also propagate to the backend installation id at every app resume (`AuthState.didChangeAppLifecycleState` -> debounced `InstallationRegistrar.syncLocale`, only when FCM is supported).
@@ -451,8 +448,8 @@ The following components react to app lifecycle changes:
    - `didChangeAppLifecycleState(inactive)` -> no-op.
    - Cleanup: `dispose()` removes observer, cancels all timers, cancels auth subscription, unsubscribes (called by `RealtimeSyncService.dispose()`).
 
-3. **Background message handler** (top-level `_firebaseMessagingBackgroundHandler` in `main.dart`):
-   - Registered with `@pragma('vm:entry-point')` for data-only messages in a separate isolate; it returns immediately when `message.notification != null`, and the production payload always includes `notification`, so OS system-tray rendering is the background path. Calls `WidgetsFlutterBinding.ensureInitialized()` independently when it does run.
+3. **Background rendering (no Dart handler)**:
+   - No `FirebaseMessaging.onBackgroundMessage` handler is registered; the backend payload always includes `notification`, so the OS system tray renders background/killed notifications. The foreground `FirebaseMessaging.onMessage` listener in `NotificationService` handles in-app rendering and tap payloads.
 
 4. **UpdateGateHost** (`lib/core/version/update_gate.dart`, registered as `WidgetsBindingObserver`):
    - `didChangeAppLifecycleState(resumed)` -> calls `UpdateService.retryFailedStartupCheckOnResume(context)` with `ErrorHandler.navigatorKey.currentContext` when available, otherwise the host context; no-op unless a previous startup check ended with a retryable transient failure.
@@ -507,7 +504,7 @@ Flutter test files live in `Flutter/test/` and use `mocktail`:
 | `signup_confirmation_prefill_test.dart` | `AuthState` signup confirmation: warm-start `signedIn` event, cold-start temporary session, unrelated auth events, and the `LoginScreen` one-shot email prefill. The tests synchronize on a fake-repository `signOut` completion signal (and a microtask flush in the widget test) instead of fixed event-loop turns |
 | `version_update_test.dart` | App update flow: `AppVersionResponse.fromJson` parsing and defaults, `VersionRepository` -> `ApiService` route and parse, the `localBuild >= serverBuild` up-to-date branch, the `forceUpdate || localBuild < minBuild` mandatory truth table, the non-dismissible dialog (barrier tap and back gesture), the manual-check toasts and the two call sites; startup single-flight/caching on success, retry after network failure and timeout, foreground-resume retry only after a failed startup check, and optional-update surfacing on resume |
 | `shared_http_client_test.dart` | Default HTTP transport reuse: `AppHttpClient.shared` is a stable singleton and no other production file constructs `http.Client()` directly |
-| `notification_service_permission_test.dart` | Prompt-free notification initialization, explicit permission API and shared toggle flow via mocked local-notifications/Firebase Messaging channels: Android/iOS `init()` and background `initLocalNotifications(isBackground: true)` never request OS permission, Darwin flags are false and the Android channel is created only in-process, foreground handling still works, `requestNotificationPermission()` maps authorized/provisional/denied/error outcomes, `ensureNotificationPermission()` skips prompting when already granted and requests on user action otherwise, and `applyNotificationToggle()` persists ON + syncs only when granted, forces OFF with no sync on denial, and disables without prompting; `profile_screen_test.dart` covers effective toggle load (stored ON without permission starts OFF) plus prompt/deny flows |
+| `notification_service_permission_test.dart` | Prompt-free notification initialization, explicit permission API and shared toggle flow via mocked local-notifications/Firebase Messaging channels: Android/iOS `init()` never requests OS permission, Darwin flags are false and the Android channel is created in-process, foreground handling still works, a source scan verifies no background message handler is registered, `requestNotificationPermission()` maps authorized/provisional/denied/error outcomes, `ensureNotificationPermission()` skips prompting when already granted and requests on user action otherwise, and `applyNotificationToggle()` persists ON + syncs only when granted, forces OFF with no sync on denial, and disables without prompting; `profile_screen_test.dart` covers effective toggle load (stored ON without permission starts OFF) plus prompt/deny flows |
 
 Test helpers in `test_helpers/`: `mock_secure_storage.dart` and `mock_path_provider.dart` (platform-channel mocks), `source_scan.dart` (source-file scanning), `realtime_payload_factory.dart`, `settle_helpers.dart`.
 
@@ -540,7 +537,7 @@ A source-scan test must **fail loudly rather than pass vacuously**: if it resolv
 | `SupabaseService` | IMPLEMENTED |
 | `AuthState.init()` session bootstrap | IMPLEMENTED |
 | `RealtimeSyncService` full lifecycle | IMPLEMENTED |
-| `NotificationService` foreground + background | IMPLEMENTED |
+| `NotificationService` foreground + OS system-tray background | IMPLEMENTED (no Dart background handler) |
 | `LanguageProvider` persistence + first-frame | IMPLEMENTED |
 | `ThemeProvider` persistence | IMPLEMENTED (restored pre-`runApp`; Light/Dark selectors on `PersonalOnboardingScreen` and `ProfileScreen`) |
 | `UpdateService` version check + verified in-app APK download, Android installer & app-wide mandatory gate | IMPLEMENTED (Android/iOS; single in-flight check, cached successful startup check, transient startup failures retried on foreground resume or a later startup call, and root non-dismissible mandatory gate across routes; SHA-256 gate before installer boundary; Android permission/settings/system installer flow in `MainActivity.kt` + `apk_installer.dart`; real-device E2E not yet executed) |

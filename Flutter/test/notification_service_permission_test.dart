@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:flutter/foundation.dart';
@@ -7,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:justus/all_imports.dart';
+
+import 'test_helpers/source_scan.dart';
 
 class _RecordedCall {
   _RecordedCall(this.method, this.arguments);
@@ -181,40 +185,19 @@ void main() {
     expect(messagingMethods, isNot(contains('Messaging#getNotificationSettings')));
   });
 
-  test('background Android local init skips permission and channel creation',
-      () async {
-    await NotificationService().initLocalNotifications(isBackground: true);
-    await pumpEventQueue();
+  test('no background isolate message handler is registered', () {
+    final libDir = resolveLibDir();
+    final mainSource = stripComments(
+      File('${libDir.path}/main.dart').readAsStringSync(),
+    );
+    final notificationSource = stripComments(
+      File('${libDir.path}/core/notifications/notification_service.dart')
+          .readAsStringSync(),
+    );
 
-    final localMethods = localCalls.map((call) => call.method).toList();
-    expect(localMethods, contains('initialize'));
-    expect(localMethods, isNot(contains('createNotificationChannel')));
-    expect(localMethods, isNot(contains('requestNotificationsPermission')));
-    expect(localMethods, isNot(contains('requestPermissions')));
-    expect(messagingCalls, isEmpty);
-  });
-
-  test('background iOS local init uses non-prompting Darwin settings',
-      () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    IOSFlutterLocalNotificationsPlugin.registerWith();
-
-    await NotificationService().initLocalNotifications(isBackground: true);
-    await pumpEventQueue();
-
-    final initializeCall =
-        localCalls.firstWhere((call) => call.method == 'initialize');
-    final initializeArgs = initializeCall.arguments as Map<Object?, Object?>;
-    expect(initializeArgs['requestAlertPermission'], isFalse);
-    expect(initializeArgs['requestSoundPermission'], isFalse);
-    expect(initializeArgs['requestBadgePermission'], isFalse);
-    expect(initializeArgs['requestProvisionalPermission'], isFalse);
-    expect(initializeArgs['requestCriticalPermission'], isFalse);
-
-    final localMethods = localCalls.map((call) => call.method).toList();
-    expect(localMethods, isNot(contains('requestPermissions')));
-    expect(localMethods, isNot(contains('requestNotificationsPermission')));
-    expect(messagingCalls, isEmpty);
+    expect(mainSource, isNot(contains('onBackgroundMessage')));
+    expect(mainSource, isNot(contains('_firebaseMessagingBackgroundHandler')));
+    expect(notificationSource, isNot(contains('isBackground')));
   });
 
   test('requestNotificationPermission returns true for authorized/provisional',
