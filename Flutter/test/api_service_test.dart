@@ -15,6 +15,7 @@ void main() {
 
   late ApiService apiService;
   late MockHttpClient mockClient;
+  late ApiSessionState session;
 
   setUpAll(() {
     registerFallbackValue(Uri());
@@ -24,17 +25,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     StorageService.resetForTest();
     installMockSecureStorage();
-    ApiService.clearHeadersCache();
-    ApiService.onSessionExpired = null;
-    ApiService.onMissingBindingSecret = null;
-    ApiService.tokenRefreshHandler = null;
-    ApiService.readAccessTokenForTest = () => null;
+    session = ApiSessionState();
+    session.readAccessTokenForTest = () => null;
     mockClient = MockHttpClient();
-    apiService = ApiService(client: mockClient);
-  });
-
-  tearDown(() {
-    ApiService.readAccessTokenForTest = null;
+    apiService = ApiService(client: mockClient, sessionState: session);
   });
 
   // Counts every onMissingBindingSecret round trip so the tests can prove the
@@ -44,7 +38,7 @@ void main() {
 
   void trackRecovery(String? Function() produceSecret) {
     recoveryCalls = 0;
-    ApiService.onMissingBindingSecret = () async {
+    session.onMissingBindingSecret = () async {
       recoveryCalls++;
       final secret = produceSecret();
       if (secret != null) {
@@ -131,13 +125,70 @@ void main() {
     });
 
     test('authHeaders carries the token and the primed fingerprint', () async {
-      ApiService.readAccessTokenForTest = () => 'test-token';
-      await ApiService.primeDeviceFingerprint();
+      session.readAccessTokenForTest = () => 'test-token';
+      await session.primeDeviceFingerprint();
 
-      final headers = ApiService.authHeaders;
+      final headers = session.authHeaders;
 
       expect(headers['Authorization'], 'Bearer test-token');
       expect(headers['X-Device-Fingerprint'], isNotEmpty);
+    });
+  });
+
+  group('ApiService - Session isolation', () {
+    test('isolated sessions keep caches and callbacks separate', () async {
+      final first = ApiSessionState();
+      final second = ApiSessionState();
+
+      first.setCachedRequestBindingSecret('first-secret');
+      first.onSessionExpired = () async {};
+      first.onMissingBindingSecret = () async {};
+      first.tokenRefreshHandler = (_) async => true;
+      first.readAccessTokenForTest = () => 'first-token';
+
+      second.setCachedRequestBindingSecret('second-secret');
+
+      expect(first.cachedRequestBindingSecret, 'first-secret');
+      expect(second.cachedRequestBindingSecret, 'second-secret');
+      expect(second.onSessionExpired, isNull);
+      expect(second.onMissingBindingSecret, isNull);
+      expect(second.tokenRefreshHandler, isNull);
+      expect(second.readAccessTokenForTest, isNull);
+
+      first.clearHeadersCache();
+
+      expect(first.cachedRequestBindingSecret, isNull);
+      expect(second.cachedRequestBindingSecret, 'second-secret');
+      expect(second.onSessionExpired, isNull);
+    });
+
+    test('StorageService never mutates an ApiService session cache', () async {
+      ApiService.resetSessionStateForTest();
+      addTearDown(ApiService.resetSessionStateForTest);
+      ApiService.setCachedRequestBindingSecret('cached-secret');
+
+      await StorageService.saveRequestBindingSecret('stored-secret');
+
+      expect(ApiService.defaultSessionState.cachedRequestBindingSecret,
+          'cached-secret');
+    });
+
+    test('resetSessionStateForTest clears global callbacks and caches', () async {
+      ApiService.resetSessionStateForTest();
+      addTearDown(ApiService.resetSessionStateForTest);
+      ApiService.onSessionExpired = () async {};
+      ApiService.onMissingBindingSecret = () async {};
+      ApiService.tokenRefreshHandler = (_) async => true;
+      ApiService.readAccessTokenForTest = () => 'token';
+      ApiService.setCachedRequestBindingSecret('cached-secret');
+
+      ApiService.resetSessionStateForTest();
+
+      expect(ApiService.onSessionExpired, isNull);
+      expect(ApiService.onMissingBindingSecret, isNull);
+      expect(ApiService.tokenRefreshHandler, isNull);
+      expect(ApiService.readAccessTokenForTest, isNull);
+      expect(ApiService.defaultSessionState.cachedRequestBindingSecret, isNull);
     });
   });
 
@@ -179,7 +230,7 @@ void main() {
 
     test('builds the signed partnership cancellation accept request', () async {
       await StorageService.saveRequestBindingSecret('binding-secret-xyz');
-      ApiService.readAccessTokenForTest = () => 'access-token';
+      session.readAccessTokenForTest = () => 'access-token';
 
       Uri? seenUri;
       Map<String, String>? seenHeaders;
@@ -221,10 +272,10 @@ void main() {
       await StorageService.saveRequestBindingSecret('binding-secret-xyz');
 
       var sessionToken = 'stale-access-token';
-      ApiService.readAccessTokenForTest = () => sessionToken;
+      session.readAccessTokenForTest = () => sessionToken;
 
       final observedStaleTokens = <String?>[];
-      ApiService.tokenRefreshHandler = (stale) async {
+      session.tokenRefreshHandler = (stale) async {
         observedStaleTokens.add(stale);
         // Emulate the Supabase SDK rotating the session.
         sessionToken = 'fresh-access-token';
@@ -278,17 +329,17 @@ void main() {
     test('refresh failure: 401 expires the session and does NOT retry',
         () async {
       await StorageService.saveRequestBindingSecret('binding-secret-xyz');
-      ApiService.readAccessTokenForTest = () => 'stale-access-token';
+      session.readAccessTokenForTest = () => 'stale-access-token';
 
       var refreshAttempts = 0;
-      ApiService.tokenRefreshHandler = (_) async {
+      session.tokenRefreshHandler = (_) async {
         refreshAttempts++;
 
         return false;
       };
 
       var sessionExpiredCalls = 0;
-      ApiService.onSessionExpired = () async {
+      session.onSessionExpired = () async {
         sessionExpiredCalls++;
       };
 
@@ -321,11 +372,11 @@ void main() {
     test('a 401 that survives the retry is reported without looping forever',
         () async {
       await StorageService.saveRequestBindingSecret('binding-secret-xyz');
-      ApiService.readAccessTokenForTest = () => 'stale-access-token';
-      ApiService.tokenRefreshHandler = (_) async => true;
+      session.readAccessTokenForTest = () => 'stale-access-token';
+      session.tokenRefreshHandler = (_) async => true;
 
       var sessionExpiredCalls = 0;
-      ApiService.onSessionExpired = () async {
+      session.onSessionExpired = () async {
         sessionExpiredCalls++;
       };
 
@@ -356,11 +407,11 @@ void main() {
     test('revokeInstallationId: a 401 never re-enters the logout callback',
         () async {
       await StorageService.saveRequestBindingSecret('binding-secret-xyz');
-      ApiService.readAccessTokenForTest = () => 'stale-access-token';
-      ApiService.tokenRefreshHandler = (_) async => false;
+      session.readAccessTokenForTest = () => 'stale-access-token';
+      session.tokenRefreshHandler = (_) async => false;
 
       var sessionExpiredCalls = 0;
-      ApiService.onSessionExpired = () async {
+      session.onSessionExpired = () async {
         sessionExpiredCalls++;
       };
 
@@ -381,16 +432,16 @@ void main() {
 
     test('a non-401 error never triggers a refresh', () async {
       await StorageService.saveRequestBindingSecret('binding-secret-xyz');
-      ApiService.readAccessTokenForTest = () => 'good-access-token';
+      session.readAccessTokenForTest = () => 'good-access-token';
 
       var refreshAttempts = 0;
-      ApiService.tokenRefreshHandler = (_) async {
+      session.tokenRefreshHandler = (_) async {
         refreshAttempts++;
 
         return true;
       };
       var sessionExpiredCalls = 0;
-      ApiService.onSessionExpired = () async {
+      session.onSessionExpired = () async {
         sessionExpiredCalls++;
       };
 
@@ -540,14 +591,14 @@ void main() {
         await StorageService.saveRequestBindingSecret('stale-secret-111');
 
         var recoveryRuns = 0;
-        ApiService.onMissingBindingSecret = () async {
+        session.onMissingBindingSecret = () async {
           recoveryRuns++;
-          ApiService.setCachedRequestBindingSecret('renewed-secret-222');
+          session.setCachedRequestBindingSecret('renewed-secret-222');
           await StorageService.saveRequestBindingSecret('renewed-secret-222');
         };
 
         var refreshAttempts = 0;
-        ApiService.tokenRefreshHandler = (_) async {
+        session.tokenRefreshHandler = (_) async {
           refreshAttempts++;
           return true;
         };

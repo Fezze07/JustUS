@@ -210,7 +210,6 @@ class StorageService {
 
   static Future<void> saveRequestBindingSecret(String secret) async {
     await _secureStorage.write(key: _keyRequestBindingSecret, value: secret);
-    ApiService.setCachedRequestBindingSecret(secret);
   }
 
   static Future<String?> getRequestBindingSecret() async {

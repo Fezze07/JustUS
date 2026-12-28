@@ -29,6 +29,7 @@ enum ChangePasswordResult {
 /// pending invitations and the partnership RPCs.
 class AuthState extends BaseState
     with WidgetsBindingObserver, TrailingEdgeDebounce {
+  late final ApiSessionState _apiSession;
   late final AuthSessionService _session;
   late final InstallationRegistrar _installations;
   late final PartnershipCoordinator _partnerships;
@@ -47,12 +48,16 @@ class AuthState extends BaseState
     Future<String?> Function()? captchaTokenProvider,
     Duration deviceRevokeTimeout = const Duration(seconds: 5),
     Duration sessionRevokeTimeout = const Duration(seconds: 5),
+    ApiSessionState? apiSession,
   }) {
-    final resolvedAuthRepo = authRepo ?? AuthRepository();
+    _apiSession = apiSession ?? ApiService.defaultSessionState;
+    final resolvedAuthRepo = authRepo ??
+        AuthRepository(api: ApiService(sessionState: _apiSession));
     _session = AuthSessionService(
       authRepo: resolvedAuthRepo,
       userRepo: userRepo ?? UserRepository(),
       captchaTokenProvider: captchaTokenProvider,
+      apiSession: _apiSession,
     );
     _installations = InstallationRegistrar(
       authRepo: resolvedAuthRepo,
@@ -62,7 +67,8 @@ class AuthState extends BaseState
       sessionRevokeTimeout: sessionRevokeTimeout,
     );
     _partnerships = PartnershipCoordinator(
-      repo: partnershipRepo ?? PartnershipRepository(),
+      repo: partnershipRepo ??
+          PartnershipRepository(api: ApiService(sessionState: _apiSession)),
       isLoggedIn: () => isLoggedIn,
       isLoggingOut: () => _isLoggingOut,
       onInvitationsChanged: notifyListeners,
@@ -107,13 +113,13 @@ class AuthState extends BaseState
   bool get hasPartner => _partnerships.partnerId != null;
 
   Future<void> init() async {
-    ApiService.onSessionExpired = () async {
+    _apiSession.onSessionExpired = () async {
       AnsiLogger.auth(
           'Session expired signal received from ApiService. Forcing logout.',
           tag: 'AuthState');
       await logout();
     };
-    ApiService.onMissingBindingSecret = _session.syncBackendSession;
+    _apiSession.onMissingBindingSecret = _session.syncBackendSession;
 
     // Make init idempotent (A3)
     await _authSubscription?.cancel();
@@ -510,7 +516,7 @@ class AuthState extends BaseState
       await _session.signOutQuietly();
       await CacheService.clearAll();
       await StorageService.clearAll();
-      ApiService.clearHeadersCache();
+      _apiSession.clearHeadersCache();
       await MediaCacheService().clear();
       _accessToken = null;
       _username = null;

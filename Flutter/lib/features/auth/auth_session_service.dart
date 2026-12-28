@@ -25,11 +25,13 @@ class AuthSessionService {
     required this._authRepo,
     required this._userRepo,
     this._captchaTokenProvider,
-  });
+    ApiSessionState? apiSession,
+  }) : _apiSession = apiSession ?? ApiService.defaultSessionState;
 
   final AuthRepository _authRepo;
   final UserRepository _userRepo;
   final Future<String?> Function()? _captchaTokenProvider;
+  final ApiSessionState _apiSession;
 
   Session? get currentSession => _authRepo.currentSession;
   Stream<dynamic> get onAuthStateChange => _authRepo.onAuthStateChange;
@@ -275,7 +277,7 @@ class AuthSessionService {
       if (value != null) {
         final bindingSecret = value['bindingSecret'];
         if (bindingSecret is String && bindingSecret.isNotEmpty) {
-          ApiService.setCachedRequestBindingSecret(bindingSecret);
+          _apiSession.setCachedRequestBindingSecret(bindingSecret);
           await StorageService.saveRequestBindingSecret(bindingSecret);
           AnsiLogger.auth('Session bound, binding secret saved.',
               tag: 'AuthState');

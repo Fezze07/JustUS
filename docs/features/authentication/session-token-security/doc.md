@@ -117,12 +117,12 @@ The app does not mirror tokens in `StorageService`. `AuthState._accessToken` is 
 
 `StorageService` still persists `device_fingerprint` and `request_binding_secret` in secure storage; both are cleared on logout.
 
-### In-Memory Caching (`ApiService`)
+### In-Memory Caching (`ApiSessionState`)
 
-`ApiService` maintains in-memory static string caches for high-frequency request headers:
+`ApiSessionState` maintains in-memory string caches for high-frequency request headers:
 - `_cachedDeviceFingerprint`: Lazy-loaded from secure storage on first request.
 - `_cachedRequestBindingSecret`: Lazy-loaded or set via `setCachedRequestBindingSecret()`.
-- Both caches can be cleared via `ApiService.clearHeadersCache()`.
+- Both caches can be cleared via `clearHeadersCache()`; `ApiService` uses an injected `ApiSessionState` or the production default `ApiService.defaultSessionState` (and exposes static delegates plus `resetSessionStateForTest()`).
 
 ---
 
@@ -311,12 +311,12 @@ function validateSessionBinding(sessionBinding, clientContext) {
 - **Secret Lifecycle**:
   - Generated on backend during `/auth/session-bind`.
   - Transmitted to Flutter client in the session-bind response payload.
-  - Saved in Flutter secure storage (`StorageService.saveRequestBindingSecret`) and cached in `ApiService`.
+  - Saved in Flutter secure storage (`StorageService.saveRequestBindingSecret`) and cached in the active `ApiSessionState` by `AuthSessionService.syncBackendSession`.
   - Reused for all HMAC signatures during the active session.
   - Invalidated when `session_bindings` record is deleted (via cascade when Supabase `auth.sessions` is deleted/revoked).
   - Never reused: every `/auth/session-bind` generates a fresh secret. A lost response is healed by the client re-binding (see Client-side Recovery), not by making the rotation idempotent — the server cannot know whether the previous secret reached the client.
 - **Client-side Recovery & Fail-Closed**:
-  - If the secret is missing when a `requireSignature: true` authenticated call is prepared, `ApiService._buildHeaders` invokes `onMissingBindingSecret` (wired to `AuthSessionService.syncBackendSession`) to re-run `/auth/session-bind` before signing. Recovery is deduplicated (one in-flight attempt) with a 30s cooldown after a failed attempt.
+  - If the secret is missing when a `requireSignature: true` authenticated call is prepared, `ApiService._buildHeaders` invokes the session state's `onMissingBindingSecret` (wired to `AuthSessionService.syncBackendSession`) to re-run `/auth/session-bind` before signing. Recovery is deduplicated (one in-flight attempt) with a 30s cooldown after a failed attempt.
   - If the secret is present but **stale** (the rotation happened but its response was lost: an 8 s splash timeout or the 10 s `ApiService` timeout fired first), the request is rejected with `SEC-AUTH-002`. Because `authenticateToken` runs before `requireSignedRequest`, that code proves the JWT is still valid, so `ApiService._safeCall` does not treat it as an expired token: it re-runs the same recovery and retries the call **once** with the new secret. The retry happens only when the recovered secret actually differs from the one that was rejected, so a genuinely offline device falls through to the normal 401 handling instead of looping.
   - If the secret still cannot be obtained, the signed call **fails closed** with `AppError(code: 'LOCAL-BINDING-001')`. `_safeCall` returns it as a `GenericError(details: AppError)`, so `ErrorHandler` shows the localized, retry-able message instead of a generic `NetworkError`.
   - The only unsigned routes are `/auth/login-risk-check`, `/auth/login-attempt` (pre-auth by necessity) and `/auth/session-bind` (creates the signing secret, protected by `freshNonce`). They still send `X-Request-Timestamp` + `X-Request-Nonce` but carry no signature.

@@ -219,7 +219,7 @@ Implemented in `MainShellState`:
 
 Two mechanisms:
 
-1. **Session expiry via `ApiService` (auth-driven, navigates):** on 401 after a failed refresh, `ApiService._safeCall` calls `ApiService.onSessionExpired?.call()` (api_service.dart:230). `AuthState.init` registers that callback as `() => logout()` (auth_state.dart). `logout()` clears storage/caches/state but does **not** navigate itself. The resulting `GenericError(code: 401)` — carrying `AppError(authFail001)` in `details` (api_service.dart:232-233) — then propagates through `BaseState.handleResult`/`runSafe` -> `ErrorHandler.handle`:
+1. **Session expiry via `ApiService` (auth-driven, navigates):** on 401 after a failed refresh, `ApiService._safeCall` calls the active `ApiSessionState.onSessionExpired?.call()`. `AuthState.init` registers that callback as `() => logout()` on its session state. `logout()` clears storage/caches/state but does **not** navigate itself. The resulting `GenericError(code: 401)` — carrying `AppError(authFail001)` in `details` — then propagates through `BaseState.handleResult`/`runSafe` -> `ErrorHandler.handle`:
    - `toAppError` resolves the `details` `AppError(authFail001)` -> `AppError(code: "AUTH-FAIL-001")` (error_handler.dart:72-84),
    - `ErrorCodes.requiresReauth("AUTH-FAIL-001") == true` (error_codes.dart),
    - -> **reauth dialog** (error_handler.dart:145-146) -> OK -> `pushNamedAndRemoveUntil('/login', (r)=>false)` (error_handler.dart:249-273).

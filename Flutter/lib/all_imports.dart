@@ -6,6 +6,7 @@ export 'package:justus/core/utils/ansi_logger.dart';
 export 'package:justus/core/network/api_config.dart';
 export 'package:justus/core/network/api_routes.dart';
 export 'package:justus/core/network/api_service.dart';
+export 'package:justus/core/network/api_session_state.dart';
 export 'package:justus/core/version/apk_downloader.dart';
 export 'package:justus/core/version/apk_installer.dart';
 export 'package:justus/core/version/apk_verifier.dart';

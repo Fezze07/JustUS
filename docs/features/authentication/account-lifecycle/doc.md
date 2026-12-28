@@ -172,7 +172,7 @@ Logout Initiated (Profile / Partner Screen)
    │        ├── SharedPreferences.clear()
    │        └── FlutterSecureStorage.deleteAll()
    │
-   ├── 5. ApiService Header Cache Reset (ApiService.clearHeadersCache())
+   ├── 5. ApiSessionState Header Cache Reset (ApiSessionState.clearHeadersCache())
    │
    ├── 6. AuthState Memory Reset (_accessToken, _userId -> null) + PartnershipCoordinator.reset()
    │
@@ -196,7 +196,7 @@ Logout Initiated (Profile / Partner Screen)
 | Installation id empty | skipped entirely |
 | Offline / DNS / SocketException | caught and logged; teardown continues |
 | Hanging request | cut off by a 5 s timeout (`deviceRevokeTimeout`), teardown continues |
-| `401` after a failed refresh | reported as a `401` error result, **without** firing `ApiService.onSessionExpired` — that callback *is* `logout()`, so escalating here would re-enter the teardown |
+| `401` after a failed refresh | reported as a `401` error result, **without** firing the active `ApiSessionState.onSessionExpired` callback — that callback *is* `logout()`, so escalating here would re-enter the teardown |
 
 If the revoke never lands (offline logout, session already expired, app killed mid-teardown), the row stays in `user_devices` until re-registered or deleted by the retention sweep (`sweepStaleUserDevices` in `retentionJob.js`). The row's `session_id` (recorded at registration from `req.auth.claims.session_id`) is what lets the cleanup converge without the client: the sweep first calls the `device_purge_dead_sessions()` RPC, which deletes rows whose `session_id` has no `auth.sessions` counterpart left (a logout that reached GoTrue deleted it), or no counterpart still live (`not_after IS NULL OR not_after > now()`) — which is where an offline logout lands once its refresh window lapses and GoTrue removes the session. The age purge for rows whose `updated_at` predates `USER_DEVICE_RETENTION_DAYS = 30` remains the backstop for legacy registrations without a session link and for an app killed before `signOut()` ever fired — that session is still genuinely alive, so neither mechanism acts any sooner.
 
@@ -256,7 +256,7 @@ If the revoke never lands (offline logout, session already expired, app killed m
 ## Session Effects
 
 - **Supabase Session**: Calling `sbClient.auth.signOut()` revokes the local Supabase session.
-- **HMAC Request Signing**: `StorageService.clearAll()` deletes `request_binding_secret` from `FlutterSecureStorage`. `ApiService.clearHeadersCache()` sets `_cachedRequestBindingSecret = null`.
+- **HMAC Request Signing**: `StorageService.clearAll()` deletes `request_binding_secret` from `FlutterSecureStorage`. `AuthState.logout()` clears its `ApiSessionState` header cache, dropping the cached binding secret.
 - **Device Fingerprint**: Cleared from `FlutterSecureStorage` during logout, forcing regeneration of a new device UUID on subsequent logins.
 - **Push Registration**: `POST /api/v1/auth/installation-id-revoke` deletes this device's `user_devices` row before the session is dropped, so server-initiated pushes stop for the logged-out account. Best-effort — see [Why the revoke runs first](#why-the-revoke-runs-first).
 
@@ -324,7 +324,7 @@ Two keys deliberately **survive** logout: `app_language_code` and the theme mode
 
 ## Error Handling
 
-- **Logout Exceptions**: `AuthState.logout()` executes cleanup steps (`revokeInstallationId()`, `signOut()`, `clearAll()`, `clearHeadersCache()`) sequentially without throwing errors if individual sub-tasks encounter network or storage issues, ensuring local logout completion. The revoke is additionally bounded by a 5 s timeout, and the wait for an in-flight registration is bounded by the same timeout.
+- **Logout Exceptions**: `AuthState.logout()` executes cleanup steps (`revokeInstallationId()`, `signOut()`, `clearAll()`, session-state `clearHeadersCache()`) sequentially without throwing errors if individual sub-tasks encounter network or storage issues, ensuring local logout completion. The revoke is additionally bounded by a 5 s timeout, and the wait for an in-flight registration is bounded by the same timeout.
 - **Password Write Exceptions**: `InstallationRegistrar.revokeOtherSessions()` swallows every error (and is bounded by a 5 s timeout), so the result reported for the change itself is never influenced by the revoke. The `updateUser` failures above it are what turn into `ChangePasswordResult.failure` / `false` — and in that case no revoke is attempted at all, since the password was not written.
 
 ---

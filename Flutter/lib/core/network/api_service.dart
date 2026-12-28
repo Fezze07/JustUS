@@ -21,41 +21,49 @@ Map<String, dynamic> _isolateDecodeResponse(String body) =>
     jsonDecode(body) as Map<String, dynamic>;
 
 class ApiService {
-  static String? _cachedDeviceFingerprint;
-  static String? _cachedRequestBindingSecret;
-  static Future<String?>? _bindingSecretRecovery;
-  static DateTime? _lastBindingSecretSyncAttempt;
+  static ApiSessionState _defaultSession = ApiSessionState();
 
-  static void setCachedRequestBindingSecret(String secret) {
-    _cachedRequestBindingSecret = secret;
+  static ApiSessionState get defaultSessionState => _defaultSession;
+
+  @visibleForTesting
+  static void resetSessionStateForTest() {
+    _defaultSession = ApiSessionState();
   }
 
-  static void clearHeadersCache() {
-    _cachedDeviceFingerprint = null;
-    _cachedRequestBindingSecret = null;
-    _bindingSecretRecovery = null;
-    _lastBindingSecretSyncAttempt = null;
-  }
+  static void setCachedRequestBindingSecret(String secret) =>
+      _defaultSession.setCachedRequestBindingSecret(secret);
 
-  static Future<void> primeDeviceFingerprint() async {
-    _cachedDeviceFingerprint ??=
-        await StorageService.getOrCreateDeviceFingerprint();
-  }
+  static void clearHeadersCache() => _defaultSession.clearHeadersCache();
 
-  static Map<String, String> get authHeaders {
-    final token = _readAccessToken();
-    if (token == null || token.isEmpty) {
-      return const {};
-    }
+  static Future<void> primeDeviceFingerprint() =>
+      _defaultSession.primeDeviceFingerprint();
 
-    final fingerprint = _cachedDeviceFingerprint;
+  static Map<String, String> get authHeaders => _defaultSession.authHeaders;
 
-    return {
-      'Authorization': 'Bearer $token',
-      if (fingerprint != null && fingerprint.isNotEmpty)
-        'X-Device-Fingerprint': fingerprint,
-    };
-  }
+  static Future<void> Function()? get onSessionExpired =>
+      _defaultSession.onSessionExpired;
+
+  static set onSessionExpired(Future<void> Function()? callback) =>
+      _defaultSession.onSessionExpired = callback;
+
+  static Future<void> Function()? get onMissingBindingSecret =>
+      _defaultSession.onMissingBindingSecret;
+
+  static set onMissingBindingSecret(Future<void> Function()? callback) =>
+      _defaultSession.onMissingBindingSecret = callback;
+
+  static Future<bool> Function(String? staleAccessToken)?
+      get tokenRefreshHandler => _defaultSession.tokenRefreshHandler;
+
+  static set tokenRefreshHandler(
+          Future<bool> Function(String? staleAccessToken)? handler) =>
+      _defaultSession.tokenRefreshHandler = handler;
+
+  static String? Function()? get readAccessTokenForTest =>
+      _defaultSession.readAccessTokenForTest;
+
+  static set readAccessTokenForTest(String? Function()? reader) =>
+      _defaultSession.readAccessTokenForTest = reader;
 
   static String? resolveProtectedMediaUrl(String? url) {
     if (url == null || url.isEmpty) return null;
@@ -83,55 +91,19 @@ class ApiService {
 
   // HTTP client
   final http.Client _client;
+  final ApiSessionState? _sessionStateOverride;
   final Uuid _uuid = const Uuid();
   late final String _clientUserAgent = _buildClientUserAgent();
   late final String _clientUserAgentHash = _sha256(_clientUserAgent);
 
-  ApiService({http.Client? client})
-      : _client = client ?? LoggingHttpClient(http.Client(), tag: 'ApiService');
+  ApiService({http.Client? client, ApiSessionState? sessionState})
+      : _client = client ?? LoggingHttpClient(http.Client(), tag: 'ApiService'),
+        _sessionStateOverride = sessionState;
 
-  // Global callback for session expiration
-  static Future<void> Function()? onSessionExpired;
-
-  static Future<void> Function()? onMissingBindingSecret;
-
-  /// Optional override for token refreshing (used in tests to bypass Supabase.instance dependency).
-  @visibleForTesting
-  static Future<bool> Function(String? staleAccessToken)? tokenRefreshHandler;
-
-  /// Optional override for the access-token read.
-  ///
-  /// The 401 refresh-retry contract (1.1/1.2) can only be verified by observing
-  /// that the retry is authorized with the *new* token, which requires a
-  /// rotatable session that no in-process fake of the Supabase SDK provides.
-  @visibleForTesting
-  static String? Function()? readAccessTokenForTest;
+  ApiSessionState get _sessionState =>
+      _sessionStateOverride ?? _defaultSession;
 
   // -------------------- Helper Methods --------------------
-
-  /// Reads the current Supabase access token, or `null` when there is no
-  /// session or the Supabase singleton is not reachable.
-  ///
-  /// A lookup failure is logged, never silently swallowed: dropping the
-  /// `Authorization` header turns a locally detectable misconfiguration into a
-  /// puzzling 401 from the API, so it must be visible in the log.
-  static String? _readAccessToken() {
-    final override = readAccessTokenForTest;
-    if (override != null) {
-      return override();
-    }
-
-    try {
-      return Supabase.instance.client.auth.currentSession?.accessToken;
-    } catch (error) {
-      AnsiLogger.error(
-        'Access token unavailable: $error',
-        tag: 'ApiService',
-      );
-
-      return null;
-    }
-  }
 
   Future<Map<String, String>> _getHeaders({bool skipAuth = false}) async {
     return _buildHeaders(skipAuth: skipAuth);
@@ -149,17 +121,13 @@ class ApiService {
     };
 
     if (!skipAuth) {
-      final token = _readAccessToken();
+      final token = _sessionState.readAccessToken();
       if (token != null && token.isNotEmpty) {
         headers['Authorization'] = 'Bearer $token';
       }
     }
 
-    String? deviceFingerprint = _cachedDeviceFingerprint;
-    if (deviceFingerprint == null) {
-      deviceFingerprint = await StorageService.getOrCreateDeviceFingerprint();
-      _cachedDeviceFingerprint = deviceFingerprint;
-    }
+    final deviceFingerprint = await _sessionState.ensureDeviceFingerprint();
     headers['X-Device-Fingerprint'] = deviceFingerprint;
     headers['X-Client-User-Agent'] = _clientUserAgent;
     headers['X-Client-User-Agent-Hash'] = _clientUserAgentHash;
@@ -168,16 +136,12 @@ class ApiService {
       final timestamp = DateTime.now().millisecondsSinceEpoch.toString();
       final nonce = _uuid.v4();
 
-      String? bindingSecret = _cachedRequestBindingSecret;
-      if (bindingSecret == null) {
-        bindingSecret = await StorageService.getRequestBindingSecret();
-        _cachedRequestBindingSecret = bindingSecret;
-      }
+      var bindingSecret = await _sessionState.ensureBindingSecret();
 
       if ((bindingSecret == null || bindingSecret.isEmpty) &&
           requireSignature &&
           !skipAuth) {
-        bindingSecret = await _recoverBindingSecret();
+        bindingSecret = await _sessionState.recoverBindingSecret();
       }
 
       if (bindingSecret != null && bindingSecret.isNotEmpty) {
@@ -226,40 +190,6 @@ class ApiService {
     }
   }
 
-  Future<String?> _recoverBindingSecret() {
-    final inFlight = _bindingSecretRecovery;
-    if (inFlight != null) return inFlight;
-
-    final now = DateTime.now();
-    final lastAttempt = _lastBindingSecretSyncAttempt;
-    if (lastAttempt != null &&
-        now.difference(lastAttempt) < const Duration(seconds: 30)) {
-      return Future.value(_cachedRequestBindingSecret);
-    }
-
-    _lastBindingSecretSyncAttempt = now;
-    final recovery = _runBindingSecretRecovery().whenComplete(() {
-      _bindingSecretRecovery = null;
-    });
-    _bindingSecretRecovery = recovery;
-
-    return recovery;
-  }
-
-  Future<String?> _runBindingSecretRecovery() async {
-    try {
-      await onMissingBindingSecret?.call();
-    } catch (e) {
-      AnsiLogger.error('Binding secret recovery failed: $e', tag: 'ApiService');
-    }
-
-    final secret = _cachedRequestBindingSecret ??
-        await StorageService.getRequestBindingSecret();
-    _cachedRequestBindingSecret = secret;
-
-    return (secret == null || secret.isEmpty) ? null : secret;
-  }
-
   String _buildClientUserAgent() {
     return 'justus/flutter/${defaultTargetPlatform.name}';
   }
@@ -294,7 +224,8 @@ class ApiService {
     Duration timeout = const Duration(seconds: 10),
     String? label,
   }) async {
-    final requestAccessToken = usesAuth ? _readAccessToken() : null;
+    final requestAccessToken =
+        usesAuth ? _sessionState.readAccessToken() : null;
 
     try {
       final response = await call().timeout(timeout);
@@ -311,8 +242,8 @@ class ApiService {
         // while this client kept the old one (a lost session-bind response), not
         // an expired token: re-bind and retry once with the new secret.
         if (_isRejectedSignature(response.body)) {
-          final staleSecret = _cachedRequestBindingSecret;
-          final renewedSecret = await _recoverBindingSecret();
+          final staleSecret = _sessionState.cachedRequestBindingSecret;
+          final renewedSecret = await _sessionState.recoverBindingSecret();
           if (renewedSecret != null && renewedSecret != staleSecret) {
             return await _safeCall(call, fromJson,
                 isRetry: true,
@@ -336,7 +267,7 @@ class ApiService {
         }
         // Refresh failed
         if (notifySessionExpired) {
-          await onSessionExpired?.call();
+          await _sessionState.onSessionExpired?.call();
         }
 
         return const GenericError(
@@ -465,8 +396,9 @@ class ApiService {
   }
 
   Future<bool> _tryRefreshToken(String? staleAccessToken) async {
-    if (tokenRefreshHandler != null) {
-      return tokenRefreshHandler!(staleAccessToken);
+    final refreshHandler = _sessionState.tokenRefreshHandler;
+    if (refreshHandler != null) {
+      return refreshHandler(staleAccessToken);
     }
 
     final auth = Supabase.instance.client.auth;
