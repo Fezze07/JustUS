@@ -11,7 +11,7 @@ class MediaService {
 
   MediaService({ApiService? api, http.Client? httpClient})
       : _api = api ?? ApiService(),
-        _http = httpClient ?? http.Client();
+        _http = httpClient ?? AppHttpClient.shared;
 
   // ---------------------------------------------------------------------------
   // GET: Request a temporary signed URL for viewing a file

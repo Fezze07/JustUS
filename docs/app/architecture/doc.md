@@ -49,10 +49,11 @@ Entry: `Flutter/lib/main.dart`.
 ```
 MultiProvider(
   ChangeNotifierProvider.value(LanguageProvider)          // pre-loaded
-  ChangeNotifierProvider(AuthState)
-  ChangeNotifierProvider(PartnerState)
-  ChangeNotifierProvider(ThemeProvider)
-  ChangeNotifierProvider(HomepageState)
+  ChangeNotifierProvider.value(ThemeProvider)             // pre-loaded
+  Provider(UpdateService)                                 // read by startup update gate
+  ChangeNotifierProvider(AuthState)                       // read by startup coordinator/scope/host
+  ChangeNotifierProvider(PartnerState)                    // read by startup coordinator/scope
+  ChangeNotifierProvider(HomepageState)                   // lazy feature states
   ChangeNotifierProvider(MoodState)
   ChangeNotifierProvider(BucketState)
   ChangeNotifierProvider(GameState)
@@ -73,7 +74,7 @@ MultiProvider(
 )
 ```
 
-All ten providers are created **eagerly at startup**, regardless of which screen/tab the user will reach. Each feature state immediately builds its repositories (defaults -> own `ApiService`/`http.Client`).
+`MultiProvider` wires 11 providers. `LanguageProvider`/`ThemeProvider` are pre-loaded values and `UpdateService`, `AuthState` and `PartnerState` are read during startup; the six feature states are lazy `ChangeNotifierProvider(create:)` entries created on first read. `RealtimeSyncScope` reads only `AuthState`/`PartnerState` at startup, and `RealtimeSyncService` resolves feature states through lazy callbacks only when `configure()`, a refresh or an event needs them. A signed-out startup creates no feature states; `configure()` still resolves `ProfileState` for partner-profile clear/load, and the paired-mode realtime refresh resolves all seven once subscribed. Default repositories/services keep their own `ApiService`/`LoggingHttpClient` wrappers but all default transports delegate to the single shared `AppHttpClient.shared` `http.Client`.
 
 ---
 
@@ -161,7 +162,7 @@ The `/main` route builds `MainShellEntryGuard` (`lib/core/navigation/main_shell_
 - **Server-side change detection**: `fetchMaxTimestamp(table, field)` queries `max(field)` with in-flight dedup (`_pendingTimestampFetches`); `hasChanges(...)` compares checkpoint vs server max timestamp, supporting `kCheckpointEmpty` semantics (server returned no rows -> cache is stale only if the checkpoint says data existed).
 - `withUser` / `withPartnership` / `withCouple` helpers that resolve the current user/partner and wrap errors in `ResultWrapper`.
 - `getActivePartnership()` -> `PartnershipRepository.getActivePartnership()` (view `v_active_partnership`).
-- `notifyPartnerOnce(...)` -> **creates a transient `ApiService`** (new `http.Client`) for fire-and-forget FCM notifications; all errors are swallowed except logging.
+- `notifyPartnerOnce(...)` -> **creates a transient `ApiService`** (wrapped around the shared `AppHttpClient.shared` transport) for fire-and-forget FCM notifications; all errors are swallowed except logging.
 
 ### Feature repositories
 
@@ -174,7 +175,7 @@ Every feature exposes `*Repository extends BaseRepository`:
 ### Services
 
 - `ApiService` - see Network Layer.
-- `SupabaseService` (`lib/core/network/supabase_service.dart`) - lazy singleton holder; `initialize()` must be called before first use (hidden init requirement, satisfied in `main()`).
+- `SupabaseService` (`lib/core/network/supabase_service.dart`) - lazy singleton holder; `initialize()` must be called before first use (hidden init requirement, satisfied in `main()`). It passes a `LoggingHttpClient` over `AppHttpClient.shared` to `Supabase.initialize`.
 - `NotificationService` - singleton FCM/local notifications.
 - `RealtimeSyncService` - see Realtime Initialization.
 - `StorageService`, `CacheService` - see Storage & Caching.
@@ -189,7 +190,7 @@ Every feature exposes `*Repository extends BaseRepository`:
 
 ### ApiService (`lib/core/network/api_service.dart`)
 
-- Wraps `http.Client` in `LoggingHttpClient` (logs REST/RPC/Auth/Storage requests and records one privacy-safe Sentry HTTP span per request; see [HTTP performance spans](#http-performance-spans-sentry)).
+- Wraps the shared `AppHttpClient.shared` transport in `LoggingHttpClient` (logs REST/RPC/Auth/Storage requests and records one privacy-safe Sentry HTTP span per request; see [HTTP performance spans](#http-performance-spans-sentry)). Injected clients remain supported for tests.
 - **Headers**: `Authorization: Bearer <supabase access token>` (from `Supabase.instance.client.auth.currentSession`), `X-Device-Fingerprint` (cached in the active `ApiSessionState` within the process; primed at startup by `ApiService.primeDeviceFingerprint()`), `X-Client-User-Agent`, `X-Client-User-Agent-Hash`.
 - **HMAC request signing**: for signed endpoints it builds `X-Request-Timestamp`, `X-Request-Nonce` (UUID v4), and `X-Request-Signature` = HMAC-SHA256 over `METHOD.path.timestamp.nonce.bodyHash` using the **session binding secret**. If the secret is unavailable for a `requireSignature: true` authenticated call, it first attempts recovery by invoking `onMissingBindingSecret` (wired to `AuthSessionService.syncBackendSession`, deduplicated in-flight + 30s cooldown); if recovery fails it throws a typed `AppError(code: 'LOCAL-BINDING-001')`, which `_safeCall` returns as `GenericError(details: AppError)` so `ErrorHandler` shows a retry-able message. Unsigned endpoints still carry a fresh timestamp + nonce (required by `freshNonce` routes) but never a signature when the secret is absent.
 - **Stale-secret recovery** (`_isRejectedSignature`): a 401 whose body code is `SEC-AUTH-002` means the backend rotated the secret while the client kept the old one (the backend verifies the JWT *before* the signature, so the token is known good). `_safeCall` then re-runs the same recovery and retries once when the secret actually changed, instead of spending a token refresh on an unexpired token.
@@ -255,14 +256,14 @@ gotrue's internal `_pendingRefreshes` map makes both sources share a single netw
 - `TabScreenMixin` listens to the notifier and loads data on **first activation** and on **every switch back** to the tab (`_dataLoadedOnce` reset). `loadData({force})` is the override point (pull-to-refresh uses `force: true`).
 - Applied to all seven tab screens: `HomepageScreen`, `GameScreen`, `MoodScreen`, `BucketListScreen`, `DriveScreen`, `FavoritesScreen`, `ProfileScreen`. `ProfileScreen.loadData()` calls `ProfileState.loadProfile(force: force)`, preserving the 1-minute throttle and coalesced in-flight load on first activation and switch-back.
 
-**Key gap**: lazy tab building only defers *data loading and widget construction*, not state/realtime subscriptions - all feature states and the `RealtimeSyncService` are live from app start (see Notes).
+**Lazy boundary**: tab building and tab data loading are lazy; feature states are Provider-lazy and `RealtimeSyncService` resolves them on demand, though the paired-mode realtime refresh still touches all seven once subscribed (see Notes).
 
 ---
 
 ## Lazy Tab Architecture
 
 - `MainShell` lazily builds tab widgets via `_builtPages`; `TabIndexNotifier`/`TabScreenMixin` trigger per-tab data loads on activation.
-- States themselves are eager (created in `MultiProvider`), so the "laziness" is UI-only.
+- Feature states are lazy providers resolved on first read; `RealtimeSyncService` resolves each state through a provider callback on first configure/refresh/event and constructs per-feature handlers lazily. A signed-out startup creates none of the six feature states; `configure()` resolves `ProfileState` for partner-profile clear/load, and paired-mode realtime refresh resolves all seven once subscribed.
 - Realtime events refresh feature states regardless of which tab is active (`RealtimeSyncService._refreshAll()` is mode-scoped: `unpaired` refreshes invitations + partner/auth only; `paired` fans out to all seven feature states, including `ProfileState.refreshFromRealtime()` for the anniversary date and shared couple emoji).
 - `IndexedStack` keeps all visited tabs alive (state preserved when switching); only the active tab is visible, so tab state is never disposed during a session.
 
@@ -272,8 +273,8 @@ gotrue's internal `_pendingRefreshes` map makes both sources share a single netw
 
 ### Wiring (`lib/core/realtime/realtime_sync_scope.dart`)
 
-- `RealtimeSyncScope` sits between `MultiProvider` and `MaterialApp`, so it can read all states.
-- `didChangeDependencies` -> creates `RealtimeSyncService(all states).start()` once.
+- `RealtimeSyncScope` sits between `MultiProvider` and `MaterialApp`, so it can read the providers it needs.
+- `didChangeDependencies` -> reads only `AuthState`/`PartnerState`, creates `RealtimeSyncService.lazy(...)` with provider callbacks for the feature states, and starts it once.
 - A `Consumer2<AuthState, PartnerState>` schedules exactly **one post-frame `configure()`** per dependency pass via `_configureScheduled`, and only when the identity changed; `resolveRealtimeIdentity()` prefers an accepted `PartnerState.partnershipInfo`, falls back to the accepted `AuthState` ids, then to `PartnerState.cancellation` while a cancellation is pending (the pair is hidden from `v_active_partnership` but the channel must keep receiving the resolution event).
 - The service is exposed as `Provider<RealtimeSyncService>.value` (consumed by e.g. `ProfileScreen._showWipeConfirmation` and `DriveScreen._pickFile`, which wraps the media picker sheet in the external-activity scope).
 - Service lifecycle is tied to this widget's `dispose()`.
@@ -282,7 +283,7 @@ gotrue's internal `_pendingRefreshes` map makes both sources share a single netw
 
 The realtime stack was split by responsibility (files under `lib/core/realtime/`):
 
-- `realtime_sync_service.dart` — `RealtimeSyncService` facade: owns the 8 states, the shared `RealtimeSyncSession`, the `RealtimeSyncConnection`, and the mode-selected table→handler wiring (`RealtimeTableBinding` list: 1 binding `unpaired`, 9 `paired`, none `unauthenticated`). Public API unchanged: `start()`, `configure(...)`, `suppress()`, `resume()`, `refreshChannel()`, `dispose()`, `beginExternalActivity()`/`endExternalActivity()`, plus `_refreshAll()` and `_syncDrive()`.
+- `realtime_sync_service.dart` — `RealtimeSyncService` facade: holds `AuthState`/`PartnerState` and lazy resolvers for the six feature states, the shared `RealtimeSyncSession`, the `RealtimeSyncConnection`, and the mode-selected table→handler wiring (`RealtimeTableBinding` list: 1 binding `unpaired`, 9 `paired`, none `unauthenticated`); per-feature handlers are constructed lazily. Public API unchanged: `start()`, `configure(...)`, `suppress()`, `resume()`, `refreshChannel()`, `dispose()`, `beginExternalActivity()`/`endExternalActivity()`, plus `_refreshAll()` and `_syncDrive()`.
 - `realtime_sync_session.dart` — `RealtimeSyncSession`: user/partner/partnership ids, `suppressProcessing`, the `markSeen` dedup LRU (80 entries), row decoding helpers, and the `isRelevant*`/`isPartnershipRecord` relevance predicates.
 - `realtime_connection.dart` — `RealtimeSyncConnection (WidgetsBindingObserver)`: channel lifecycle, auth token-refresh listener, reconnect/exponential backoff, polling fallback, generation guard, and persistent refresh-after-subscribe intent (full refresh vs targeted Drive sync retained across reconnect retries and consumed once on `subscribed`).
 - `realtime_table_binding.dart` — declarative `RealtimeTableBinding` (table + payload callback).
@@ -405,7 +406,7 @@ Feature actions call `BaseRepository.notifyPartnerOnce(notificationKey, params)`
 
 ### HTTP Performance Spans (Sentry)
 
-`LoggingHttpClient` (`lib/core/network/logging_http_client.dart`) is the only HTTP instrumentation point: it wraps the inner `http.Client` for both `ApiService` (backend API) and `SupabaseService` (Supabase REST/RPC/Auth/Storage), so no second client, interceptor or request path exists. It creates one Sentry streaming span per request through an injectable `HttpTelemetry`/`HttpTelemetrySpan` seam whose production implementation calls `Sentry.startInactiveSpan` (the SDK's default trace lifecycle in `sentry_flutter` 10.8 is streaming; `startInactiveSpan` attaches to the active span when present or creates a sampled root span, and is ended manually in a `finally` block). Span creation, attribute/status recording and span ending are all isolated with `try`/`catch`: telemetry failures never block or duplicate the HTTP request, never change its response, and never replace the original transport exception. `Flutter/test/logging_http_client_test.dart` covers span creation failures, attribute/status recording failures, span ending failures, successful and failed requests under telemetry failure, and exactly-once underlying sends.
+`LoggingHttpClient` (`lib/core/network/logging_http_client.dart`) is the only HTTP instrumentation point: it wraps the shared `http.Client` (`AppHttpClient.shared`) for both `ApiService` (backend API) and `SupabaseService` (Supabase REST/RPC/Auth/Storage), so all default HTTP transports share one underlying `http.Client` while `LoggingHttpClient` provides per-purpose logging/spans. `MediaService`, `_R2FileService` and `ApkDownloader` also use `AppHttpClient.shared` directly for their non-API/R2/APK requests. `LoggingHttpClient` creates one Sentry streaming span per request through an injectable `HttpTelemetry`/`HttpTelemetrySpan` seam whose production implementation calls `Sentry.startInactiveSpan` (the SDK's default trace lifecycle in `sentry_flutter` 10.8 is streaming; `startInactiveSpan` attaches to the active span when present or creates a sampled root span, and is ended manually in a `finally` block). Span creation, attribute/status recording and span ending are all isolated with `try`/`catch`: telemetry failures never block or duplicate the HTTP request, never change its response, and never replace the original transport exception. `Flutter/test/logging_http_client_test.dart` covers span creation failures, attribute/status recording failures, span ending failures, successful and failed requests under telemetry failure, and exactly-once underlying sends.
 
 - **Span name**: `<METHOD> <normalized route>`.
 - **Attributes** (`sentry_flutter` also adds its own default environment/OS/device attributes):
@@ -419,7 +420,7 @@ Feature actions call `BaseRepository.notifyPartnerOnce(notificationKey, params)`
 - **Timing semantics**: the span starts immediately before `_inner.send(request)` and ends when the `StreamedResponse` headers arrive; `http.time_to_headers_ms` uses the same stopwatch. Response-body download/consumption happens after the span ends and is not measured.
 - **Privacy and local logging**: `_formatRequestDescription()`, existing request/response/error log lines and raw exception messages remain local-only through `AnsiLogger` and are never forwarded to Sentry. Transport exceptions are rethrown unchanged; `LoggingHttpClient` does not call `captureException`. `sendDefaultPii = false`, Replay `sessionSampleRate`/`onErrorSampleRate` both `0`, and `maskAllText`/`maskAllImages = true` are unchanged.
 - **Sampling**: `SentrySetup` sets `tracesSampleRate` to `0.1` in release (`production`) and `1.0` in debug; `--dart-define=SENTRY_TRACES_SAMPLE_RATE=<0..1>` overrides both, and invalid values fall back to the mode default. Release/dist stay `justus-flutter@<versionName>+<buildNumber>` / `<buildNumber>` matching the Android release workflow.
-- **Instrumentation boundaries**: covers only requests passing through `LoggingHttpClient` (backend API and Supabase HTTP calls). Supabase Realtime, database queries outside this client and other HTTP clients are out of scope. The inner client is a plain `http.Client`; `SentryHttpClient`/automatic `package:http` tracing is not configured, so each request yields one span. If automatic HTTP tracing is introduced later, remove the manual span to avoid duplicates.
+- **Instrumentation boundaries**: covers only requests passing through `LoggingHttpClient` (backend API and Supabase HTTP calls). Supabase Realtime, database queries outside this client and direct requests made over `AppHttpClient.shared` by `MediaService`, `_R2FileService` and `ApkDownloader` are out of scope. The inner client is a plain shared `http.Client`; `SentryHttpClient`/automatic `package:http` tracing is not configured, so each request yields one span. If automatic HTTP tracing is introduced later, remove the manual span to avoid duplicates.
 
 ---
 
@@ -462,7 +463,7 @@ The following components react to app lifecycle changes:
 ## Architectural Notes
 
 - **Static state**: networking session caches and callbacks live in injectable `ApiSessionState` objects (`ApiService.defaultSessionState` is the production default; tests inject a fresh instance or call `ApiService.resetSessionStateForTest()`), and `StorageService` has no dependency on `ApiService`. `ErrorHandler.navigatorKey` remains a static GlobalKey; `AuthState.logout` clears its session state's header cache.
-- **Eager provider creation**: All 11 providers are wired in `MultiProvider` at `main.dart:144-163`; `RealtimeSyncScope` reads every feature state at startup, so feature states (and their repositories -> `ApiService` instances -> `http.Client` instances) exist from app start regardless of which tabs are opened. Lazy tab wiring defers widget construction and `loadData()` only.
+- **Lazy provider creation and shared HTTP transport**: `MultiProvider` wires 11 providers at `main.dart:137-164`; startup consumers read `UpdateService`, `AuthState` and `PartnerState`, while `RealtimeSyncScope` reads only `AuthState`/`PartnerState` and gives `RealtimeSyncService` lazy resolvers for the six feature states. Handlers and states are resolved only when `configure()`, an event or a refresh needs them; a signed-out startup creates no feature states, `configure()` resolves `ProfileState` for partner-profile clear/load, and paired-mode realtime refresh resolves all seven once subscribed. Every default `ApiService`/`SupabaseService` still creates its own `LoggingHttpClient` wrapper, and `MediaService`/`_R2FileService`/`ApkDownloader` own their service objects, but all default transports reuse the single `AppHttpClient.shared` `http.Client`; test-injected clients remain independent. Lazy tab wiring continues to defer widget construction and `loadData()`.
 - **Token handling**: `AuthState` keeps an in-memory `_accessToken` for `isLoggedIn`; `ApiSessionState.readAccessToken()` reads the token from `Supabase.instance.client.auth.currentSession?.accessToken`. `AuthState.logout()` revokes the installation id (best-effort), signs out Supabase (clearing the session immediately), then clears `_accessToken`, `StorageService` and its `ApiSessionState` header cache.
 - **Partnership rejection**: `PartnershipRepository.rejectPartnerRequest` calls RPC `partnership_reject` (server enforces membership + `status='pending'`), matching `partnership_accept` encapsulation. No notification is sent to the sender on rejection, by design.
 - **Homepage and Profile tab reload**: `HomepageScreen` and `ProfileScreen` extend `TabScreen` with `TabScreenMixin`. Each Homepage activation reloads its data (four parallel inits); each Profile activation and switch-back calls `ProfileState.loadProfile()`, which preserves the 1-minute throttle and coalesced in-flight load. Profile's post-frame `initState` only loads the app version and notification settings once; realtime refreshes still update profile data while the tab stays open.
@@ -505,6 +506,7 @@ Flutter test files live in `Flutter/test/` and use `mocktail`:
 | `personal_onboarding_screen_test.dart` | `PersonalOnboardingScreen`: name prefilled from profile, optional empty avatar placeholder, notifications default ON with no OS permission prompt on mount; tapping language/theme applies and persists immediately; Continue completes personal onboarding and advances to `/onboarding/couple` without a photo; empty name rejected inline; optional photo is cropped/uploaded on Continue (temp crop removed); failed photo upload or failed onboarding save stays on screen with completion unset and error shown; notifications toggle requests permission only on enable, denial keeps toggle/storage OFF with no backend sync, grant persists ON/syncs once and Continue does not re-prompt, and Continue with default ON requests permission (granted persists ON + syncs; denied leaves notifications OFF without sync and completes onboarding) |
 | `signup_confirmation_prefill_test.dart` | `AuthState` signup confirmation: warm-start `signedIn` event, cold-start temporary session, unrelated auth events, and the `LoginScreen` one-shot email prefill. The tests synchronize on a fake-repository `signOut` completion signal (and a microtask flush in the widget test) instead of fixed event-loop turns |
 | `version_update_test.dart` | App update flow: `AppVersionResponse.fromJson` parsing and defaults, `VersionRepository` -> `ApiService` route and parse, the `localBuild >= serverBuild` up-to-date branch, the `forceUpdate || localBuild < minBuild` mandatory truth table, the non-dismissible dialog (barrier tap and back gesture), the manual-check toasts and the two call sites; startup single-flight/caching on success, retry after network failure and timeout, foreground-resume retry only after a failed startup check, and optional-update surfacing on resume |
+| `shared_http_client_test.dart` | Default HTTP transport reuse: `AppHttpClient.shared` is a stable singleton and no other production file constructs `http.Client()` directly |
 | `notification_service_permission_test.dart` | Prompt-free notification initialization, explicit permission API and shared toggle flow via mocked local-notifications/Firebase Messaging channels: Android/iOS `init()` and background `initLocalNotifications(isBackground: true)` never request OS permission, Darwin flags are false and the Android channel is created only in-process, foreground handling still works, `requestNotificationPermission()` maps authorized/provisional/denied/error outcomes, `ensureNotificationPermission()` skips prompting when already granted and requests on user action otherwise, and `applyNotificationToggle()` persists ON + syncs only when granted, forces OFF with no sync on denial, and disables without prompting; `profile_screen_test.dart` covers effective toggle load (stored ON without permission starts OFF) plus prompt/deny flows |
 
 Test helpers in `test_helpers/`: `mock_secure_storage.dart` and `mock_path_provider.dart` (platform-channel mocks), `source_scan.dart` (source-file scanning), `realtime_payload_factory.dart`, `settle_helpers.dart`.
@@ -545,7 +547,8 @@ A source-scan test must **fail loudly rather than pass vacuously**: if it resolv
 | `ErrorHandler` global + context | IMPLEMENTED |
 | Lazy tab widget construction | IMPLEMENTED |
 | Lazy tab state loading | IMPLEMENTED (via TabScreenMixin) |
-| Lazy tab state creation | NOT IMPLEMENTED (11 eager providers; states and repositories created at startup) |
+| Lazy tab state creation | IMPLEMENTED (feature states are lazy providers resolved on first read; `RealtimeSyncScope` reads only auth/partner at startup; paired-mode realtime refresh resolves all seven once subscribed) |
+| Shared HTTP transport | IMPLEMENTED (`AppHttpClient.shared`; default services wrap/reuse one underlying `http.Client` with test injection preserved) |
 | `ErrorHandler` reauth dialog | IMPLEMENTED |
 | `CaptchaService` Turnstile | IMPLEMENTED |
 | Device fingerprint / binding secret | IMPLEMENTED |
@@ -557,7 +560,7 @@ A source-scan test must **fail loudly rather than pass vacuously**: if it resolv
 
 ## Notes
 
-- **No dependency injection container.** All repos and services are constructed via `new` with optional constructor injection for testability. Production code always uses default constructors. This means, for example, every `PartnershipRepository()` instance (there are at least 2 in production: one in `AuthState`'s `PartnershipCoordinator`, one in `ProfileState`; `PartnerState` shares the coordinator, while standalone construction creates its own repository/coordinator) creates its own `ApiService` with a fresh `http.Client`.
+- **No dependency injection container.** All repos and services are constructed via `new` with optional constructor injection for testability. Production code always uses default constructors. Every `PartnershipRepository()` instance (there are at least 2 in production: one in `AuthState`'s `PartnershipCoordinator`, one in `ProfileState`; `PartnerState` shares the coordinator, while standalone construction creates its own repository/coordinator) creates its own `ApiService` with its own `LoggingHttpClient` wrapper, but all default transports share `AppHttpClient.shared` instead of creating a fresh `http.Client`.
 - **`all_imports.dart` barrel** is auto-generated via `tool/generate_imports.js` (pre-commit hook). It exports 100+ files. While this simplifies imports, it means every file transitively depends on every other file, making the dependency graph circular at the package level.
 - **No offline queue.** Network failures during user actions (e.g. send miss-you, add bucket item) are not retried. The user must attempt again manually.
 - **`BaseState.loadWithChangeDetection`** fires `fetchFromNetwork` as `unawaited` with `.catchError`, so network failures during background refresh are silently logged via `ErrorHandler.handle` (which may show a snackbar). This means users occasionally see snackbar errors from invisible background refresh failures.

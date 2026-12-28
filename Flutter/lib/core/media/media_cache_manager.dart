@@ -65,7 +65,7 @@ class _MediaCacheInfoRepository extends JsonCacheInfoRepository {
 /// backend authentication headers, so the Bearer token and device fingerprint
 /// never reach R2.
 class _R2FileService extends HttpFileService {
-  _R2FileService() : this._(http.Client());
+  _R2FileService() : this._(AppHttpClient.shared);
 
   _R2FileService._(http.Client client)
       : _client = client,

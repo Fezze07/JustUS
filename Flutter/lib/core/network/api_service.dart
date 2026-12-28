@@ -97,7 +97,8 @@ class ApiService {
   late final String _clientUserAgentHash = _sha256(_clientUserAgent);
 
   ApiService({http.Client? client, ApiSessionState? sessionState})
-      : _client = client ?? LoggingHttpClient(http.Client(), tag: 'ApiService'),
+      : _client = client ??
+            LoggingHttpClient(AppHttpClient.shared, tag: 'ApiService'),
         _sessionStateOverride = sessionState;
 
   ApiSessionState get _sessionState =>

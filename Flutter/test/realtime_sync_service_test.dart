@@ -271,6 +271,56 @@ void main() {
       // The stale generation must be removed before resubscribing.
       verify(() => client.removeChannel(channel)).called(1);
     });
+
+    test('the lazy factory resolves feature states only for their own events',
+        () async {
+      final resolved = <String>{};
+      final lazyService = RealtimeSyncService.lazy(
+        authState: authState,
+        moodState: () {
+          resolved.add('mood');
+          return moodState;
+        },
+        homepageState: () {
+          resolved.add('homepage');
+          return home;
+        },
+        partnerState: partnerState,
+        bucketState: () {
+          resolved.add('bucket');
+          return bucket;
+        },
+        gameState: () {
+          resolved.add('game');
+          return game;
+        },
+        driveState: () {
+          resolved.add('drive');
+          return driveState;
+        },
+        profileState: () {
+          resolved.add('profile');
+          return profileState;
+        },
+        client: client,
+      );
+      addTearDown(lazyService.dispose);
+
+      lazyService.configure(userId: 42, partnerId: 77, partnershipId: 9001);
+      await lazyService.refreshChannel();
+      lazyService.suppress();
+
+      expect(resolved, {'profile'});
+      lazyService.resume(refresh: false);
+
+      emit('game_questions', sb.PostgresChangeEvent.insert,
+          newRecord: {'id': 5, 'partnership_id': 9001});
+      emit('bucket_items', sb.PostgresChangeEvent.insert,
+          newRecord: {'id': 3, 'partnership_id': 9001});
+      await pumpEventQueue();
+
+      expect(resolved, {'bucket', 'game', 'profile'});
+    });
   });
 
   group('RealtimeSyncService payload pipeline (channel -> handler -> state)',

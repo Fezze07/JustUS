@@ -75,34 +75,29 @@ class _RealtimeSyncScopeState extends State<RealtimeSyncScope> {
     if (_service != null) return;
 
     final authState = context.read<AuthState>();
-    final moodState = context.read<MoodState>();
-    final homepageState = context.read<HomepageState>();
     final partnerState = context.read<PartnerState>();
-    final bucketState = context.read<BucketState>();
-    final gameState = context.read<GameState>();
-    final driveState = context.read<DriveState>();
-    final profileState = context.read<ProfileState>();
 
-    _service = RealtimeSyncService(
+    _service = RealtimeSyncService.lazy(
       authState: authState,
-      moodState: moodState,
-      homepageState: homepageState,
+      moodState: () => context.read<MoodState>(),
+      homepageState: () => context.read<HomepageState>(),
       partnerState: partnerState,
-      bucketState: bucketState,
-      gameState: gameState,
-      driveState: driveState,
-      profileState: profileState,
+      bucketState: () => context.read<BucketState>(),
+      gameState: () => context.read<GameState>(),
+      driveState: () => context.read<DriveState>(),
+      profileState: () => context.read<ProfileState>(),
       client: widget.client,
     )..start();
 
     authState.onClearFeatureStates = () {
+      if (!mounted) return;
       partnerState.clear();
-      moodState.clear();
-      homepageState.clear();
-      bucketState.clear();
-      gameState.clear();
-      driveState.clear();
-      profileState.clear();
+      context.read<MoodState>().clear();
+      context.read<HomepageState>().clear();
+      context.read<BucketState>().clear();
+      context.read<GameState>().clear();
+      context.read<DriveState>().clear();
+      context.read<ProfileState>().clear();
     };
     AnsiLogger.realtime('RealtimeSyncScope created');
   }

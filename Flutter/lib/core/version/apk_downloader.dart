@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart' as path_provider;
 
+import 'package:justus/all_imports.dart';
+
 class ApkDownloadException implements Exception {
   final String message;
 
@@ -34,7 +36,7 @@ class ApkDownloader {
     Future<Directory> Function()? getTemporaryDirectory,
     this.connectTimeout = const Duration(seconds: 15),
     this.chunkTimeout = const Duration(seconds: 30),
-  })  : _client = client ?? http.Client(),
+  })  : _client = client ?? AppHttpClient.shared,
         _getTemporaryDirectory =
             getTemporaryDirectory ?? path_provider.getTemporaryDirectory;
 

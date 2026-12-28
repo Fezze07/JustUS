@@ -1,6 +1,5 @@
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
-import 'package:http/http.dart' as http;
 import 'package:justus/all_imports.dart';
 
 class SupabaseService {
@@ -24,7 +23,8 @@ class SupabaseService {
     await Supabase.initialize(
       url: url,
       publishableKey: anonKey,
-      httpClient: LoggingHttpClient(http.Client(), tag: 'SupabaseService'),
+      httpClient: LoggingHttpClient(AppHttpClient.shared,
+          tag: 'SupabaseService'),
     );
   }
 }

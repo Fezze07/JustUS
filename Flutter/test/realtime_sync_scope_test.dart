@@ -146,4 +146,61 @@ void main() {
     expect(supabase.removedChannels, contains(supabase.channel),
         reason: 'unmounting the scope must dispose the realtime subscription');
   });
+
+  testWidgets('mounting signed out does not create feature states',
+      (tester) async {
+    final created = <String>[];
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthState>.value(value: auth),
+          ChangeNotifierProvider<PartnerState>.value(value: partner),
+          ChangeNotifierProvider<HomepageState>(create: (_) {
+            created.add('homepage');
+            return homepage;
+          }),
+          ChangeNotifierProvider<MoodState>(create: (_) {
+            created.add('mood');
+            return mood;
+          }),
+          ChangeNotifierProvider<BucketState>(create: (_) {
+            created.add('bucket');
+            return bucket;
+          }),
+          ChangeNotifierProvider<GameState>(create: (_) {
+            created.add('game');
+            return game;
+          }),
+          ChangeNotifierProvider<DriveState>(create: (_) {
+            created.add('drive');
+            return drive;
+          }),
+          ChangeNotifierProvider<ProfileState>(create: (_) {
+            created.add('profile');
+            return profile;
+          }),
+        ],
+        child: RealtimeSyncScope(
+          client: supabase.client,
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) {
+                providedService =
+                    Provider.of<RealtimeSyncService>(context, listen: false);
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(providedService, isNotNull);
+    expect(auth.onClearFeatureStates, isNotNull);
+    expect(created, isEmpty);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
 }

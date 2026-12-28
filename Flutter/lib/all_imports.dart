@@ -14,6 +14,7 @@ export 'package:justus/core/theme/app_category_colors.dart';
 export 'package:justus/shared/utils/date/app_date_utils.dart';
 export 'package:justus/core/theme/app_dimens.dart';
 export 'package:justus/core/error_handling/app_error.dart';
+export 'package:justus/core/network/app_http_client.dart';
 export 'package:justus/core/localization/generated/app_localizations.dart';
 export 'package:justus/core/localization/generated/app_localizations_en.dart';
 export 'package:justus/core/localization/generated/app_localizations_it.dart';
