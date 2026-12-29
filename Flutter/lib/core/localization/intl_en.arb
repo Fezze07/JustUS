@@ -233,7 +233,6 @@
   "drive_emptyTitle": "No memories yet",
   "drive_noFilteredResults": "No items match this filter",
   "drive_uploading": "Uploading...",
-  "drive_invalidMediaUrl": "Invalid media URL",
   "drive_deleteTitle": "Delete",
   "drive_deleteConfirm": "Do you want to delete this item?",
   "drive_videoError": "Video error",

@@ -22,7 +22,6 @@ jest.mock("../config/db", () => ({
       getUser: jest.fn(),
     },
   },
-  createUserScopedClient: jest.fn(),
 }));
 
 jest.mock("../middleware/authMiddleware", () =>

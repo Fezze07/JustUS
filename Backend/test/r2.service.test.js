@@ -7,7 +7,6 @@ jest.mock("@aws-sdk/client-s3", () => ({
   PutObjectCommand: jest.fn((input) => ({ input })),
   GetObjectCommand: jest.fn((input) => ({ input })),
   ListObjectsV2Command: jest.fn((input) => ({ input })),
-  DeleteObjectCommand: jest.fn((input) => ({ input })),
   DeleteObjectsCommand: jest.fn((input) => ({ input })),
 }));
 

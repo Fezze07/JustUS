@@ -91,9 +91,6 @@ class DriveSyncCoordinator with CheckpointMixin {
     if (offset != null) _driveOffset = offset;
   }
 
-  /// Merges [incoming] over the current list by id and sorts newest-first.
-  void mergeItems(List<DriveItem> incoming) => _mergeDriveItems(incoming);
-
   void insertItem(DriveItem item) {
     _driveItems = [item, ..._driveItems]..sort(compareDriveItems);
     _driveOffset++;
@@ -107,8 +104,6 @@ class DriveSyncCoordinator with CheckpointMixin {
     _driveItems[index] = item;
   }
 
-  void setOffset(int offset) => _driveOffset = offset;
-
   void decrementOffset() {
     if (_driveOffset > 0) _driveOffset--;
   }
@@ -117,10 +112,6 @@ class DriveSyncCoordinator with CheckpointMixin {
     _driveItems = List<DriveItem>.from(items);
     _driveOffset = offset;
   }
-
-  void setHasMore(bool value) => _hasMore = value;
-
-  void setServerItemCount(int? value) => _serverItemCount = value;
 
   /// Shows the cached first page instantly; the caller runs the change gate
   /// and the network sync afterwards.

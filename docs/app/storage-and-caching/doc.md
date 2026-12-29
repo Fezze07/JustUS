@@ -254,7 +254,7 @@ In-flight Drive operations capture a `DriveOperationToken` at start containing t
 
 ### `StorageService.prefs` lazy initialization
 
-`StorageService.prefs` (`:82–86`) — `_prefs ??= await SharedPreferences.getInstance()`. If `init()` was never called (not expected in production, but possible in tests), `_prefs` is null and the async getter re-initializes lazily. `prefsSync` (`:77–80`) asserts and throws in debug mode if `_prefs == null`; no production path uses `prefsSync` (all code uses `await prefs`), and `main()` calls `init()` before any other code runs. Test infrastructure calls `StorageService.resetForTest()` in `setUp` alongside `SharedPreferences.setMockInitialValues({})`.
+`StorageService.prefs` (`:85–89`) — `_prefs ??= await SharedPreferences.getInstance()`. If `init()` was never called (not expected in production, but possible in tests), `_prefs` is null and the async getter re-initializes lazily. `main()` calls `init()` before any other code runs. Test infrastructure calls `StorageService.resetForTest()` in `setUp` alongside `SharedPreferences.setMockInitialValues({})`.
 
 ---
 
@@ -268,7 +268,7 @@ In-flight Drive operations capture a `DriveOperationToken` at start containing t
 
 ## Invariants
 
-1. **`StorageService.init()` must be called before any read/write.** Satisfied by `main()` (`:49`). `prefsSync` asserts in debug; `prefs` lazy-inits as safety net.
+1. **`StorageService.init()` must be called before any read/write.** Satisfied by `main()` (`:49`). `prefs` lazy-inits as safety net.
 2. **`clearAll()` must be called on every logout.** `AuthState.logout` satisfies this (`:537`). No other logout path exists.
 3. **Feature caches are partitioned per-partnership, not per-user.** Read/write keys are namespaced with the active partnership id (`base:<partnership_id>`), so one account's cached data under partnership A is never exposed under partnership B; transitions purge all variants. Logout must clear all data — `StorageService.clearAll()` satisfies this by calling `p.clear()`.
 4. **Feature caches cannot be read before `loadWithChangeDetection` completes.** This is an architectural invariant — all feature state reads (from UI) occur after `init()` completes. Violated only if realtime events arrive before init finishes (possible during startup).

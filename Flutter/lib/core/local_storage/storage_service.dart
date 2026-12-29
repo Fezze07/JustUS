@@ -82,11 +82,6 @@ class StorageService {
     _prefs = await SharedPreferences.getInstance();
   }
 
-  static SharedPreferences get prefsSync {
-    assert(_prefs != null, 'SharedPreferences not yet initialized');
-    return _prefs!;
-  }
-
   static Future<SharedPreferences> get prefs async {
     _prefs ??= await SharedPreferences.getInstance();
 

@@ -263,7 +263,6 @@
   "drive_emptyTitle": "Ancora nessun ricordo",
   "drive_noFilteredResults": "Nessun elemento corrisponde a questo filtro",
   "drive_uploading": "Caricamento...",
-  "drive_invalidMediaUrl": "URL media non valido",
   "drive_deleteTitle": "Elimina",
   "drive_deleteConfirm": "Vuoi eliminare questo elemento?",
   "drive_videoError": "Errore video",

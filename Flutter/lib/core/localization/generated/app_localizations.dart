@@ -1325,12 +1325,6 @@ abstract class AppLocalizations {
   /// **'Caricamento...'**
   String get drive_uploading;
 
-  /// No description provided for @drive_invalidMediaUrl.
-  ///
-  /// In it, this message translates to:
-  /// **'URL media non valido'**
-  String get drive_invalidMediaUrl;
-
   /// No description provided for @drive_deleteTitle.
   ///
   /// In it, this message translates to:

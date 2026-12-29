@@ -5,7 +5,6 @@ const {
   PutObjectCommand,
   GetObjectCommand,
   ListObjectsV2Command,
-  DeleteObjectCommand,
   DeleteObjectsCommand,
 } = require("@aws-sdk/client-s3");
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
@@ -194,17 +193,6 @@ async function listObjects(prefix) {
   return objects;
 }
 
-async function deleteObject(key) {
-  if (!isConfigured() || !key) return;
-
-  await getClient().send(
-    new DeleteObjectCommand({
-      Bucket: env.r2BucketName,
-      Key: key,
-    })
-  );
-}
-
 async function deleteObjects(keys) {
   if (!isConfigured() || keys.length === 0) return 0;
 
@@ -248,7 +236,6 @@ module.exports = {
   createDownloadUrl,
   listObjectKeys,
   listObjects,
-  deleteObject,
   deleteObjects,
   deleteObjectsByPrefix,
   validateUpload,

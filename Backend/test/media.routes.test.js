@@ -23,7 +23,6 @@ jest.mock("../config/db", () => ({
       getUser: jest.fn(),
     },
   },
-  createUserScopedClient: jest.fn(),
 }));
 
 jest.mock("../middleware/authMiddleware", () =>
@@ -51,7 +50,6 @@ jest.mock("../features/media/r2.service", () => ({
     expiresIn: 300,
   })),
   createDownloadUrl: jest.fn(async (filename) => `https://r2.test.local/download/${filename}`),
-  deleteObject: jest.fn(async () => undefined),
   deleteObjectsByPrefix: jest.fn(async () => 0),
 }));
 
@@ -69,11 +67,13 @@ const {
   adminSupabase,
   AppError,
   authenticateToken,
-  deleteObject,
   logInfo,
   resetRateLimitState,
 } = require("../all_imports");
-const { createUploadUrl } = require("../features/media/r2.service");
+const {
+  createUploadUrl,
+  deleteObjectsByPrefix,
+} = require("../features/media/r2.service");
 const {
   getPartnerId,
   getPartnershipId,
@@ -87,7 +87,7 @@ describe("media routes", () => {
     adminSupabase.from.mockReset();
     adminSupabase.rpc.mockReset();
     createUploadUrl.mockClear();
-    deleteObject.mockClear();
+    deleteObjectsByPrefix.mockClear();
     triggerNotificationWorker.mockClear();
     getPartnerId.mockReset();
     getPartnerId.mockResolvedValue(77);
@@ -903,7 +903,7 @@ describe("media routes", () => {
     expect(driveItemsQuery.eq).toHaveBeenCalledWith("id", 10);
     expect(driveItemsQuery.eq).toHaveBeenCalledWith("partnership_id", 5);
     expect(driveItemsQuery.is).toHaveBeenCalledWith("deleted_at", null);
-    expect(deleteObject).not.toHaveBeenCalled();
+    expect(deleteObjectsByPrefix).not.toHaveBeenCalled();
   });
 
   test("treats an already soft-deleted drive item as success without mutating it", async () => {
@@ -934,7 +934,7 @@ describe("media routes", () => {
     expect(response.body.success).toBe(true);
     expect(driveItemsQuery.update).not.toHaveBeenCalled();
     expect(driveItemsQuery.delete).not.toHaveBeenCalled();
-    expect(deleteObject).not.toHaveBeenCalled();
+    expect(deleteObjectsByPrefix).not.toHaveBeenCalled();
   });
 
   test("returns DB-WRITE-001 when the soft delete update fails", async () => {
@@ -963,7 +963,7 @@ describe("media routes", () => {
     expect(response.status).toBe(500);
     expect(response.body.success).toBe(false);
     expect(response.body.error.code).toBe("DB-WRITE-001");
-    expect(deleteObject).not.toHaveBeenCalled();
+    expect(deleteObjectsByPrefix).not.toHaveBeenCalled();
   });
 
   test("rejects deletion of a drive item outside the caller partnership", async () => {
@@ -994,7 +994,7 @@ describe("media routes", () => {
     expect(isPartnershipMember).toHaveBeenCalledWith(6, 42);
     expect(driveItemsQuery.update).not.toHaveBeenCalled();
     expect(driveItemsQuery.delete).not.toHaveBeenCalled();
-    expect(deleteObject).not.toHaveBeenCalled();
+    expect(deleteObjectsByPrefix).not.toHaveBeenCalled();
   });
 
   test("treats a delete of a non-existing drive item as success (idempotent)", async () => {
@@ -1021,7 +1021,7 @@ describe("media routes", () => {
     expect(response.body.success).toBe(true);
     expect(driveItemsQuery.update).not.toHaveBeenCalled();
     expect(driveItemsQuery.delete).not.toHaveBeenCalled();
-    expect(deleteObject).not.toHaveBeenCalled();
+    expect(deleteObjectsByPrefix).not.toHaveBeenCalled();
   });
 
   test("rejects deletion with an invalid payload", async () => {

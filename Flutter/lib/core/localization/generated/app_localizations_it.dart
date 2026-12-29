@@ -674,9 +674,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get drive_uploading => 'Caricamento...';
 
   @override
-  String get drive_invalidMediaUrl => 'URL media non valido';
-
-  @override
   String get drive_deleteTitle => 'Elimina';
 
   @override

@@ -25,19 +25,7 @@ const adminSupabase = createBaseClient(env.supabaseServiceRoleKey);
 
 const authSupabase = createBaseClient(env.supabaseAnonKey || env.supabaseServiceRoleKey);
 
-function createUserScopedClient(accessToken) {
-  return createBaseClient(
-    env.supabaseAnonKey || env.supabaseServiceRoleKey,
-    accessToken ? {
-      global: {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      },
-    } : {}
-  );
-}
-
 module.exports = {
   adminSupabase,
   authSupabase,
-  createUserScopedClient,
 };
