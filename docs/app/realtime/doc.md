@@ -421,7 +421,7 @@ The Realtime layer interacts with the partnership-scoped checkpoint keys (`chk_m
 
 ### R-1: Checkpoint write-back vs. concurrent Realtime refresh (LOW)
 
-Every refresh writes a checkpoint computed from *its own* SELECT snapshot (`fetchTimeline` → `_updateMoodsCheckpoint`, `DriveSyncCoordinator.sync`/`syncIfChanged` → `_saveDriveCheckpointFromProbe`, etc.). A fast refresh completing **after** a slower one that observed newer data would regress the checkpoint. `CheckpointMixin.saveMaxTimestampCheckpoint(…, writerToken:, currentToken:)` skips the write when the writer's token was superseded, so an older-observed snapshot cannot land after a newer one. Because `checkpoint == null → hasChanges → true` and `serverDate.isAfter(checkpoint)` triggers refetch, any residual corner only causes a **redundant refetch**, never data loss. Net: self-healing; wasted round-trips prevented at the write.
+Every refresh writes a checkpoint computed from *its own* SELECT snapshot (`fetchTimeline` → `_updateMoodsCheckpoint`, `DriveSyncCoordinator.sync`/`syncIfChanged` → `DriveSyncCache.saveDriveCheckpointFromProbe`, etc.). A fast refresh completing **after** a slower one that observed newer data would regress the checkpoint. `CheckpointMixin.saveMaxTimestampCheckpoint(…, writerToken:, currentToken:)` skips the write when the writer's token was superseded, so an older-observed snapshot cannot land after a newer one. Because `checkpoint == null → hasChanges → true` and `serverDate.isAfter(checkpoint)` triggers refetch, any residual corner only causes a **redundant refetch**, never data loss. Net: self-healing; wasted round-trips prevented at the write.
 
 ### R-2: Checkpoint covering undelivered events (LOW)
 
