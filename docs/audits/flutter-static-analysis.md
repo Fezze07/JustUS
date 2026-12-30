@@ -23,13 +23,19 @@ Scope: `Flutter/lib/**` (153 Dart files, excluding generated l10n and `all_impor
 - Extracted `DriveFilterBar`, `DriveTimelineContentSliver`, `DriveTimelinePaginationSliver`, `DriveUploadFab`, `DriveTimelineScreenCoordinator`, `DriveTimelineAnchorRecovery` and timeline projection helpers. Behaviour unchanged; all 347 Drive and import-hygiene tests pass.
 - Remaining violations: 21 methods > 120 lines, 20 widget/build methods > 100 lines, 3 methods with nesting > 5, 7 builders with > 40 capitalised calls, 14 files > 500 lines.
 
+### Phase 2 completed
+
+- `Flutter/lib/features/drive/state/drive_sync_coordinator.dart`: 824 L / 42 methods (`_syncOnce` 116 L) reduced to 500 L / 28 methods (`_syncOnce` 65 L).
+- Extracted `DriveChangeProbeService` (probe cache, change gate, stale-sync check), `DriveSyncPager` (incremental change/tombstone/active-ID paging), `DriveTombstoneReconciler` (buffered tombstone merge/reconcile), `DriveStaleCacheReconciler` (stale-cache reconciliation) and `DriveSyncCache` (serialized cache snapshot, media eviction and checkpoint helpers). Behaviour unchanged; `flutter analyze` clean and all 347 Drive and import-hygiene tests pass.
+- Remaining violations: 21 methods > 120 lines, 20 widget/build methods > 100 lines, 3 methods with nesting > 5, 7 builders with > 40 capitalised calls, 13 files > 500 lines.
+
 ## Worst Frontend Files
 
 | Rank | File | Size | Main problems | Suggested extraction (behaviour-preserving) |
 | --- | --- | --- | --- | --- |
 | 1 | `Flutter/lib/features/drive/screens/drive_screen.dart` | 1,036 L, 43 methods | **Resolved in Phase 1:** now 201 L / 8 methods, `build` 80 L | Extracted timeline coordinator, anchor recovery, projection helpers and screen widgets |
 | 2 | `Flutter/lib/features/games/game_state.dart` | 880 L, 36 methods | God state: question fetch, history paging, reminder cooldown, cache/locale lifecycle | Extract `GameHistoryController`, reminder-cooldown cache helper and locale-refresh logic; keep `GameState` as a thin facade so screens do not change |
-| 3 | `Flutter/lib/features/drive/state/drive_sync_coordinator.dart` | 824 L, 42 methods | `_syncOnce` 116 L; mixes sync queue, change probe, tombstone reconciliation, cache persistence | Extract `DriveChangeProbeService`, `DriveTombstoneReconciler` and cache-persistence helper; coordinator keeps its public methods |
+| 3 | `Flutter/lib/features/drive/state/drive_sync_coordinator.dart` | 824 L, 42 methods | **Resolved in Phase 2:** now 500 L / 28 methods, `_syncOnce` 65 L | Extracted probe, pager, tombstone/stale-cache reconcilers and cache helper; coordinator keeps its public methods |
 | 4 | `Flutter/lib/features/settings/screens/profile_screen.dart` | 805 L, 21 methods | `build` 399 L (line 311, 85 capitalised calls); notification toggle/rollback logic in State | Split into `ProfileHeader`, `ProfilePreferencesSection`, `ProfileRelationshipSection`, `ProfileIdentitySection`, `ProfileDangerAction`; move notification apply/rollback into a reusable helper shared with onboarding |
 | 5 | `Flutter/lib/features/onboarding/screens/onboarding_complete_screen.dart` | 576 L, 7 methods | `build` 191 L, `_Hero.build` 105 L, `_ActionCard.build` 150 L (lines 27, 236, 405) | Move `_Hero`, `_HeroAvatar`, `_ActionCard`, `_GlowOrb` into `features/onboarding/widgets/` and split action-card variants into data + widget |
 | 6 | `Flutter/lib/features/drive/screens/drive_item_screen.dart` | 568 L, 15 methods | `_buildContent` 150 L with image/video/audio/pdf switch (line 389); setup helpers for each media type | Extract `DriveImageContent`, `DriveVideoContent`, `DriveAudioContent`, `DrivePdfContent` widgets and a shared media-key setup helper |
@@ -84,4 +90,4 @@ npm run scan:duplicates
 ## Caveats
 
 - `scripts/ci/flutter_metrics.js` is a lightweight lexer, not a full Dart AST parser: line counts and capitalised-call counts are exact for parsed blocks, nesting is brace-based (block depth, not only control flow), and generated/excluded files are skipped. `AppTheme._build` is counted under builders because its name starts with `_build`, although it returns `ThemeData`.
-- No UI or app behaviour was changed as part of this audit or the Phase 1 refactor.
+- No UI or app behaviour was changed as part of this audit or the Phase 1 and Phase 2 refactors.
