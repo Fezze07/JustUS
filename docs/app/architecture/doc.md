@@ -131,7 +131,7 @@ The `/main` route builds `MainShellEntryGuard` (`lib/core/navigation/main_shell_
 | HomepageState | miss-you counter | BaseState |
 | MoodState | moods | BaseState |
 | BucketState | bucket list | BaseState |
-| GameState | couple game | BaseState |
+| GameState | couple game | BaseState (facade over the game history, reminder-cooldown, checkpoint, cache, availability and locale-refresh collaborators) |
 | DriveState | shared drive | BaseState (facade over the drive sync/favorites/mutation coordinators) |
 | ProfileState | own/partner profile + shared couple emoji | BaseState |
 

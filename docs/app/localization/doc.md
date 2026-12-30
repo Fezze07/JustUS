@@ -81,7 +81,7 @@ No Dart background isolate handler is registered; background/killed notification
    - Clears the cached game question/history and the `kGameAnswers` checkpoint.
    - Asynchronously persists `'en'` to `SharedPreferences` (`app_language_code`).
 4. `MaterialApp` rebuilds reactively via `Selector2` without requiring an app restart.
-5. `GameState` records the locale change without network calls; its read-only question/history refresh runs once when the Games tab is next activated.
+5. `GameLocaleRefresh` (used by `GameState`) records the locale change without network calls; the read-only question/history refresh runs once when the Games tab is next activated.
 
 ---
 

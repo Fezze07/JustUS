@@ -490,7 +490,7 @@ A full refresh whose checkpoint `max(timestamp)` is *ahead* of the events the ch
 | Idempotent miss-you per row id | IMPLEMENTED (bounded 200-key FIFO, `homepage_state.dart`) |
 | `game_answers` composite dedup key | IMPLEMENTED (`game_id:user_id`, `realtime_sync_session.dart`) |
 | Drive-reaction relevance on reacting user, not in-memory list | IMPLEMENTED (`realtime_sync_session.dart`) |
-| Checkpoint write-order guard | IMPLEMENTED (`CheckpointMixin` writer token, `game_state.dart`, `mood_state.dart`) |
+| Checkpoint write-order guard | IMPLEMENTED (`CheckpointMixin` writer token, `game_checkpoint_writer.dart`, `mood_state.dart`) |
 | Partnership DELETE relevance (PK-only payloads) | IMPLEMENTED (`realtime_sync_session.dart` delete branch) |
 | Partnership cancellation refresh + reverse teleport | IMPLEMENTED (`partner_state.dart`, `main_shell.dart`, `ErrorHandler.navigatorKey`) |
 | Online partner acceptance forward navigation | IMPLEMENTED (`post_auth_navigation_coordinator.dart` root listener resolves the accepted transition through `AuthNavigationUtils` once; guarded against duplicate pushes) |
