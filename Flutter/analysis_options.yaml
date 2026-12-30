@@ -1,5 +1,9 @@
 # JustUS Flutter - Advanced Static Analysis Configuration
 # NOTE: This project requires unique filenames in /lib for the ImportUtils system.
+# Metric limits (method length, nesting, widget size) are enforced by
+# scripts/ci/flutter_metrics.js: dart_code_metrics is discontinued and requires
+# Dart <3.0.0, while this project requires Dart >=3.12.0. Duplication is enforced
+# by jscpd (.jscpd.json).
 # ==============================================================================
 
 include: package:flutter_lints/flutter.yaml
@@ -49,12 +53,18 @@ linter:
     avoid_unnecessary_containers: true
     sized_box_for_whitespace: true
     sized_box_shrink_expand: true
+    sort_child_properties_last: true
     use_decorated_box: true
 
     # ── CODE STYLE & CONSISTENCY ───────────────────────────────────────────────
     avoid_print: true
     avoid_empty_else: true
     avoid_redundant_argument_values: true
+    avoid_renaming_method_parameters: true
+    collection_methods_unrelated_type: true
+    prefer_final_fields: true
+    prefer_final_in_for_each: true
+    use_super_parameters: true
     avoid_returning_null_for_void: true
     avoid_slow_async_io: true
     avoid_type_to_string: true
