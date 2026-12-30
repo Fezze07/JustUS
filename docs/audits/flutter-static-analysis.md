@@ -29,6 +29,12 @@ Scope: `Flutter/lib/**` (153 Dart files, excluding generated l10n and `all_impor
 - Extracted `DriveChangeProbeService` (probe cache, change gate, stale-sync check), `DriveSyncPager` (incremental change/tombstone/active-ID paging), `DriveTombstoneReconciler` (buffered tombstone merge/reconcile), `DriveStaleCacheReconciler` (stale-cache reconciliation) and `DriveSyncCache` (serialized cache snapshot, media eviction and checkpoint helpers). Behaviour unchanged; `flutter analyze` clean and all 347 Drive and import-hygiene tests pass.
 - Remaining violations: 21 methods > 120 lines, 20 widget/build methods > 100 lines, 3 methods with nesting > 5, 7 builders with > 40 capitalised calls, 13 files > 500 lines.
 
+### Phase 3 completed
+
+- `Flutter/lib/features/drive/screens/drive_item_screen.dart`: 568 L / 15 methods (`_buildContent` 150 L) reduced to 447 L / 15 methods (`_buildContent` 29 L).
+- Extracted `DriveImageContent`, `DriveVideoContent`, `DriveAudioContent`, `DrivePdfContent`, `DriveFallbackContent` and `DriveItemErrorView` into `features/drive/widgets/drive_item_media_content.dart`, plus a shared `_acquireMedia` cache-key helper. Behaviour unchanged; `flutter analyze` clean and all 12 Drive item screen + import-hygiene tests pass.
+- Remaining violations: 20 methods > 120 lines, 19 widget/build methods > 100 lines, 3 methods with nesting > 5, 7 builders with > 40 capitalised calls, 12 files > 500 lines.
+
 ## Worst Frontend Files
 
 | Rank | File | Size | Main problems | Suggested extraction (behaviour-preserving) |
@@ -38,7 +44,7 @@ Scope: `Flutter/lib/**` (153 Dart files, excluding generated l10n and `all_impor
 | 3 | `Flutter/lib/features/drive/state/drive_sync_coordinator.dart` | 824 L, 42 methods | **Resolved in Phase 2:** now 500 L / 28 methods, `_syncOnce` 65 L | Extracted probe, pager, tombstone/stale-cache reconcilers and cache helper; coordinator keeps its public methods |
 | 4 | `Flutter/lib/features/settings/screens/profile_screen.dart` | 805 L, 21 methods | `build` 399 L (line 311, 85 capitalised calls); notification toggle/rollback logic in State | Split into `ProfileHeader`, `ProfilePreferencesSection`, `ProfileRelationshipSection`, `ProfileIdentitySection`, `ProfileDangerAction`; move notification apply/rollback into a reusable helper shared with onboarding |
 | 5 | `Flutter/lib/features/onboarding/screens/onboarding_complete_screen.dart` | 576 L, 7 methods | `build` 191 L, `_Hero.build` 105 L, `_ActionCard.build` 150 L (lines 27, 236, 405) | Move `_Hero`, `_HeroAvatar`, `_ActionCard`, `_GlowOrb` into `features/onboarding/widgets/` and split action-card variants into data + widget |
-| 6 | `Flutter/lib/features/drive/screens/drive_item_screen.dart` | 568 L, 15 methods | `_buildContent` 150 L with image/video/audio/pdf switch (line 389); setup helpers for each media type | Extract `DriveImageContent`, `DriveVideoContent`, `DriveAudioContent`, `DrivePdfContent` widgets and a shared media-key setup helper |
+| 6 | `Flutter/lib/features/drive/screens/drive_item_screen.dart` | 568 L, 15 methods | **Resolved in Phase 3:** now 447 L / 15 methods, `_buildContent` 29 L | Extracted media content widgets and shared media-key helper into `drive_item_media_content.dart` |
 | 7 | `Flutter/lib/features/onboarding/screens/personal_onboarding_screen.dart` | 564 L, 13 methods | `build` 233 L (line 330); notification apply/rollback and continue logic in State | Extract language/theme/notification section widgets; share notification preference helper with `profile_screen` |
 | 8 | `Flutter/lib/core/media/media_service.dart` | 605 L, 15 methods | `uploadMedia` 298 L (line 26) runs validation, signed URLs, upload, thumbnail and metadata registration | Split into stage methods or a `MediaUploadPipeline`: prepare/validate, request upload URLs, send original, thumbnail pipeline, complete registration |
 | 9 | `Flutter/lib/core/network/api_service.dart` | 600 L, 42 methods | `_safeCall` 120 L; header/signing, session refresh, retry and endpoint wrappers in one class | Extract request execution/signing into a request-runner/helper and keep endpoint methods thin; preserve `_safeCall` semantics and error mapping |
@@ -90,4 +96,4 @@ npm run scan:duplicates
 ## Caveats
 
 - `scripts/ci/flutter_metrics.js` is a lightweight lexer, not a full Dart AST parser: line counts and capitalised-call counts are exact for parsed blocks, nesting is brace-based (block depth, not only control flow), and generated/excluded files are skipped. `AppTheme._build` is counted under builders because its name starts with `_build`, although it returns `ThemeData`.
-- No UI or app behaviour was changed as part of this audit or the Phase 1 and Phase 2 refactors.
+- No UI or app behaviour was changed as part of this audit or the Phase 1–3 refactors.

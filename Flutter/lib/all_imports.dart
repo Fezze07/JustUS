@@ -48,6 +48,7 @@ export 'package:justus/features/drive/state/drive_change_probe_service.dart';
 export 'package:justus/features/drive/state/drive_favorites_coordinator.dart';
 export 'package:justus/features/drive/widgets/drive_filter_bar.dart';
 export 'package:justus/features/drive/widgets/drive_grid_item.dart';
+export 'package:justus/features/drive/widgets/drive_item_media_content.dart';
 export 'package:justus/features/drive/screens/drive_item_screen.dart';
 export 'package:justus/features/drive/data/drive_models.dart';
 export 'package:justus/features/drive/state/drive_mutation_coordinator.dart';

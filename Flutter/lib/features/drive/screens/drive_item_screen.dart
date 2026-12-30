@@ -74,10 +74,15 @@ class _DriveItemScreenState extends State<DriveItemScreen>
     }
   }
 
+  MediaCacheService _acquireMedia(String key) {
+    final cache = MediaCacheService();
+    _mediaKeys.add(cache.acquire(key));
+    return cache;
+  }
+
   Future<void> _setupVideo(String key) async {
     try {
-      final cache = MediaCacheService();
-      _mediaKeys.add(cache.acquire(key));
+      final cache = _acquireMedia(key);
       final file = await cache.getFile(key);
       if (!mounted) return;
 
@@ -133,8 +138,7 @@ class _DriveItemScreenState extends State<DriveItemScreen>
 
     // Attempt to set source immediately
     try {
-      final cache = MediaCacheService();
-      _mediaKeys.add(cache.acquire(key));
+      final cache = _acquireMedia(key);
       final file = await cache.getFile(key);
       if (!mounted) return;
       _audioPath = file.path;
@@ -151,8 +155,7 @@ class _DriveItemScreenState extends State<DriveItemScreen>
   }
 
   Future<void> _setupPdf(String key) async {
-    final cache = MediaCacheService();
-    _mediaKeys.add(cache.acquire(key));
+    final cache = _acquireMedia(key);
     final String path;
     try {
       path = (await cache.getFile(key)).path;
@@ -188,6 +191,17 @@ class _DriveItemScreenState extends State<DriveItemScreen>
     }
   }
 
+  void _toggleVideo() {
+    final controller = _videoController;
+    if (controller == null) return;
+    if (controller.value.isPlaying) {
+      unawaited(controller.pause());
+    } else {
+      unawaited(controller.play());
+    }
+    setState(() {});
+  }
+
   Future<void> _toggleAudio() async {
     final path = _audioPath;
     if (path == null) return; // Source still downloading.
@@ -210,8 +224,10 @@ class _DriveItemScreenState extends State<DriveItemScreen>
   Future<void> _export(DriveItem item) async {
     final driveState = context.read<DriveState>();
     try {
-      final saved = await MediaExportService()
-          .export(item.content, fileName: item.fileName);
+      final saved = await MediaExportService().export(
+        item.content,
+        fileName: item.fileName,
+      );
       if (!mounted || !saved) return;
       driveState.setMessage(LanguageHelper.appLoc.drive_exportComplete);
       showPendingMessage();
@@ -239,52 +255,57 @@ class _DriveItemScreenState extends State<DriveItemScreen>
   void _showReactionPicker() {
     final driveState = context.read<DriveState>();
 
-    unawaited(showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (context) => EmojiPickerSheet(
-        title: context.loc.drive_reactTooltip,
-        recentEmojis: const ['❤️', '😍', '🔥', '😂', '😮', '👏', '💯', '🥰'],
-        onEmojiSelected: (emoji) {
-          unawaited(driveState.addReaction(widget.itemId, emoji));
+    unawaited(
+      showModalBottomSheet(
+        context: context,
+        backgroundColor: Colors.transparent,
+        isScrollControlled: true,
+        builder: (context) => EmojiPickerSheet(
+          title: context.loc.drive_reactTooltip,
+          recentEmojis: const ['❤️', '😍', '🔥', '😂', '😮', '👏', '💯', '🥰'],
+          onEmojiSelected: (emoji) {
+            unawaited(driveState.addReaction(widget.itemId, emoji));
 
-          return true;
-        },
+            return true;
+          },
+        ),
       ),
-    ));
+    );
   }
 
   void _confirmDelete() {
-    unawaited(showDialog(
-      context: context,
-      builder: (dialogContext) => VPDialog(
-        title: dialogContext.loc.drive_deleteTitle,
-        content: Text(dialogContext.loc.drive_deleteConfirm),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(dialogContext.loc.common_cancel),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final navigator = Navigator.of(dialogContext);
-              final deleted =
-                  await context.read<DriveState>().deleteItem(widget.itemId);
-              if (!mounted) return;
-              // Drain the confirmation before popping: `setMessage` delivers on
-              // the next frame, so the listener would be gone by then.
-              if (deleted) showPendingMessage();
-              // The barrier/back can dismiss the dialog while the delete is in
-              // flight; only pop the routes that are actually still up.
-              if (dialogContext.mounted) navigator.pop(); // Close dialog
-              if (deleted && mounted) navigator.pop(); // Leave detail
-            },
-            child: Text(dialogContext.loc.common_delete),
-          ),
-        ],
+    unawaited(
+      showDialog(
+        context: context,
+        builder: (dialogContext) => VPDialog(
+          title: dialogContext.loc.drive_deleteTitle,
+          content: Text(dialogContext.loc.drive_deleteConfirm),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(dialogContext.loc.common_cancel),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final navigator = Navigator.of(dialogContext);
+                final deleted = await context.read<DriveState>().deleteItem(
+                  widget.itemId,
+                );
+                if (!mounted) return;
+                // Drain the confirmation before popping: `setMessage` delivers on
+                // the next frame, so the listener would be gone by then.
+                if (deleted) showPendingMessage();
+                // The barrier/back can dismiss the dialog while the delete is in
+                // flight; only pop the routes that are actually still up.
+                if (dialogContext.mounted) navigator.pop(); // Close dialog
+                if (deleted && mounted) navigator.pop(); // Leave detail
+              },
+              child: Text(dialogContext.loc.common_delete),
+            ),
+          ],
+        ),
       ),
-    ));
+    );
   }
 
   @override
@@ -345,8 +366,11 @@ class _DriveItemScreenState extends State<DriveItemScreen>
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.delete_outline,
-                      size: 80, color: context.palette.neutralText),
+                  Icon(
+                    Icons.delete_outline,
+                    size: 80,
+                    color: context.palette.neutralText,
+                  ),
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     context.loc.drive_deleted,
@@ -361,11 +385,7 @@ class _DriveItemScreenState extends State<DriveItemScreen>
 
           return Column(
             children: [
-              Expanded(
-                child: Center(
-                  child: _buildContent(item),
-                ),
-              ),
+              Expanded(child: Center(child: _buildContent(item))),
               if (item.reactions.isNotEmpty)
                 SafeArea(
                   top: false,
@@ -389,179 +409,38 @@ class _DriveItemScreenState extends State<DriveItemScreen>
   Widget _buildContent(DriveItem item) {
     switch (item.type) {
       case 'image':
-        return InteractiveViewer(
-          child: ProtectedNetworkImage(
-            url: item.content,
-            fit: BoxFit.contain,
-          ),
-        );
+        return DriveImageContent(url: item.content);
 
       case 'video':
-        if (_hasError) {
-          return _buildErrorWidget(context.loc.drive_videoError);
-        }
-        if (_videoController != null && _videoController!.value.isInitialized) {
-          return Semantics(
-            button: true,
-            label: _videoController!.value.isPlaying
-                ? context.loc.drive_pauseTooltip
-                : context.loc.drive_playTooltip,
-            child: GestureDetector(
-              onTap: () {
-                if (_videoController!.value.isPlaying) {
-                  unawaited(_videoController!.pause());
-                } else {
-                  unawaited(_videoController!.play());
-                }
-                setState(() {});
-              },
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  AspectRatio(
-                    aspectRatio: _videoController!.value.aspectRatio,
-                    child: VideoPlayer(_videoController!),
-                  ),
-                  if (!_videoController!.value.isPlaying)
-                    Icon(Icons.play_circle,
-                        size: 80, color: context.palette.contentSecondary),
-                ],
-              ),
-            ),
-          );
-        }
-
-        return const CircularProgressIndicator();
+        return DriveVideoContent(
+          controller: _videoController,
+          hasError: _hasError,
+          errorMessage: _errorMessage,
+          onToggle: _toggleVideo,
+        );
 
       case 'audio':
-        if (_hasError) {
-          return _buildErrorWidget(context.loc.drive_audioError);
-        }
-
-        return Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.audiotrack,
-                size: 80, color: context.palette.contentPrimary),
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              item.metadata?['filename'] ?? context.loc.common_audio,
-              style: AppTypography.bodyLarge
-                  .copyWith(color: context.palette.contentPrimary),
-            ),
-            const SizedBox(height: AppSpacing.xl),
-            Semantics(
-              button: true,
-              label: _isAudioPlaying
-                  ? context.loc.drive_pauseTooltip
-                  : context.loc.drive_playTooltip,
-              child: IconButton(
-                iconSize: 64,
-                tooltip: _isAudioPlaying
-                    ? context.loc.drive_pauseTooltip
-                    : context.loc.drive_playTooltip,
-                icon: Icon(
-                  _isAudioPlaying
-                      ? Icons.pause_circle_filled
-                      : Icons.play_circle_filled,
-                  color: context.palette.contentPrimary,
-                ),
-                onPressed: () => _toggleAudio(),
-              ),
-            ),
-            if (_audioMsgDuration.inSeconds > 0)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 40),
-                child: Column(
-                  children: [
-                    Slider(
-                      value: _audioMsgPosition.inSeconds
-                          .toDouble()
-                          .clamp(0, _audioMsgDuration.inSeconds.toDouble()),
-                      max: _audioMsgDuration.inSeconds.toDouble(),
-                      onChanged: (v) => unawaited(
-                          _audioPlayer.seek(Duration(seconds: v.toInt()))),
-                    ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(_formatDuration(_audioMsgPosition),
-                            style: AppTypography.body
-                                .copyWith(color: context.palette.neutralText)),
-                        Text(_formatDuration(_audioMsgDuration),
-                            style: AppTypography.body
-                                .copyWith(color: context.palette.neutralText)),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-          ],
+        return DriveAudioContent(
+          item: item,
+          hasError: _hasError,
+          errorMessage: _errorMessage,
+          isPlaying: _isAudioPlaying,
+          duration: _audioMsgDuration,
+          position: _audioMsgPosition,
+          onToggle: () => _toggleAudio(),
+          onSeekSeconds: (seconds) =>
+              unawaited(_audioPlayer.seek(Duration(seconds: seconds))),
         );
 
       case 'file':
-        if (_hasError) {
-          return _buildErrorWidget(context.loc.drive_pdfError);
-        }
-        if (_pdfController == null) {
-          return const CircularProgressIndicator();
-        }
-
-        return PdfView(
-          controller: _pdfController!,
-          builders: PdfViewBuilders<DefaultBuilderOptions>(
-            options: const DefaultBuilderOptions(),
-            documentLoaderBuilder: (_) =>
-                const Center(child: CircularProgressIndicator()),
-            pageLoaderBuilder: (_) =>
-                const Center(child: CircularProgressIndicator()),
-            errorBuilder: (_, _) =>
-                _buildErrorWidget(context.loc.drive_pdfInvalid),
-          ),
+        return DrivePdfContent(
+          controller: _pdfController,
+          hasError: _hasError,
+          errorMessage: _errorMessage,
         );
 
       default:
-        return Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.insert_drive_file,
-                size: 100, color: context.palette.contentPrimary),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              item.metadata?['filename'] ?? context.loc.common_file,
-              style: AppTypography.bodyLarge
-                  .copyWith(color: context.palette.contentPrimary),
-            ),
-          ],
-        );
+        return DriveFallbackContent(item: item);
     }
-  }
-
-  Widget _buildErrorWidget(String title) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(Icons.error_outline, size: 80, color: context.palette.danger),
-        const SizedBox(height: AppSpacing.md),
-        Text(title,
-            style: AppTypography.body
-                .copyWith(color: context.palette.contentPrimary)),
-        if (_errorMessage != null)
-          Padding(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: Text(_errorMessage!,
-                style: AppTypography.label
-                    .copyWith(color: context.palette.neutralText),
-                textAlign: TextAlign.center),
-          ),
-      ],
-    );
-  }
-
-  String _formatDuration(Duration d) {
-    final min = d.inMinutes;
-    final sec = d.inSeconds % 60;
-
-    return '${min.toString().padLeft(2, '0')}:${sec.toString().padLeft(2, '0')}';
   }
 }
