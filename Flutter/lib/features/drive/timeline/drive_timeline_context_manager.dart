@@ -86,6 +86,17 @@ class DriveTimelineContextManager extends ChangeNotifier {
     return completer.future;
   }
 
+  /// Completes after the next frame and any restoration it starts.
+  Future<void> awaitLayoutAndRestoration() async {
+    final frame = Completer<void>();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!frame.isCompleted) frame.complete();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+    await frame.future;
+    await waitForRestoration();
+  }
+
   /// Stable, discoverable identity of one media cell, shared by every level.
   static ValueKey<String> cellKeyFor(int itemId) =>
       ValueKey<String>('$cellKeyPrefix$itemId');

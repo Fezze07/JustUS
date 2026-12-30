@@ -17,11 +17,17 @@ Scope: `Flutter/lib/**` (153 Dart files, excluding generated l10n and `all_impor
 - `jscpd` (Dart, excluding generated): 15 exact clones, 340 duplicated lines (~1.15%) across 145 files.
 - Metric limit violations: 22 methods > 120 lines, 21 widget/build methods > 100 lines, 3 methods with nesting > 5, 8 builders with > 40 capitalised calls, 15 files > 500 lines.
 
+### Phase 1 completed
+
+- `Flutter/lib/features/drive/screens/drive_screen.dart`: 1,036 L / 43 methods (`build` 251 L) reduced to 201 L / 8 methods (`build` 80 L).
+- Extracted `DriveFilterBar`, `DriveTimelineContentSliver`, `DriveTimelinePaginationSliver`, `DriveUploadFab`, `DriveTimelineScreenCoordinator`, `DriveTimelineAnchorRecovery` and timeline projection helpers. Behaviour unchanged; all 347 Drive and import-hygiene tests pass.
+- Remaining violations: 21 methods > 120 lines, 20 widget/build methods > 100 lines, 3 methods with nesting > 5, 7 builders with > 40 capitalised calls, 14 files > 500 lines.
+
 ## Worst Frontend Files
 
 | Rank | File | Size | Main problems | Suggested extraction (behaviour-preserving) |
 | --- | --- | --- | --- | --- |
-| 1 | `Flutter/lib/features/drive/screens/drive_screen.dart` | 1,036 L, 43 methods | `build` 251 L (line 738); screen also owns viewport restore, anchor recovery, pagination and level transitions | Move timeline/anchor/pagination orchestration into a controller or delegate to `DriveTimelineController`/`DriveTimelineContextManager`; extract `_DriveFilterBar`, `_DriveTimelineBody`, `_DriveFloatingActions` widgets |
+| 1 | `Flutter/lib/features/drive/screens/drive_screen.dart` | 1,036 L, 43 methods | **Resolved in Phase 1:** now 201 L / 8 methods, `build` 80 L | Extracted timeline coordinator, anchor recovery, projection helpers and screen widgets |
 | 2 | `Flutter/lib/features/games/game_state.dart` | 880 L, 36 methods | God state: question fetch, history paging, reminder cooldown, cache/locale lifecycle | Extract `GameHistoryController`, reminder-cooldown cache helper and locale-refresh logic; keep `GameState` as a thin facade so screens do not change |
 | 3 | `Flutter/lib/features/drive/state/drive_sync_coordinator.dart` | 824 L, 42 methods | `_syncOnce` 116 L; mixes sync queue, change probe, tombstone reconciliation, cache persistence | Extract `DriveChangeProbeService`, `DriveTombstoneReconciler` and cache-persistence helper; coordinator keeps its public methods |
 | 4 | `Flutter/lib/features/settings/screens/profile_screen.dart` | 805 L, 21 methods | `build` 399 L (line 311, 85 capitalised calls); notification toggle/rollback logic in State | Split into `ProfileHeader`, `ProfilePreferencesSection`, `ProfileRelationshipSection`, `ProfileIdentitySection`, `ProfileDangerAction`; move notification apply/rollback into a reusable helper shared with onboarding |
@@ -63,7 +69,7 @@ Secondary offenders (under 500 L but over method/widget limits): auth screens (`
 
 1. Start with pure widget extractions in `profile_screen`, `partner_screen`, `onboarding_complete_screen`, `drive_item_screen` and `homepage_screen`; these are mechanical and behaviour-preserving.
 2. Remove exact clones in shared helpers (date picker theme, thumbnail widget, timeline section, checkpoint/pagination helpers) to reduce `jscpd` output.
-3. Split state/orchestration classes (`drive_screen` coordination, `game_state`, `drive_sync_coordinator`, `media_service`) behind existing public APIs.
+3. Split remaining state/orchestration classes (`game_state`, `drive_sync_coordinator`, `media_service`) behind existing public APIs.
 4. After the worst files are below limits, wire `node scripts/ci/flutter_metrics.js --check` into `scripts/ci/test-all.sh` and the Flutter phase of CI.
 
 ## Commands
@@ -78,4 +84,4 @@ npm run scan:duplicates
 ## Caveats
 
 - `scripts/ci/flutter_metrics.js` is a lightweight lexer, not a full Dart AST parser: line counts and capitalised-call counts are exact for parsed blocks, nesting is brace-based (block depth, not only control flow), and generated/excluded files are skipped. `AppTheme._build` is counted under builders because its name starts with `_build`, although it returns `ThemeData`.
-- No UI or app behaviour was changed as part of this audit.
+- No UI or app behaviour was changed as part of this audit or the Phase 1 refactor.
