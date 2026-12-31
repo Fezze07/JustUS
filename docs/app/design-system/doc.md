@@ -101,7 +101,7 @@ Legend: AUTH = requires logged-in session; NET = performs network/image fetch; e
 - **State/A11y**: stateless, no semantics.
 - **Loc/Theme**: none (uses `context.palette` directly; theme-aware).
 - **Deps**: none.
-- **Usage**: only `profile_screen.dart` (7 references incl. definition barrel) - profile settings groups.
+- **Usage**: profile settings sections (`profile_preferences_section.dart`, `profile_relationship_section.dart`, `profile_identity_section.dart`) plus the debug wipe group in `profile_screen.dart`.
 
 ### VPSettingTile - `vp_widgets.dart:82-156`
 
@@ -111,7 +111,7 @@ Legend: AUTH = requires logged-in session; NET = performs network/image fetch; e
 - **State**: optional tap; no ripple customization beyond default.
 - **A11y**: `Semantics` + `MergeSemantics` (line 103) expose icon + title + subtitle + trailing control as one row; the trailing widget (e.g. `Switch`) keeps its own state semantics.
 - **Theme/Loc**: tokens only (`contentPrimary`/`contentTertiary`); strings passed in pre-localized by the caller.
-- **Usage**: profile screen settings only (11 refs incl. def).
+- **Usage**: profile settings widgets (`ProfilePreferencesSection`, `ProfileRelationshipSection`, `ProfileIdentitySection`) and the debug wipe tile in `profile_screen.dart`.
 - **Design smell**: `subtitle` is `required` even where there is no subtitle - callers pass fabricated strings (e.g. dark-mode row shows a subtitle for a switch).
 
 ### VPDivider - `vp_widgets.dart:158-170`
@@ -120,7 +120,7 @@ Legend: AUTH = requires logged-in session; NET = performs network/image fetch; e
 - **API**: `VPDivider()` (no params).
 - **Visual**: Material `Divider`, height `AppDims.hairline`, `context.palette.divider`, indent/endIndent `AppSpacing.md` (16).
 - **Theme/Loc**: theme-aware (`context.palette.divider`); no strings.
-- **Usage**: profile (between setting tiles) and elsewhere minimally.
+- **Usage**: profile settings widgets (between setting tiles) and elsewhere minimally.
 
 ### VPAvatar - `shared/widgets/vp_avatars.dart:5-76`
 

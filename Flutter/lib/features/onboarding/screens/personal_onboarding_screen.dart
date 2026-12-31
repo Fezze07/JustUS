@@ -17,8 +17,8 @@ class PersonalOnboardingScreen extends StatefulWidget {
       _PersonalOnboardingScreenState();
 }
 
-class _PersonalOnboardingScreenState
-    extends State<PersonalOnboardingScreen> {
+class _PersonalOnboardingScreenState extends State<PersonalOnboardingScreen>
+    with NotificationToggleMixin<PersonalOnboardingScreen> {
   late final TextEditingController _nameController;
   late String _languageCode;
   late ThemeMode _themeMode;
@@ -27,10 +27,6 @@ class _PersonalOnboardingScreenState
   String? _selectedPhotoPath;
   String? _selectedPhotoOriginalPath;
   bool _isSubmitting = false;
-  bool _notificationsEnabled = false;
-  bool _notificationsLoaded = false;
-  bool _notificationsApplying = false;
-  bool _notificationPreferenceApplied = false;
 
   @override
   void initState() {
@@ -61,14 +57,10 @@ class _PersonalOnboardingScreenState
   }
 
   Future<void> _loadNotificationPreference(ProfileState profileState) async {
-    final loadStoredPreference = StorageService.getNotificationsEnabled();
+    final loadStoredPreference = loadStoredNotificationPreference();
     final needsProfile = profileState.userProfile == null;
-    final enabled = await loadStoredPreference;
+    await loadStoredPreference;
     if (!mounted) return;
-    setState(() {
-      _notificationsEnabled = enabled;
-      _notificationsLoaded = true;
-    });
 
     if (needsProfile) {
       await profileState.loadProfile();
@@ -107,7 +99,7 @@ class _PersonalOnboardingScreenState
   }
 
   Future<void> _pickProfilePhoto() async {
-    if (_isSubmitting || _notificationsApplying) return;
+    if (_isSubmitting || isApplyingNotification) return;
     final image = await MediaPickerService.showPickerSheet(
       context,
       imagesOnly: true,
@@ -133,84 +125,17 @@ class _PersonalOnboardingScreenState
   }
 
   Future<void> _onNotificationsChanged(bool enabled) async {
-    if (_notificationsApplying ||
+    if (isApplyingNotification ||
         _isSubmitting ||
-        !_notificationsLoaded ||
-        enabled == _notificationsEnabled) {
+        notificationsEnabled == null ||
+        enabled == notificationsEnabled) {
       return;
     }
-    await _applyNotificationPreference(enabled, showFeedback: true);
-  }
-
-  Future<bool> _applyNotificationPreference(
-    bool enabled, {
-    required bool showFeedback,
-  }) async {
-    final previous = _notificationsEnabled;
-    final authState = context.read<AuthState>();
-    setState(() {
-      _notificationsEnabled = enabled;
-      _notificationsApplying = true;
-    });
-
-    try {
-      final outcome = await NotificationService().applyNotificationToggle(
-        enabled,
-        syncPreference: authState.syncNotificationPreference,
-      );
-      if (!mounted) return false;
-      if (!outcome.applied) {
-        setState(() => _notificationsEnabled = false);
-        if (showFeedback) {
-          ErrorHandler.showSnackBar(
-            context,
-            context.loc.settings_notificationsDisabled,
-          );
-        }
-        return true;
-      }
-
-      final result = outcome.result;
-      if (result == null || result is Success<void>) {
-        _notificationPreferenceApplied = true;
-        if (showFeedback) {
-          ErrorHandler.showSnackBar(
-            context,
-            enabled
-                ? context.loc.settings_notificationsEnabled
-                : context.loc.settings_notificationsDisabled,
-          );
-        }
-        return true;
-      }
-
-      await _rollbackNotificationPreference(previous);
-      if (mounted) {
-        ErrorHandler.handle(result, context: context);
-      }
-      return false;
-    } catch (e, st) {
-      await _rollbackNotificationPreference(previous);
-      if (mounted) {
-        ErrorHandler.handle(e, context: context, stackTrace: st);
-      }
-      return false;
-    } finally {
-      if (mounted) {
-        setState(() => _notificationsApplying = false);
-      }
-    }
-  }
-
-  Future<void> _rollbackNotificationPreference(bool previous) async {
-    try {
-      await StorageService.setNotificationsEnabled(previous);
-    } catch (e, st) {
-      ErrorHandler.handle(e, stackTrace: st, showUI: false);
-    }
-    if (mounted) {
-      setState(() => _notificationsEnabled = previous);
-    }
+    await applyNotificationPreference(
+      enabled,
+      showFeedback: true,
+      acceptNullResult: true,
+    );
   }
 
   Future<void> _onContinue() async {
@@ -249,10 +174,11 @@ class _PersonalOnboardingScreenState
       }
 
       if (!mounted) return;
-      if (_notificationsEnabled && !_notificationPreferenceApplied) {
-        final applied = await _applyNotificationPreference(
+      if (notificationsEnabled == true && !isNotificationPreferenceApplied) {
+        final applied = await applyNotificationPreference(
           true,
           showFeedback: false,
+          acceptNullResult: true,
         );
         if (!applied || !mounted) return;
       }
@@ -332,8 +258,9 @@ class _PersonalOnboardingScreenState
     final palette = context.palette;
     final profileState = context.watch<ProfileState>();
     final languages = context.watch<LanguageProvider>().supportedLanguages;
-    final switchEnabled =
-        _notificationsLoaded && !_notificationsApplying && !_isSubmitting;
+    final switchEnabled = notificationsEnabled != null &&
+        !isApplyingNotification &&
+        !_isSubmitting;
 
     return VPScaffold(
       showAppBar: false,
@@ -538,7 +465,7 @@ class _PersonalOnboardingScreenState
                       key: const ValueKey(
                         'onboarding-notifications-switch',
                       ),
-                      value: _notificationsEnabled,
+                      value: notificationsEnabled ?? false,
                       onChanged: switchEnabled
                           ? (enabled) => unawaited(
                                 _onNotificationsChanged(enabled),

@@ -106,23 +106,11 @@ class _CoupleOnboardingScreenState extends State<CoupleOnboardingScreen> {
     if (_isSubmitting) return;
     FocusScope.of(context).unfocus();
 
-    final picked = await showDatePicker(
-      context: context,
+    final picked = await showThemedDatePicker(
+      context,
       initialDate: _anniversaryDate ?? DateTime.now(),
       firstDate: DateTime(1900),
       lastDate: DateTime.now(),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: Theme.of(context).colorScheme.copyWith(
-              primary: context.palette.accentPurple,
-              onPrimary: context.palette.onPrimary,
-              surface: context.palette.surface,
-            ),
-          ),
-          child: child!,
-        );
-      },
     );
     if (picked == null || !mounted) return;
     setState(() {

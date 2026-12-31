@@ -290,11 +290,11 @@ finalDelay  = delayMs + jitter,  jitter = ±25%
 
 ---
 
-## Wipe Suppression (`RealtimeSyncService.suppress`/`resume`/`refreshChannel`, `profile_screen.dart:145-161`)
+## Wipe Suppression (`RealtimeSyncService.suppress`/`resume`/`refreshChannel`, `profile_screen.dart:151-193`)
 
 - `suppress()` sets `RealtimeSyncSession.suppressProcessing = true` and clears the game-event FIFO buffer, mood batch and drive tombstone batch; every handler checks the flag **before** dedup/filtering (so nothing is marked seen during the wipe).
 - `resume(refresh: true)` clears the flag and runs `_refreshAll()`.
-- The app-data wipe flow (`profile_screen.dart:145-161`) calls `suppress()` → `wipeAppData()`, then branches:
+- The app-data wipe flow (`profile_screen.dart:151-193`) calls `suppress()` → `wipeAppData()`, then branches:
   - **Success**: clears the provider states and calls **`refreshChannel()`** (never `resume()`). `refreshChannel()` → `unsubscribe()` → `subscribe(refreshAfterSubscribe: true)`. Since `subscribe()` also resets `suppressProcessing = false` and grants `refreshAfterSubscribe`, the post-wipe full refresh resets suppression.
   - **Failure**: the app calls `resume(refresh: true)`, so `suppressProcessing` is cleared and the paired-mode states are resolved and refreshed immediately; processing does not wait for a foreground/reconnect or a later `subscribe()`.
   - Events arriving during the wipe are not marked seen and are re-delivered on the fresh channel or the `resume()` refresh — **no events are lost by suppression**.

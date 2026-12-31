@@ -48,7 +48,7 @@ The utilities covered include:
 * **API**:
   - `static Future<XFile?> showPickerSheet(BuildContext context, {bool imagesOnly = false, double? maxWidth, double? maxHeight})`
 * **Dependencies**: `image_picker`, `file_picker`, `flutter/material.dart`, `VPSheet`, `VpWidgets`, `context.palette`, `context.loc`, `MediaService.inferMimeFromPath`.
-* **Callers**: Used in `DriveScreen` ([`drive_screen.dart:70`](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart#L70), all five sources) and `ProfileScreen` ([`profile_screen.dart:66`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_screen.dart#L66), passing `imagesOnly: true` with `maxWidth`/`maxHeight` of 512).
+* **Callers**: Used in `DriveScreen` ([`drive_screen.dart:70`](file:///f:/JustUS/Flutter/lib/features/drive/screens/drive_screen.dart#L70), all five sources) and `ProfileScreen` ([`profile_screen.dart:85`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_screen.dart#L85), passing `imagesOnly: true` with `maxWidth`/`maxHeight` of 512).
 * **Expected Usage**: Prompt users with camera/gallery/video choice for uploading assets (e.g. drive items or profile pictures); pass `imagesOnly` for surfaces whose upload endpoint accepts images only.
 * **Error Behavior**: Returns `null` if the user cancels or if camera/gallery access fails/denied without internal exception handling. Files with an unknown extension are returned with a null MIME type, and `DriveScreen` rejects them with `drive_unsupportedFile`.
 * **Lifecycle Assumptions**: Checks `context.mounted` before dismissing `Navigator.pop(context)` inside bottom sheet tiles.
@@ -62,7 +62,7 @@ The utilities covered include:
   - `static void showLogoutDialog(BuildContext context, VoidCallback onConfirm)`
   - `static Future<void> performLogout(BuildContext context)`
 * **Dependencies**: `flutter/material.dart`, `provider`, `AuthState`, `ErrorHandler`, `LoginScreen`, `VPDialog`, `context.loc`.
-* **Callers**: `ProfileScreen` ([`profile_screen.dart:60`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_screen.dart#L60)) and `PartnerScreen` ([`partner_screen.dart:168`](file:///f:/JustUS/Flutter/lib/features/partnership/screens/partner_screen.dart#L168)).
+* **Callers**: `ProfileScreen` ([`profile_screen.dart:106`](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_screen.dart#L106)) and `PartnerScreen` ([`partner_screen.dart:168`](file:///f:/JustUS/Flutter/lib/features/partnership/screens/partner_screen.dart#L168)).
 * **Expected Usage**: Call `showLogoutDialog` on UI logout tap, passing `() => LogoutUtils.performLogout(context)` as `onConfirm`.
 * **Error Behavior**: Assumes `authState.logout()` succeeds gracefully.
 * **Lifecycle Assumptions**: After `await authState.logout()` the stack is replaced through `ErrorHandler.navigatorKey.currentState`, not the caller's `BuildContext`; logout navigation therefore still happens if the initiating screen is disposed during the teardown.

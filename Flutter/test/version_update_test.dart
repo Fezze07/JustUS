@@ -2397,21 +2397,33 @@ void main() {
 
     test('the profile manual check uses the shared coordinator with feedback',
         () {
-      final file = File('lib/features/settings/screens/profile_screen.dart');
-      expect(file.existsSync(), isTrue);
+      String readSource(String path) {
+        final file = File(path);
+        expect(file.existsSync(), isTrue, reason: path);
+        return stripComments(file.readAsStringSync());
+      }
 
-      final source = stripComments(file.readAsStringSync());
+      final screen =
+          readSource('lib/features/settings/screens/profile_screen.dart');
+      final preferences = readSource(
+          'lib/features/settings/widgets/profile_preferences_section.dart');
+      final footer = readSource(
+          'lib/features/settings/widgets/profile_version_footer.dart');
 
       expect(
-        source.contains('.checkVersion(context, showNoUpdateToast: true)'),
+        screen.contains('.checkVersion(') &&
+            screen.contains('showNoUpdateToast: true'),
         isTrue,
         reason: 'the manual check must set showNoUpdateToast: true',
       );
-      expect(source.contains('UpdateService()'), isFalse,
+      expect(screen.contains('UpdateService()'), isFalse,
           reason: 'the profile must use the shared coordinator');
       expect(
-        RegExp(r'onTap: _checkUpdate').allMatches(source).length,
-        greaterThanOrEqualTo(2),
+        preferences.contains('onTap: onCheckUpdate') &&
+            screen.contains('onCheckUpdate: _checkUpdate') &&
+            footer.contains('onTap: onTap') &&
+            screen.contains('onTap: _checkUpdate'),
+        isTrue,
         reason: 'the manual check is reachable from the setting tiles and the '
             'version row',
       );

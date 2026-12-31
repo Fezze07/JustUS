@@ -1,7 +1,7 @@
 # Flutter Frontend Static Analysis Audit
 
 Date: 2026-12-30
-Scope: `Flutter/lib/**` (153 Dart files, excluding generated l10n and `all_imports.dart`; 1,176 methods).
+Scope: `Flutter/lib/**` (182 Dart files, excluding generated l10n and `all_imports.dart`; 1,224 methods).
 
 ## Tooling
 
@@ -45,6 +45,11 @@ Scope: `Flutter/lib/**` (153 Dart files, excluding generated l10n and `all_impor
 - `Flutter/lib/features/games/screens/game_screen.dart`: 439 L / 9 methods (`build` 155 L) reduced to 210 L / 3 methods (`build` 85 L). Extracted `GameDailyCard`, `GameOptionButton`, `GameStatusSection` and `GameNotificationButton` into `features/games/widgets/`; the history section stays a private builder in the screen. Behaviour unchanged; `flutter analyze` clean and all game tests pass.
 - Remaining violations: 19 methods > 120 lines, 18 widget/build methods > 100 lines, 3 methods with nesting > 5, 7 builders with > 40 capitalised calls, 11 files > 500 lines.
 
+### Phase 6 completed
+
+- `Flutter/lib/features/settings/screens/profile_screen.dart`: 805 L / 21 methods (`build` 399 L) reduced to 426 L / 17 methods (`build` 92 L). Extracted `ProfilePreferencesSection`, `ProfileRelationshipSection`, `ProfileIdentitySection`, `ProfileDangerAction` and `ProfileVersionFooter` into `features/settings/widgets/`; moved notification load/apply/rollback/cooldown/`Retry-After` state into the shared `NotificationToggleMixin` (`core/notifications/notification_toggle_mixin.dart`) used by `ProfileScreen` and `PersonalOnboardingScreen`; shared the themed date picker as `showThemedDatePicker` (`shared/utils/ui/date_picker_utils.dart`) used by `ProfileRelationshipSection` and `CoupleOnboardingScreen`. Behaviour unchanged; `flutter analyze` clean and all Flutter tests pass.
+- Remaining violations: 18 methods > 120 lines, 17 widget/build methods > 100 lines, 3 methods with nesting > 5, 6 builders with > 40 capitalised calls, 9 files > 500 lines.
+
 ## Worst Frontend Files
 
 | Rank | File | Size | Main problems | Suggested extraction (behaviour-preserving) |
@@ -52,10 +57,10 @@ Scope: `Flutter/lib/**` (153 Dart files, excluding generated l10n and `all_impor
 | 1 | `Flutter/lib/features/drive/screens/drive_screen.dart` | 1,036 L, 43 methods | **Resolved in Phase 1:** now 201 L / 8 methods, `build` 80 L | Extracted timeline coordinator, anchor recovery, projection helpers and screen widgets |
 | 2 | `Flutter/lib/features/games/game_state.dart` | 880 L, 36 methods | **Resolved in Phase 4:** now 494 L / 22 methods | Extracted `GameHistoryController`, `GameReminderCooldown`, `GameCheckpointWriter`, `GameCacheLoader`, `GameAvailabilityChecker` and `GameLocaleRefresh`; `GameState` remains a thin facade so screens do not change |
 | 3 | `Flutter/lib/features/drive/state/drive_sync_coordinator.dart` | 824 L, 42 methods | **Resolved in Phase 2:** now 500 L / 28 methods, `_syncOnce` 65 L | Extracted probe, pager, tombstone/stale-cache reconcilers and cache helper; coordinator keeps its public methods |
-| 4 | `Flutter/lib/features/settings/screens/profile_screen.dart` | 805 L, 21 methods | `build` 399 L (line 311, 85 capitalised calls); notification toggle/rollback logic in State | Split into `ProfileHeader`, `ProfilePreferencesSection`, `ProfileRelationshipSection`, `ProfileIdentitySection`, `ProfileDangerAction`; move notification apply/rollback into a reusable helper shared with onboarding |
+| 4 | `Flutter/lib/features/settings/screens/profile_screen.dart` | 805 L, 21 methods | **Resolved in Phase 6:** now 426 L / 17 methods, `build` 92 L | Extracted profile settings, danger and footer widgets; shared `NotificationToggleMixin` and `showThemedDatePicker` with onboarding |
 | 5 | `Flutter/lib/features/onboarding/screens/onboarding_complete_screen.dart` | 576 L, 7 methods | `build` 191 L, `_Hero.build` 105 L, `_ActionCard.build` 150 L (lines 27, 236, 405) | Move `_Hero`, `_HeroAvatar`, `_ActionCard`, `_GlowOrb` into `features/onboarding/widgets/` and split action-card variants into data + widget |
 | 6 | `Flutter/lib/features/drive/screens/drive_item_screen.dart` | 568 L, 15 methods | **Resolved in Phase 3:** now 447 L / 15 methods, `_buildContent` 29 L | Extracted media content widgets and shared media-key helper into `drive_item_media_content.dart` |
-| 7 | `Flutter/lib/features/onboarding/screens/personal_onboarding_screen.dart` | 564 L, 13 methods | `build` 233 L (line 330); notification apply/rollback and continue logic in State | Extract language/theme/notification section widgets; share notification preference helper with `profile_screen` |
+| 7 | `Flutter/lib/features/onboarding/screens/personal_onboarding_screen.dart` | 491 L, 11 methods | `build` 234 L (line 256); notification apply/rollback and continue logic in State | Notification toggle flow is shared via `NotificationToggleMixin`; extract language/theme/notification section widgets |
 | 8 | `Flutter/lib/core/media/media_service.dart` | 605 L, 15 methods | `uploadMedia` 298 L (line 26) runs validation, signed URLs, upload, thumbnail and metadata registration | Split into stage methods or a `MediaUploadPipeline`: prepare/validate, request upload URLs, send original, thumbnail pipeline, complete registration |
 | 9 | `Flutter/lib/core/network/api_service.dart` | 600 L, 42 methods | `_safeCall` 120 L; header/signing, session refresh, retry and endpoint wrappers in one class | Extract request execution/signing into a request-runner/helper and keep endpoint methods thin; preserve `_safeCall` semantics and error mapping |
 | 10 | `Flutter/lib/shared/design_system/vp_widgets.dart` | 765 L, 14 widgets | 14 widgets in one file; `VPAuthLayout.build` 162 L (line 563) | Split design-system widgets into one file per component (`vp_button.dart`, `vp_text_field.dart`, `vp_setting_tile.dart`, ...) and extract auth-layout background/header sections; export through existing barrel |
@@ -66,7 +71,7 @@ Scope: `Flutter/lib/**` (153 Dart files, excluding generated l10n and `all_impor
 | 15 | `Flutter/lib/features/games/screens/game_screen.dart` | 439 L, 9 methods | **Resolved in Phase 5:** now 210 L / 3 methods, `build` 85 L | Extracted `GameDailyCard`, `GameOptionButton`, `GameStatusSection` and `GameNotificationButton` into `features/games/widgets/` |
 | 16 | `Flutter/lib/features/mood/screens/mood_screen.dart` | 407 L, 7 methods | `build` 214 L (line 70), `_buildTimelineItem` 100 L | Extract `MoodPickerSection`, `MoodSelectionCard`, `MoodTimelineTile` widgets |
 | 17 | `Flutter/lib/shared/widgets/photo_crop_screen.dart` | 302 L, 9 methods | `build` 146 L with nesting 6 (line 122) | Extract crop canvas/controls/overlay widgets; flatten nested conditionals |
-| 18 | `Flutter/lib/features/onboarding/screens/couple_onboarding_screen.dart` | 422 L, 13 methods | `build` 188 L (line 233); duplicates themed date picker with profile screen | Extract onboarding step sections and a shared `showThemedDatePicker` utility |
+| 18 | `Flutter/lib/features/onboarding/screens/couple_onboarding_screen.dart` | 410 L, 13 methods | `build` 188 L (line 221); themed date picker duplication resolved in Phase 6 | Extract onboarding step sections; anniversary uses shared `showThemedDatePicker` |
 
 Secondary offenders (under 500 L but over method/widget limits): auth screens (`register_screen.dart` build 132 L, `change_password_screen.dart` 124 L, `login_screen.dart` 118 L, `reset_password_screen.dart` 116 L), `favorites_screen.dart` build 149 L, `drive_timeline_context_manager.dart:206` restore 127 L, `auth_state.dart:115` init 123 L, `app_theme.dart:60` `_build` 233 L (large theme literal; low-risk to leave), and `base_state.dart:63` `loadWithChangeDetection` nesting 6.
 
@@ -77,10 +82,10 @@ Secondary offenders (under 500 L but over method/widget limits): auth screens (`
 | `drive_timeline_days_view.dart`, `drive_timeline_months_view.dart`, `drive_timeline_photos_view.dart` (multiple 18-56 line clones) | Repeated timeline section/header/sliver scaffolding | Shared `DriveTimelineSection` widget/builder with level-specific configuration |
 | `drive_timeline_thumbnail.dart:35-68` vs `drive_grid_item.dart:92-125` | Same thumbnail/placeholder rendering (34 lines) | Single shared `DriveThumbnail` widget |
 | `partner_invite_dialog.dart:61-81` vs `partner_invite_email_dialog.dart:57-77` | Same dialog actions/Consumer form wiring (21 lines) | Shared `PartnerInviteForm`/`_InviteActions` widget |
-| `couple_onboarding_screen.dart:111-127` vs `profile_screen.dart:469-486` | Themed `showDatePicker` builder (17 lines) | Shared `showThemedDatePicker` utility in `shared/utils` |
+| `couple_onboarding_screen.dart` vs `profile_relationship_section.dart` date picker | Themed `showDatePicker` builder (resolved in Phase 6) | Extracted to shared `showThemedDatePicker` in `shared/utils/ui/date_picker_utils.dart` |
 | `partner_state.dart:35-58` vs `109-132` | `fetchPartnership` and `refreshFromRealtime` share guard/serialize/fetch/cancellation flow | One private helper parameterised by `showLoading` |
 | `partner_screen.dart:142-161` vs `255-273` | Duplicate revert-cancellation async action | Shared helper or extracted cancellation card widget |
-| `profile_screen.dart:586-600` vs `641-655` | Duplicate danger-outlined action container | Shared `ProfileDangerAction` widget |
+| `profile_screen.dart` danger actions | Duplicate danger-outlined action container (resolved in Phase 6) | Extracted `ProfileDangerAction` widget |
 | `checkpoint_mixin.dart:22-41` vs `56-75` | Duplicate timestamp parsing/sorting and checkpoint save | One private helper used by both `saveMaxTimestampCheckpoint*` methods |
 | `bucket_state.dart:117-135` vs `140-158` | `fetchBucket` and `refreshFromRealtime` duplicate fetch/handle/cache flow | One private fetch helper with `showLoading` flag |
 | `drive_timeline_pagination_listener.dart:85-111` vs `119-145` | `_requestPage` and `retry` duplicate load/outcome handling | Shared `_loadPage` helper |
@@ -89,8 +94,8 @@ Secondary offenders (under 500 L but over method/widget limits): auth screens (`
 
 ## Recommended Order
 
-1. Start with pure widget extractions in `profile_screen`, `partner_screen`, `onboarding_complete_screen`, `drive_item_screen` and `homepage_screen`; these are mechanical and behaviour-preserving.
-2. Remove exact clones in shared helpers (date picker theme, thumbnail widget, timeline section, checkpoint/pagination helpers) to reduce `jscpd` output.
+1. Start with pure widget extractions in `partner_screen`, `onboarding_complete_screen`, `personal_onboarding_screen`, `couple_onboarding_screen` and `homepage_screen`; these are mechanical and behaviour-preserving.
+2. Remove exact clones in shared helpers (thumbnail widget, timeline section, checkpoint/pagination helpers) to reduce `jscpd` output.
 3. Split remaining state/orchestration classes (`game_state`, `drive_sync_coordinator`, `media_service`) behind existing public APIs.
 4. After the worst files are below limits, wire `node scripts/ci/flutter_metrics.js --check` into `scripts/ci/test-all.sh` and the Flutter phase of CI.
 
@@ -106,4 +111,4 @@ npm run scan:duplicates
 ## Caveats
 
 - `scripts/ci/flutter_metrics.js` is a lightweight lexer, not a full Dart AST parser: line counts and capitalised-call counts are exact for parsed blocks, nesting is brace-based (block depth, not only control flow), and generated/excluded files are skipped. `AppTheme._build` is counted under builders because its name starts with `_build`, although it returns `ThemeData`.
-- No UI or app behaviour was changed as part of this audit or the Phase 1–5 refactors.
+- No UI or app behaviour was changed as part of this audit or the Phase 1–6 refactors.

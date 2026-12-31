@@ -172,7 +172,7 @@ Conditions map to the getters `AuthState.isLoggedIn => _accessToken != null && _
 
 - **Widget / data laziness**: `_builtPages` starts `{0}` (or `{initialTab}` when `/main` is opened on a requested tab); a tab's widget subtree is only materialized (and its state's `initState`/`loadData` run) the first time it is selected. `TabScreenMixin` (tab_screen.dart) loads on first activation AND on every **switch-back** (`_onTabChanged` sets `_dataLoadedOnce=false`), so returning tabs refresh. All seven tabs use `TabScreen`/`TabScreenMixin`: Homepage, Game, Mood, Bucket, Drive, Favorites and Profile:
   - `HomepageScreen` extends `TabScreen` and uses `TabScreenMixin`; each activation runs `_loadData()`, which `Future.wait`s `HomepageState.init()`, `MoodState.initHome()`, `ProfileState.loadProfile()` and `BucketState.init()` (homepage_screen.dart:50-69).
-  - `ProfileScreen` extends `TabScreen` and uses `TabScreenMixin`; its `loadData()` calls `ProfileState.loadProfile(force: force)`, so first activation and every switch-back trigger the throttled, coalesced load. Its `initState` post-frame runs `_loadAppVersion()` and `_loadNotificationSettings()` once (profile_screen.dart:17-28,49-52,66-73).
+  - `ProfileScreen` extends `TabScreen` and uses `TabScreenMixin`; its `loadData()` calls `ProfileState.loadProfile(force: force)`, so first activation and every switch-back trigger the throttled, coalesced load. Its `initState` post-frame runs `_loadAppVersion()` and `loadEffectiveNotificationPreference()` once (`profile_screen.dart:59-65`).
 - **State creation is lazy**: `MultiProvider` wires 11 providers (main.dart:137-164), but the six feature states use lazy `ChangeNotifierProvider(create:)` entries. `RealtimeSyncScope` reads only `AuthState`/`PartnerState` at startup and passes lazy resolvers to `RealtimeSyncService`, which resolves feature states and handlers on demand. A signed-out startup creates no feature states; `configure()` resolves `ProfileState` for partner-profile clear/load, and the paired-mode realtime refresh resolves all seven once subscribed. Default `ApiService`/service instances still keep their own `LoggingHttpClient` wrappers but share one `AppHttpClient.shared` transport. Lazy tab wiring continues to defer widget construction and data fetching.
 - Profile lives in exactly one place: `ProfileScreen` is the resident `Tab 6` inside `MainShell` (main_shell.dart:122); the home menu reaches it via `MainShell.of(context)?.switchToTab(6)` (homepage_screen.dart:160), not a second route. Both `HomepageScreen` and `ProfileScreen` call `ProfileState.loadProfile()` on startup; `ProfileState` coalesces concurrent loads (one cache read + fetch shared, every caller awaits the same result), so the double call leaves both screens with a populated state.
 
@@ -242,7 +242,7 @@ Two mechanisms:
 
 ## Logout navigation
 
-- Single official path: `ProfileScreen._logout()` (profile_screen.dart:59-62) -> `LogoutUtils.showLogoutDialog` -> `LogoutUtils.performLogout` (logout_utils.dart:37-47): `await AuthState.logout()` then `ErrorHandler.navigatorKey.currentState?.pushNamedAndRemoveUntil(AppRoutes.login, (r)=>false)` - clears the whole stack. Navigation does not depend on the initiating screen's `BuildContext`, so it still runs if that screen is disposed during the teardown.
+- Single official path: `ProfileScreen._logout()` (`profile_screen.dart:106-109`) -> `LogoutUtils.showLogoutDialog` -> `LogoutUtils.performLogout` (logout_utils.dart:37-47): `await AuthState.logout()` then `ErrorHandler.navigatorKey.currentState?.pushNamedAndRemoveUntil(AppRoutes.login, (r)=>false)` - clears the whole stack. Navigation does not depend on the initiating screen's `BuildContext`, so it still runs if that screen is disposed during the teardown.
 - Mandatory-force-update downloads the APK in-app from the non-dismissible dialog (no external browser or store launch), verifies its SHA-256 before the installer boundary, runs the Android install-permission/system-installer flow (localized Retry on denial/cancel/failure), and does not log out.
 - Session-expiry "logout" (see Authentication-driven navigation) also navigates: the 401 maps to the reauth dialog, which redirects to `LoginScreen`.
 
@@ -250,14 +250,14 @@ Two mechanisms:
 
 ## Navigation after account wipe
 
-- `ProfileScreen._showWipeConfirmation()` (debug-only, profile_screen.dart:64-110): confirm dialog -> `RealtimeSyncService.suppress()` -> `ProfileState.wipeAppData()` (which wipes, clears its own cache, reloads the profile, and sets `profile_dataWiped`) -> clears the sibling feature states -> `rt.refreshChannel()`. The confirmation snackbar is shown by the state's listener.
+- `ProfileScreen._showWipeConfirmation()` (debug-only, `profile_screen.dart:151-193`): confirm dialog -> `RealtimeSyncService.suppress()` -> `ProfileState.wipeAppData()` (which wipes, clears its own cache, reloads the profile, and sets `profile_dataWiped`) -> clears the sibling feature states -> `rt.refreshChannel()`. The confirmation snackbar is shown by the state's listener.
 - **No navigation**: the user stays on the current `ProfileScreen`/`MainShell`; the same session/partnership continues. (Wipe clears app data, not the account partnership.)
 
 ---
 
 ## Navigation after password change
 
-- `ChangePasswordScreen` (change_password_screen.dart): reached via `/change-password` (profile_screen.dart:327). On submit: validates inputs, reauthenticates with current password, invokes `AuthState.changePassword(...)`, shows success snackbar, and pops back to Profile.
+- `ChangePasswordScreen` (change_password_screen.dart): reached via `/change-password` (`profile_relationship_section.dart:60`). On submit: validates inputs, reauthenticates with current password, invokes `AuthState.changePassword(...)`, shows success snackbar, and pops back to Profile.
 
 ---
 

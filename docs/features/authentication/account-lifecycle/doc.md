@@ -17,7 +17,7 @@ Key architectural boundaries:
 ### Implementation Analysis
 
 - UI Screen File: [change_password_screen.dart](file:///f:/JustUS/Flutter/lib/features/auth/screens/change_password_screen.dart)
-- Route: `/change-password` declared in [main.dart:142](file:///f:/JustUS/Flutter/lib/main.dart#L142) and pushed from `ProfileScreen` ([profile_screen.dart:321](file:///f:/JustUS/Flutter/lib/features/settings/screens/profile_screen.dart#L321)).
+- Route: `/change-password` declared in [main.dart:142](file:///f:/JustUS/Flutter/lib/main.dart#L142) and pushed from `ProfileRelationshipSection` ([profile_relationship_section.dart:60](file:///f:/JustUS/Flutter/lib/features/settings/widgets/profile_relationship_section.dart#L60)).
 - Form Controllers: `_oldController`, `_newController`, `_confirmController`.
 
 ### Current Behavior
