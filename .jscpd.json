@@ -17,7 +17,6 @@
     "**/build/**",
     "**/.dart_tool/**",
     "**/android/**",
-    "**/graphify-out/**",
     "**/.agents/**",
     "**/docs/**",
     "**/lib/core/localization/generated/**",
