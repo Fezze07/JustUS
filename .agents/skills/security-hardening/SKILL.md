@@ -1,10 +1,10 @@
 ---
 name: security-hardening
-description: Comprehensive security architecture for JustUS, covering Flutter, Node backend, Supabase, R2, and AI integration. Enforces request signing, JWT validation, RBAC, and abuse controls.
+description: Comprehensive security architecture for JustUS, covering Flutter, Node backend, Supabase, and R2. Enforces request signing, JWT validation, RBAC, and abuse controls.
 risk: unknown
 source: local
 version: "1.0"
-tags: [security, hardening, architecture, auth, jwt, rbac, supabase, cloudflare, r2, ai-security]
+tags: [security, hardening, architecture, auth, jwt, rbac, supabase, cloudflare, r2]
 ---
 
 # Security Hardening
@@ -18,7 +18,6 @@ This document describes the current security architecture of the project across:
 - `supabase`
 - Cloudflare R2
 - Resend
-- the isolated AI integration path
 
 It reflects the current application design and separates:
 
@@ -38,7 +37,7 @@ The stack is intentionally split into two paths:
 Current rule:
 
 - if a request is safe with RLS and only needs user-scoped data, it can stay client-side
-- if a request can be abused, trigger costs, send email, upload files, call AI, or expose infrastructure, it must go through the backend
+- if a request can be abused, trigger costs, send email, upload files, or expose infrastructure, it must go through the backend
 
 ### High-Level Flow
 
@@ -55,11 +54,10 @@ Allowed only when all of the following are true:
 
 #### Sensitive path
 
-`Flutter -> Node backend -> Supabase / R2 / Resend / AI service`
+`Flutter -> Node backend -> Supabase / R2 / Resend`
 
 Used for:
 
-- AI requests
 - signed media uploads
 - signed media downloads
 - email sending
@@ -161,7 +159,6 @@ The backend verifies the HMAC before continuing.
 This is currently used for sensitive authenticated flows such as:
 
 - device/session binding bootstrap
-- AI requests
 - media upload URL generation
 - media upload completion
 
@@ -179,7 +176,7 @@ Current behavior:
 - stale signed requests are rejected
 - public sensitive endpoints can require a fresh nonce even when they do not use the authenticated session-signing flow
 
-This reduces replay of AI, email, or other critical requests.
+This reduces replay of email or other critical requests.
 
 ### Idempotency
 
@@ -188,7 +185,6 @@ The backend supports idempotency for side-effecting operations.
 Purpose:
 
 - prevent duplicate email sends
-- reduce duplicate AI execution caused by retries
 - protect sensitive flows from accidental double submission
 
 Idempotency and replay protection are complementary:
@@ -207,7 +203,6 @@ Current role model is stored at the app-data layer and includes support for role
 - `user`
 - `premium`
 - `system`
-- `ai-worker`
 - `moderator`
 
 ### Capability-Based Access Control
@@ -216,7 +211,6 @@ Capability checks are enforced per endpoint where finer control is needed.
 
 Examples of capabilities already reflected by backend policy:
 
-- `can_ai_call`
 - `can_media_upload`
 
 Current behavior:
@@ -258,8 +252,6 @@ The backend includes layered abuse protection by:
 - userId
 - endpoint
 
-AI routes are intentionally more restrictive than generic authenticated routes.
-
 Progressive throttling behavior is implemented as an escalation path:
 
 1. first abuse signals add a short delay
@@ -295,7 +287,6 @@ The Flutter app must never contain:
 - Supabase service role
 - R2 credentials
 - Resend secrets
-- internal AI secrets
 
 ### Row Level Security
 
@@ -358,41 +349,6 @@ Current protection layers:
 
 The Flutter app must never talk directly to Resend.
 
-## AI Security Model
-
-### AI Path
-
-The intended path is:
-
-`Flutter -> Backend gateway -> isolated AI service`
-
-The backend mediates every AI call.
-
-### Protections Already Reflected
-
-AI requests are protected by:
-
-- JWT validation
-- capability checks
-- per-user restriction
-- stricter rate limiting
-- quota enforcement
-- max-token limits
-- request timeout
-- circuit-breaker protection
-- idempotency support
-- signed request verification
-
-### Isolation Goal
-
-The architecture is designed so the AI layer can be isolated from:
-
-- the main app database
-- core backend services
-- public client traffic
-
-This means the AI service should not become a privileged shortcut into the main application stack.
-
 ## Cloudflare Edge Security
 
 The codebase assumes Cloudflare provides an additional edge layer, especially for:
@@ -432,7 +388,6 @@ This is currently a lightweight response-layer measure, not a full forensic wate
 - CORS, headers, body-size limit, timeout
 - backend-brokered R2 access
 - backend-only email sending
-- AI quotas, limits, timeout, and circuit breaker
 
 ### Requires External Configuration
 
@@ -450,7 +405,6 @@ This is currently a lightweight response-layer measure, not a full forensic wate
 
 ### Recommended but Not Fully Automated
 
-- stronger AI prompt-injection filtering
 - more advanced behavioral anomaly scoring
 - remote session-management UI
 - full disaster-recovery runbooks
