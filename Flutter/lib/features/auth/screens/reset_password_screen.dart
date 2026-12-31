@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -35,7 +36,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final content = Scaffold(
       backgroundColor: context.palette.canvas,
       body: SafeArea(
         child: Column(
@@ -66,6 +67,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                         onTogglePassword: () =>
                             setState(() => _obscureNew = !_obscureNew),
                         hint: context.loc.auth_newPasswordHint,
+                        autofillHints: const [AutofillHints.newPassword],
                       ),
 
                       const SizedBox(height: 24),
@@ -79,6 +81,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                         onTogglePassword: () =>
                             setState(() => _obscureConfirm = !_obscureConfirm),
                         hint: context.loc.auth_confirmPasswordHint,
+                        autofillHints: const [AutofillHints.newPassword],
                       ),
 
                       const SizedBox(height: 48),
@@ -118,6 +121,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                               if (!context.mounted) return;
 
                               if (success) {
+                                TextInput.finishAutofillContext();
                                 String routeName;
                                 try {
                                   routeName = await AuthNavigationUtils
@@ -148,6 +152,10 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           ],
         ),
       ),
+    );
+    return AutofillGroup(
+      onDisposeAction: AutofillContextAction.cancel,
+      child: content,
     );
   }
 }

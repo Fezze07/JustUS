@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -35,7 +36,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return VPAuthLayout(
+    final layout = VPAuthLayout(
       title: context.loc.auth_registerTitle,
       subtitle: context.loc.auth_registerSubtitle,
       footer: VPAuthLink(
@@ -59,6 +60,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           hint: context.loc.auth_registerEmailHint,
           icon: Icons.email_outlined,
           inputType: TextInputType.emailAddress,
+          autofillHints: const [AutofillHints.email],
         ),
         const SizedBox(height: 16),
         VPTextField(
@@ -70,6 +72,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           obscureText: _obscurePassword,
           onTogglePassword: () =>
               setState(() => _obscurePassword = !_obscurePassword),
+          autofillHints: const [AutofillHints.newPassword],
         ),
         const SizedBox(height: 16),
         VPTextField(
@@ -81,6 +84,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           obscureText: _obscureConfirmPassword,
           onTogglePassword: () => setState(
               () => _obscureConfirmPassword = !_obscureConfirmPassword),
+          autofillHints: const [AutofillHints.newPassword],
         ),
 
         const SizedBox(height: 40),
@@ -131,6 +135,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 if (!context.mounted) return;
 
                 if (success) {
+                  TextInput.finishAutofillContext();
                   unawaited(showDialog(
                     context: context,
                     barrierDismissible: false,
@@ -164,6 +169,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
           },
         ),
       ],
+    );
+    return AutofillGroup(
+      onDisposeAction: AutofillContextAction.cancel,
+      child: layout,
     );
   }
 }

@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -47,7 +48,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return VPAuthLayout(
+    final layout = VPAuthLayout(
       title: context.loc.auth_loginTitle,
       subtitle: context.loc.auth_loginSubtitle,
       footer: VPAuthLink(
@@ -64,6 +65,8 @@ class _LoginScreenState extends State<LoginScreen> {
           label: context.loc.auth_emailTitle,
           icon: Icons.email,
           hint: context.loc.auth_emailHint,
+          inputType: TextInputType.emailAddress,
+          autofillHints: const [AutofillHints.email],
         ),
 
         const SizedBox(height: 20),
@@ -78,6 +81,7 @@ class _LoginScreenState extends State<LoginScreen> {
           obscureText: _obscurePassword,
           onTogglePassword: () =>
               setState(() => _obscurePassword = !_obscurePassword),
+          autofillHints: const [AutofillHints.password],
         ),
 
         const SizedBox(height: 12),
@@ -143,6 +147,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 final success = await state.login(email, password);
                 if (!context.mounted) return;
                 if (success) {
+                  TextInput.finishAutofillContext();
                   if (!context.mounted) return;
                   String routeName;
                   try {
@@ -162,6 +167,10 @@ class _LoginScreenState extends State<LoginScreen> {
           },
         ),
       ],
+    );
+    return AutofillGroup(
+      onDisposeAction: AutofillContextAction.cancel,
+      child: layout,
     );
   }
 }

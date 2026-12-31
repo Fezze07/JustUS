@@ -160,14 +160,14 @@ Legend: AUTH = requires logged-in session; NET = performs network/image fetch; e
 - **Deps**: `VpWidgets`, `AppButtonStyle`, `AppDims`, `context.palette`.
 - **Usage**: login_screen, register_screen, change_password_screen, partner_invite_dialog.
 
-### VPTextField - `vp_widgets.dart:234-329`
+### VPTextField - `vp_widgets.dart:209-310`
 
 - **Purpose**: branded text input (auth + invite flows).
-- **API**: `{required controller, required hint, String? label, IconData? icon, bool isPassword, bool obscureText, VoidCallback? onTogglePassword, TextInputType inputType, String? errorText, ValueChanged<String>? onChanged, ValueChanged<String>? onSubmitted}`.
+- **API**: `{required controller, required hint, String? label, IconData? icon, bool isPassword, bool obscureText, VoidCallback? onTogglePassword, TextInputType inputType, String? errorText, ValueChanged<String>? onChanged, ValueChanged<String>? onSubmitted, Iterable<String>? autofillHints}`.
 - **Visual**: optional floating label (12px `contentSecondary`, left 4/bottom 8) above a `DecoratedBox` (`surface` fill, `AppRadius.md`, `border` border) wrapping a `TextField` with `InputBorder.none`; inside: `contentPrimary` text, `contentHint` hint, `contentDisabled` prefix icon and visibility toggle, and a red inline `errorText` when provided.
 - **State**: fully controlled (controller passed in); visibility toggle driven by caller (`obscureText` + `onTogglePassword`).
 - **Error behavior**: two sanctioned paradigms — inline `errorText` for field-scoped problems (bucket add, emoji picker) and `ErrorHandler.showSnackBar(..., isError: true)` for form-wide problems (login/register). The component supports the first; the second stays with the caller.
-- **A11y**: no `labelText`/`semanticLabel` (the visible label is a separate `Text`), no `autofillHints`, no `onTapOutside` handling.
+- **A11y**: no `labelText`/`semanticLabel` (the visible label is a separate `Text`); optional `autofillHints` is forwarded to the inner `TextField` so password managers can fill/save credentials (auth screens wrap their fields in an `AutofillGroup`); no `onTapOutside` handling.
 - **Theme**: theme-aware (`surface` fill + content ramp), adapts to light theme.
 - **Loc**: `label`/`hint` passed pre-localized; the password toggle is localizable via the `onTogglePassword` caller's tooltip.
 - **Deps**: `AppTypography`, `context.palette`, `context.loc`.

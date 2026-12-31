@@ -2,6 +2,7 @@
 // ChangePasswordScreen - Violet-Punk Styling
 // =============================================================================
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:justus/all_imports.dart';
@@ -35,7 +36,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return VPScaffold(
+    final content = VPScaffold(
       showAppBar: false,
       body: SafeArea(
         child: Column(
@@ -66,6 +67,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                         onTogglePassword: () =>
                             setState(() => _obscureOld = !_obscureOld),
                         hint: context.loc.auth_currentPasswordHint,
+                        autofillHints: const [AutofillHints.password],
                       ),
 
                       const SizedBox(height: AppSpacing.lg),
@@ -79,6 +81,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                         onTogglePassword: () =>
                             setState(() => _obscureNew = !_obscureNew),
                         hint: context.loc.auth_newPasswordHint,
+                        autofillHints: const [AutofillHints.newPassword],
                       ),
 
                       const SizedBox(height: AppSpacing.lg),
@@ -92,6 +95,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                         onTogglePassword: () =>
                             setState(() => _obscureConfirm = !_obscureConfirm),
                         hint: context.loc.auth_confirmPasswordHint,
+                        autofillHints: const [AutofillHints.newPassword],
                       ),
 
                       const SizedBox(height: AppDims.formSectionGap),
@@ -142,6 +146,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                               // I messaggi (successo o password attuale errata)
                               // sono mostrati dal listener globale di AuthState.
                               if (result == ChangePasswordResult.success) {
+                                TextInput.finishAutofillContext();
                                 Navigator.pop(context);
                               }
                             },
@@ -156,6 +161,10 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
           ],
         ),
       ),
+    );
+    return AutofillGroup(
+      onDisposeAction: AutofillContextAction.cancel,
+      child: content,
     );
   }
 }

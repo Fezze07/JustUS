@@ -218,6 +218,7 @@ class VPTextField extends StatelessWidget {
   final String? errorText;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
+  final Iterable<String>? autofillHints;
 
   const VPTextField({
     super.key,
@@ -232,6 +233,7 @@ class VPTextField extends StatelessWidget {
     this.errorText,
     this.onChanged,
     this.onSubmitted,
+    this.autofillHints,
   });
 
   @override
@@ -265,6 +267,7 @@ class VPTextField extends StatelessWidget {
             controller: controller,
             obscureText: obscureText,
             keyboardType: inputType,
+            autofillHints: autofillHints,
             onChanged: onChanged,
             onSubmitted: onSubmitted,
             style: AppTypography.bodyLarge.copyWith(
