@@ -218,12 +218,10 @@ Examples of capabilities already reflected by backend policy:
 
 - `can_ai_call`
 - `can_media_upload`
-- `can_upload_large`
 
 Current behavior:
 
 - routes can require explicit capabilities
-- large upload behavior depends on capability instead of role alone
 - authorization is evaluated server-side on each privileged request
 
 ## Backend Security Controls
@@ -346,8 +344,6 @@ Before an upload is accepted, the backend can validate:
 - file naming
 
 The backend also normalizes file naming to avoid trusting client-provided names.
-
-Large uploads can be restricted behind dedicated capability checks.
 
 ## Email Security (Resend)
 

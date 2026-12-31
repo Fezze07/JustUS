@@ -1,6 +1,5 @@
 const {
   adminSupabase,
-  env,
   createUploadUrl,
   createDownloadUrl,
   isConfigured,
@@ -34,16 +33,6 @@ async function resolveUploadPartnership(user, folder) {
 }
 
 async function presignDescriptor({ user, descriptor, partnershipId, folder }) {
-  if (
-    descriptor.size > env.largeUploadThresholdBytes &&
-    !user.capabilities?.includes("can_upload_large")
-  ) {
-    throw new AppError({
-      errorKey: "AUTH_PERMISSION_001",
-      message: "Large uploads require additional capability",
-    });
-  }
-
   return createUploadUrl({
     userId: user.profileId,
     partnershipId,

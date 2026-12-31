@@ -37,22 +37,22 @@ describe("normalizeRole", () => {
 
 describe("normalizeCapabilities", () => {
   test("passes an array through, trimming and dropping blanks", () => {
-    expect(normalizeCapabilities([" can_upload_large ", "", "  ", "can_media_upload"])).toEqual([
-      "can_upload_large",
+    expect(normalizeCapabilities([" can_extra ", "", "  ", "can_media_upload"])).toEqual([
+      "can_extra",
       "can_media_upload",
     ]);
   });
 
   test("splits a comma-separated string", () => {
-    expect(normalizeCapabilities("can_upload_large, can_media_upload")).toEqual([
-      "can_upload_large",
+    expect(normalizeCapabilities("can_extra, can_media_upload")).toEqual([
+      "can_extra",
       "can_media_upload",
     ]);
   });
 
   test("drops empty segments from a string", () => {
-    expect(normalizeCapabilities("can_upload_large,,  ,can_media_upload")).toEqual([
-      "can_upload_large",
+    expect(normalizeCapabilities("can_extra,,  ,can_media_upload")).toEqual([
+      "can_extra",
       "can_media_upload",
     ]);
   });
@@ -67,9 +67,8 @@ describe("normalizeCapabilities", () => {
 
 describe("resolveCapabilities", () => {
   test("gives a role its defaults when there are no custom capabilities", () => {
-    expect(resolveCapabilities("premium", [])).toEqual(
-      expect.arrayContaining(["can_upload_large", "can_media_upload"])
-    );
+    expect(resolveCapabilities("user", [])).toEqual(["can_media_upload"]);
+    expect(resolveCapabilities("premium", [])).toEqual(["can_media_upload"]);
   });
 
   test("grants a guest nothing by default", () => {
@@ -86,10 +85,10 @@ describe("resolveCapabilities", () => {
   );
 
   test("merges custom capabilities on top of the role defaults", () => {
-    const resolved = resolveCapabilities("user", ["can_upload_large"]);
+    const resolved = resolveCapabilities("user", ["can_extra"]);
 
     expect(resolved).toEqual(
-      expect.arrayContaining(["can_media_upload", "can_upload_large"])
+      expect.arrayContaining(["can_media_upload", "can_extra"])
     );
   });
 
@@ -110,7 +109,7 @@ describe("resolveCapabilities", () => {
 
 describe("hasCapability", () => {
   test("finds a granted capability", () => {
-    expect(hasCapability(["can_upload_large", "can_media_upload"], "can_media_upload")).toBe(true);
+    expect(hasCapability(["can_extra", "can_media_upload"], "can_media_upload")).toBe(true);
   });
 
   test("does not match by prefix or substring", () => {

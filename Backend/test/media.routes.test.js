@@ -526,7 +526,7 @@ describe("media routes", () => {
       });
     });
 
-    test("enforces large-upload capability per descriptor", async () => {
+    test("presigns files larger than 5 MB without an extra capability", async () => {
       const response = await request(createApp())
         .post("/api/v1/media/upload-urls")
         .send({
@@ -537,12 +537,11 @@ describe("media routes", () => {
         });
 
       expect(response.status).toBe(200);
-      expect(response.body.results[0]).toMatchObject({ id: "small", success: true });
-      expect(response.body.results[1]).toMatchObject({
-        id: "large",
-        success: false,
-        error: { code: "AUTH-PERMISSION-001" },
-      });
+      expect(response.body.results).toEqual([
+        expect.objectContaining({ id: "small", success: true }),
+        expect.objectContaining({ id: "large", success: true }),
+      ]);
+      expect(createUploadUrl).toHaveBeenCalledTimes(2);
     });
 
     test("rejects invalid, duplicate or out-of-range descriptors", async () => {

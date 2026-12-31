@@ -1,15 +1,9 @@
 const roleCapabilities = {
   guest: [],
   user: ["can_media_upload"],
-  premium: [
-    "can_media_upload",
-    "can_upload_large",
-  ],
+  premium: ["can_media_upload"],
   moderator: ["can_media_upload"],
-  system: [
-    "can_media_upload",
-    "can_upload_large",
-  ],
+  system: ["can_media_upload"],
 };
 
 function normalizeRole(role) {

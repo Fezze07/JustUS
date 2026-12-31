@@ -67,7 +67,6 @@ const env = {
   mediaUploadUrlExpiresSeconds: parseNumber(process.env.MEDIA_UPLOAD_URL_EXPIRES_SECONDS, 300),
   mediaDownloadUrlExpiresSeconds: parseNumber(process.env.MEDIA_DOWNLOAD_URL_EXPIRES_SECONDS, 300),
   maxUploadBytes: parseNumber(process.env.MAX_UPLOAD_BYTES, 15 * 1024 * 1024),
-  largeUploadThresholdBytes: parseNumber(process.env.LARGE_UPLOAD_THRESHOLD_BYTES, 5 * 1024 * 1024),
   requestSigningMaxSkewMs: parseNumber(process.env.REQUEST_SIGNING_MAX_SKEW_MS, 5 * 60_000),
   logRetentionDays: requirePositiveNumber(
     process.env.LOG_RETENTION_DAYS,
