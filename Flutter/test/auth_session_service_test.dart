@@ -153,6 +153,35 @@ void main() {
     expect(repo.reports, ['invalid_credentials']);
   });
 
+  test('an unconfirmed email maps to authEmailNotConfirmed and is not reported',
+      () async {
+    final repo = _FakeAuthRepository()
+      ..signInError = const sb.AuthException(
+        'Email not confirmed',
+        code: 'email_not_confirmed',
+      );
+
+    await expectLater(
+      _service(repo).signIn('user@example.com', 'pw'),
+      throwsA(isA<AppError>()
+          .having((e) => e.code, 'code', ErrorCodes.authEmailNotConfirmed)),
+    );
+
+    expect(repo.reports, isEmpty);
+    expect(
+      ErrorCodes.userMessage(
+          ErrorCodes.authEmailNotConfirmed, AppLocalizationsEn()),
+      'Your email is not confirmed yet. Check your inbox and click the '
+      'confirmation link, then log in again.',
+    );
+    expect(
+      ErrorCodes.userMessage(
+          ErrorCodes.authEmailNotConfirmed, AppLocalizationsIt()),
+      'La tua email non è ancora confermata. Controlla la tua casella di '
+      'posta e clicca il link di conferma, poi accedi di nuovo.',
+    );
+  });
+
   test('a transient outage is a network error and is not reported', () async {
     final repo = _FakeAuthRepository()
       ..signInError = sb.AuthRetryableFetchException();

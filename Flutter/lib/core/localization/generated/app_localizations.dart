@@ -2051,6 +2051,12 @@ abstract class AppLocalizations {
   /// **'Questa email è già registrata. Accedi oppure usa «Password dimenticata?» nella schermata di login.'**
   String get error_authEmailExists;
 
+  /// No description provided for @error_authEmailNotConfirmed.
+  ///
+  /// In it, this message translates to:
+  /// **'La tua email non è ancora confermata. Controlla la tua casella di posta e clicca il link di conferma, poi accedi di nuovo.'**
+  String get error_authEmailNotConfirmed;
+
   /// No description provided for @error_authPermission001.
   ///
   /// In it, this message translates to:

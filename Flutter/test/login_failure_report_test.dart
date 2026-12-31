@@ -67,6 +67,18 @@ class _RetryableFailureAuthRepository extends _WrongPasswordAuthRepository {
   }
 }
 
+class _UnconfirmedEmailAuthRepository extends _WrongPasswordAuthRepository {
+  @override
+  Future<AuthResponse> signInWithPassword({
+    required String email,
+    required String password,
+    required String captchaToken,
+  }) async {
+    throw const AuthException('Email not confirmed',
+        code: 'email_not_confirmed');
+  }
+}
+
 /// Captures what the error layer logs, so the assertion can name the error code
 /// the user is shown instead of only "login returned false".
 Future<List<String>> _capturingOutput(Future<void> Function() body) async {
@@ -143,6 +155,20 @@ void main() {
     expect(repo.reports, isEmpty);
     final logged = output.join('\n');
     expect(logged, contains(ErrorCodes.localNetworkError));
+    expect(logged, isNot(contains(ErrorCodes.authFailCred)));
+  });
+
+  test('an unconfirmed email is not reported as a wrong password', () async {
+    final repo = _UnconfirmedEmailAuthRepository();
+    final state = _stateWith(repo);
+
+    final output = await _capturingOutput(() async {
+      expect(await state.login('user@example.com', 'any-password'), isFalse);
+    });
+
+    expect(repo.reports, isEmpty);
+    final logged = output.join('\n');
+    expect(logged, contains(ErrorCodes.authEmailNotConfirmed));
     expect(logged, isNot(contains(ErrorCodes.authFailCred)));
   });
 

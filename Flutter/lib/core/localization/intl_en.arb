@@ -381,6 +381,7 @@
   "error_authFail006": "Unrecognized device. Please login again.",
   "error_authFailCred": "Incorrect email or password.",
   "error_authEmailExists": "This email is already registered. Log in or use \"Forgot Password?\" on the login screen.",
+  "error_authEmailNotConfirmed": "Your email is not confirmed yet. Check your inbox and click the confirmation link, then log in again.",
   "error_authPermission001": "You do not have permission for this action.",
   "error_dbRead001": "Error loading data.",
   "error_dbWrite001": "Error while saving.",

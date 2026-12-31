@@ -57,10 +57,12 @@ describe("error code drift", () => {
     );
     // Client-generated codes: no backend response ever carries them.
     // AUTH-EMAIL-EXISTS = signUp returned `identities: []` for an existing email.
+    // AUTH-EMAIL-NOT-CONFIRMED = GoTrue rejected sign-in with email_not_confirmed.
     const clientOnly = new Set([
       "AUTH-FAIL-CRED",
       "AUTH-FAIL-CURRENT",
       "AUTH-EMAIL-EXISTS",
+      "AUTH-EMAIL-NOT-CONFIRMED",
       "401",
     ]);
 

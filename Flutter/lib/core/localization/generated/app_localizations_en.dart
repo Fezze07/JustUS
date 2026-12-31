@@ -1053,6 +1053,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'This email is already registered. Log in or use \"Forgot Password?\" on the login screen.';
 
   @override
+  String get error_authEmailNotConfirmed =>
+      'Your email is not confirmed yet. Check your inbox and click the confirmation link, then log in again.';
+
+  @override
   String get error_authPermission001 =>
       'You do not have permission for this action.';
 

@@ -103,6 +103,12 @@ class AuthSessionService {
       // a wrong password or feed the backend lockout.
       throw AppError.network();
     } on AuthException catch (e) {
+      if (e.code == ErrorCode.emailNotConfirmed.code) {
+        throw AppError(
+            code: ErrorCodes.authEmailNotConfirmed,
+            message: e.message,
+            severity: ErrorSeverity.medium);
+      }
       await _reportFailedLogin(email, 'invalid_credentials');
       throw AppError(
           code: ErrorCodes.authFailCred,

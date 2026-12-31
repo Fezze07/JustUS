@@ -411,6 +411,7 @@
   "error_authFail006": "Dispositivo non riconosciuto. Accedi di nuovo.",
   "error_authFailCred": "Email o password non corretti.",
   "error_authEmailExists": "Questa email è già registrata. Accedi oppure usa «Password dimenticata?» nella schermata di login.",
+  "error_authEmailNotConfirmed": "La tua email non è ancora confermata. Controlla la tua casella di posta e clicca il link di conferma, poi accedi di nuovo.",
   "error_authPermission001": "Non hai i permessi per questa operazione.",
   "error_dbRead001": "Errore durante il caricamento dei dati.",
   "error_dbWrite001": "Errore durante il salvataggio.",

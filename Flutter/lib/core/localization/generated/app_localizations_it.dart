@@ -1064,6 +1064,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'Questa email è già registrata. Accedi oppure usa «Password dimenticata?» nella schermata di login.';
 
   @override
+  String get error_authEmailNotConfirmed =>
+      'La tua email non è ancora confermata. Controlla la tua casella di posta e clicca il link di conferma, poi accedi di nuovo.';
+
+  @override
   String get error_authPermission001 =>
       'Non hai i permessi per questa operazione.';
 
