@@ -8,6 +8,7 @@
     "scan:duplicates:global": "echo '--- Token Duplication Check (Global) ---' && jscpd . --config .jscpd.json",
     "metrics:flutter": "node scripts/ci/flutter_metrics.js",
     "validate": "bash ./scripts/ci/test-all.sh",
+    "check:android-only": "node scripts/ci/check-android-only.js",
     "prepare": "npx --no-install husky || echo \"husky not found, skipping prepare\""
   },
   "repository": {

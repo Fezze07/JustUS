@@ -2,14 +2,14 @@
 
 ## Overview
 
-JustUS delivers partner-to-partner push notifications using **Firebase Cloud Messaging (FCM)** for delivery via Firebase Installation IDs (FIDs) plus the **Firebase Admin SDK** on the backend to multicast messages, with **flutter_local_notifications** for custom foreground rendering and stable notification IDs on Android/iOS.
+JustUS delivers partner-to-partner push notifications using **Firebase Cloud Messaging (FCM)** for delivery via Firebase Installation IDs (FIDs) plus the **Firebase Admin SDK** on the backend to multicast messages, with **flutter_local_notifications** for custom foreground rendering and stable notification IDs on Android.
 
 The system operates in two OS presentation modes:
 
-1. **Foreground** (Android/iOS): the Dart `FirebaseMessaging.onMessage` handler re-localizes and renders a local notification via `flutter_local_notifications`.
-2. **Background / killed** (Android/iOS): the OS system tray renders the notification built from the FCM `notification` field, using the icon/channel metadata declared in the Android manifest and the server-localized title/body. No Dart background handler is registered.
+1. **Foreground** (Android): the Dart `FirebaseMessaging.onMessage` handler re-localizes and renders a local notification via `flutter_local_notifications`.
+2. **Background / killed** (Android): the OS system tray renders the notification built from the FCM `notification` field, using the icon/channel metadata declared in the Android manifest and the server-localized title/body. No Dart background handler is registered.
 
-Because the toggle is device-local, the backend cannot filter it from the FCM payload alone. A fresh install has no stored `notifications_enabled` key, and `StorageService.getNotificationsEnabled()` defaults to `true`, so Personal Onboarding shows notifications ON by default without prompting on mount; an explicitly stored `true`/`false` is preserved. Continuing onboarding with notifications ON, or enabling from the Profile toggle, runs the shared permission-aware flow below: a granted OS permission stores ON and syncs the backend, while denial forces the preference `false` and skips sync. `ProfileScreen` reads no default toggle state: it shows a loader until `NotificationService.effectivelyEnabled()` resolves (stored ON plus granted OS permission), so the switch always reflects the real effective value and starts OFF whenever either condition is missing; enabling from Profile with permission not yet granted triggers the OS prompt. Each installation row stores `user_devices.notifications_enabled` (default `true`), mirrored on every registration from the device preference; `fetchUserDevices` only selects rows where it is `true`, so a disabled device is never targeted in any app state. This is deliberately preferred over data-only payloads, whose background delivery iOS does not guarantee.
+Because the toggle is device-local, the backend cannot filter it from the FCM payload alone. A fresh install has no stored `notifications_enabled` key, and `StorageService.getNotificationsEnabled()` defaults to `true`, so Personal Onboarding shows notifications ON by default without prompting on mount; an explicitly stored `true`/`false` is preserved. Continuing onboarding with notifications ON, or enabling from the Profile toggle, runs the shared permission-aware flow below: a granted OS permission stores ON and syncs the backend, while denial forces the preference `false` and skips sync. `ProfileScreen` reads no default toggle state: it shows a loader until `NotificationService.effectivelyEnabled()` resolves (stored ON plus granted OS permission), so the switch always reflects the real effective value and starts OFF whenever either condition is missing; enabling from Profile with permission not yet granted triggers the OS prompt. Each installation row stores `user_devices.notifications_enabled` (default `true`), mirrored on every registration from the device preference; `fetchUserDevices` only selects rows where it is `true`, so a disabled device is never targeted in any app state. This is deliberately preferred over data-only payloads.
 
 **Two localization passes** exist:
 
@@ -45,7 +45,7 @@ Background outbox worker (started/stopped by Backend/index.js lifecycle, 5s poll
               ├─ per-locale batch ≤ 500 fids
               │     └─ sendMulticastNotification(buildFcmMessage)
               │           - localizes title/body (LOCALIZATIONS)
-              │           - android: priority high, apns: priority 10
+              │           - android: priority high
               │           - in-attempt transient retry up to 3x (500ms * attempt)
               ├─ deleteInvalidInstallations(userId, post-delivery)
               ├─ logs_notifications + notification.delivery_summary
@@ -55,10 +55,10 @@ Background outbox worker (started/stopped by Backend/index.js lifecycle, 5s poll
                           ├─ attempts < max_attempts → status='pending' + exponential backoff (5s * 2^(attempts-1), cap 5m)
                           └─ attempts >= max_attempts → status='exhausted' + logError('notification.outbox_exhausted')
 Receiver device (FCM delivery):
-  ├─ Foreground (Android/iOS): onMessage → showRemoteMessage
+  ├─ Foreground (Android): onMessage → showRemoteMessage
   │     ├─ localize via LanguageHelper.appLoc (notificationKey, params)
   │     └─ _notifications.show(id: stable hash, payload: jsonEncode(data))
-  └─ Background / Killed (Android/iOS): OS system tray renders
+  └─ Background / Killed (Android): OS system tray renders
        └─ uses server-localized title/body from the FCM `notification` field
 ```
 
@@ -69,12 +69,11 @@ Receiver device (FCM delivery):
 | Platform | FID source | `device_type` stored | Foreground rendering | Background/killed rendering | Push functional? |
 |---|---|---|---|---|---|
 | Android | `FirebaseMessaging.instance.register()` → `onRegistered` | `android` | ✅ `flutter_local_notifications` on channel `justus_channel` | ✅ OS system tray (`default_notification_channel_id=justus_channel`) | **Yes** |
-| iOS | `FirebaseMessaging.instance.register()` → `onRegistered` | `ios` | ✅ `flutter_local_notifications` (Darwin) — sole foreground renderer (FCM presentation off) | ✅ OS system tray | **Yes** (minor issues) |
 
-- Supported client platforms are Android and iOS only.
-- `Firebase.initializeApp` runs on Android/iOS.
-- `supportsFcm` is `defaultTargetPlatform == android || ios` (`installation_id_service.dart`).
-- The backend accepts only `android`/`ios` as explicit `deviceType` (`auth.schemas.js`) and treats a device as deliverable only when it has an `installation_id` and `device.device_type` is `android` or `ios` — or missing entirely (`isDeliverableDevice`, `notification.service.js:39-45`).
+- Android is the only supported client platform.
+- `Firebase.initializeApp` runs on Android.
+- `supportsFcm` is `defaultTargetPlatform == android` (`installation_id_service.dart`).
+- The backend accepts only `android` as explicit `deviceType` (`auth.schemas.js`) and treats a device as deliverable only when it has an `installation_id` and `device.device_type` is `android` — or missing entirely (`isDeliverableDevice`, `notification.service.js:39-45`).
 
 ---
 
@@ -89,11 +88,9 @@ Receiver device (FCM delivery):
 3. Resolve ARB string via `_localizeNotification(key, params)`; an unknown key falls back to the server-localized `data['title']`/`data['body']`.
 4. Render with `_notifications.show(id: _notificationId(message), payload: jsonEncode(data))`.
 
-On iOS the OS presentation is disabled (`alert: false, badge: false, sound: false`), so only the app's local notification renders in the foreground.
-
 ### Background / Killed (app not in focus)
 
-The FCM payload always carries a `notification` field (`buildFcmMessage`), so Android/iOS render a system-tray notification using the server-localized title/body and the Android manifest default channel/icon metadata. The client registers no `FirebaseMessaging.onBackgroundMessage` handler; `NotificationService` runs in the main isolate for foreground rendering and tap payloads only.
+The FCM payload always carries a `notification` field (`buildFcmMessage`), so Android renders a system-tray notification using the server-localized title/body and the Android manifest default channel/icon metadata. The client registers no `FirebaseMessaging.onBackgroundMessage` handler; `NotificationService` runs in the main isolate for foreground rendering and tap payloads only.
 
 ---
 
@@ -103,7 +100,7 @@ The FCM payload always carries a `notification` field (`buildFcmMessage`), so An
 
 | Platform | Value | Length | Validation (schema: 16–512) |
 |---|---|---|---|
-| Android/iOS | Firebase Installation ID (FID) | ~variable | ✅ |
+| Android | Firebase Installation ID (FID) | ~variable | ✅ |
 | Unsupported platform / failure | `''` (empty string) | 0 | rejected by `min(16)`; never sent (client-side `isEmpty` guard) |
 
 `onRegistered` stream is empty on unsupported platforms; `getDeviceFingerprint()` powers session binding and login-risk checks separately.
@@ -138,7 +135,7 @@ assertDbSuccess(await adminSupabase.from("user_devices").upsert(
 ```
 
 - `installation_id` is `UNIQUE` — if an installation id is registered by a different user, the `user_id` of the existing row is overwritten (a device transfer reassigns ownership).
-- The Flutter client sends `deviceType` lowercase (`android`/`ios`); the backend validates explicit values against that enum and infers `device_type` from `x-client-user-agent`/`user-agent` when the body omits it.
+- The Flutter client sends `deviceType: 'android'`; the backend validates explicit values against `android` and infers `device_type` from `x-client-user-agent`/`user-agent` when the body omits it.
 - `notificationsEnabled` is optional (`auth.schemas.js`); the repository always sends the current device preference. When a legacy client omits it, the column is left untouched, so an upsert never flips a disabled device back on. Because the body carries an absolute value, replaying the same registration is idempotent; `AuthState.syncNotificationPreference()` (delegating to `InstallationRegistrar`) serializes toggle-driven registrations so two rapid taps cannot land out of order.
 - Route chain: `authenticated()` → `limited(authRateLimit)` → `signed("auth-installation-id")` → `validated({body})` (`auth.routes.js`).
 
@@ -265,7 +262,7 @@ The sender is taken exclusively from the verified token (`req.user.profileId`); 
    - Delivered (`sent`) rows are purged by the retention job's `sweepSentNotifications()` once `updated_at` is older than `NOTIFICATION_OUTBOX_RETENTION_DAYS` (optional env var, default 30 days; runs on startup and every 24 h). `pending`, `processing` and `exhausted` rows are never deleted.
 
 3. **`sendNotificationToUser(...)`** (`notification.service.js`) — shared delivery service invoked by the outbox worker (and direct internal callers).
-   - `fetchUserDevices(userId)` (`:31-42`): selects `installation_id, device_type, locale` where `notifications_enabled = true` and the row has a non-null installation id, then filters via `isDeliverableDevice` (keeps `android`/`ios` or an unset type; drops other values such as `web`). A device whose owner turned the toggle off is therefore excluded in every app state, including background/killed.
+   - `fetchUserDevices(userId)` (`:31-42`): selects `installation_id, device_type, locale` where `notifications_enabled = true` and the row has a non-null installation id, then filters via `isDeliverableDevice` (keeps `android` or an unset type; drops other values such as `web`). A device whose owner turned the toggle off is therefore excluded in every app state, including background/killed.
    - FIDs grouped by `device.locale || 'en'` in `groupByLocale` (`notification.utils.js:214-224`) — per-locale messages.
    - Delivery in batches of `FCM_BATCH_SIZE = 500` via `deliverToBatches` (`notification.utils.js:272-293`).
    - Retry loop: 3 attempts, `500ms * attempt` backoff, only for transient errors; permanent invalid-FID codes abort immediately (`sendBatchWithRetry`, `notification.utils.js:226-241`).
@@ -277,8 +274,7 @@ The sender is taken exclusively from the verified token (`req.user.profileId`); 
    - Output: FCM multicast message containing:
      - `notification: {title, body}` — used by the OS for background/killed rendering.
      - `data` — `{type, title, body, source: 'justus-backend', notificationId, notificationKey, params, senderId}`.
-     - `android: {priority: 'high'}`, `apns: {headers: {'apns-priority': '10'}, payload: {aps: {alert, sound: 'default'}}}`.
-   - **No `aps.badge`**: iOS badge counts are unused — the app has no clear-badge path, so a fixed value would stick at that number. The client's `badge: true` presentation option is inert without a badge value.
+     - `android: {priority: 'high'}`.
    - `notificationId` = `` `${Date.now()}-${Math.random().toString(36).slice(2, 10)}` `` — unique per dispatch.
 
 4. **Logging**: `logNotification` → `logs_notifications` (statuses: `no_devices`, `sent`, `partial`, `skipped_firebase_not_configured`); `logInfo` → `notification.delivery_summary` with delivered/failed/invalid-removed counts. Drive uploads carry their client `uploadId` in the outbox `payload`: `notification.outbox_enqueued`, `outbox_sent`, `outbox_retry_scheduled` and `outbox_exhausted` log it as `upload_id`, and `notification.delivery_summary` repeats it, so one upload's enqueue → delivery can be filtered end to end. Other notification sources log `upload_id: null`.
@@ -327,18 +323,17 @@ The sender is taken exclusively from the verified token (`req.user.profileId`); 
 ### `NotificationService.init()` (`notification_service.dart:40-102`)
 
 1. `initLocalNotifications()`.
-2. `setForegroundNotificationPresentationOptions()` with the API defaults (`alert/badge/sound: false`) on Android/iOS — on iOS the FCM foreground presentation is suppressed so the app's local notification is the only renderer.
-3. Launch payload detection: `getNotificationAppLaunchDetails()` → if `didNotificationLaunchApp`, store `_pendingPayload` and push the payload to `_onNotificationTapController` after a 500 ms delay (`:51-67`).
-4. FCM tap listeners: `FirebaseMessaging.onMessageOpenedApp` stores and emits the tap payload (`:70-75`); `getInitialMessage()` recovers the payload that launched the app from an FCM notification, stores it in `_pendingPayload` and emits it after a 500 ms delay (`:77-85`).
-5. Foreground handler registered once: `FirebaseMessaging.onMessage.listen(showRemoteMessage)` (`:93-101`).
+2. Launch payload detection: `getNotificationAppLaunchDetails()` → if `didNotificationLaunchApp`, store `_pendingPayload` and push the payload to `_onNotificationTapController` after a 500 ms delay (`:51-67`).
+3. FCM tap listeners: `FirebaseMessaging.onMessageOpenedApp` stores and emits the tap payload (`:70-75`); `getInitialMessage()` recovers the payload that launched the app from an FCM notification, stores it in `_pendingPayload` and emits it after a 500 ms delay (`:77-85`).
+4. Foreground handler registered once: `FirebaseMessaging.onMessage.listen(showRemoteMessage)` (`:93-101`).
 
-`init()` performs technical setup only and never triggers an OS notification permission prompt on Android or iOS. `requestNotificationPermission()` calls `FirebaseMessaging.instance.requestPermission()` and returns `true` only for `authorized` or `provisional` (any error returns `false`). `ensureNotificationPermission()` checks `getNotificationSettings()` first: Android/iOS return `true` without prompting when the status is already `authorized`/`provisional`, otherwise request permission on the user action. `effectivelyEnabled()` is the read-only effective state: stored preference ON plus OS `authorized`/`provisional` permission (it returns `false` without querying OS permission when storage is OFF); `ProfileScreen` shows a loader instead of a switch until it resolves, so no default toggle value is displayed. The shared `applyNotificationToggle()` flow used by `ProfileScreen` and Personal Onboarding stores ON and invokes the sync callback only when permission is granted; denial forces the stored preference to `false` and skips sync; disabling never requests permission and still syncs. Both screens wire the toggle and rollback/cooldown state through `NotificationToggleMixin`. A fresh install defaults the stored preference to `true`, so Personal Onboarding starts ON and requests permission when Continue proceeds unless the user switched notifications off.
+`init()` performs technical setup only and never triggers an OS notification permission prompt on Android. `requestNotificationPermission()` calls `FirebaseMessaging.instance.requestPermission()` and returns `true` only for `authorized` or `provisional` (any error returns `false`). `ensureNotificationPermission()` checks `getNotificationSettings()` first: Android returns `true` without prompting when the status is already `authorized`/`provisional`, otherwise request permission on the user action. `effectivelyEnabled()` is the read-only effective state: stored preference ON plus OS `authorized`/`provisional` permission (it returns `false` without querying OS permission when storage is OFF); `ProfileScreen` shows a loader instead of a switch until it resolves, so no default toggle value is displayed. The shared `applyNotificationToggle()` flow used by `ProfileScreen` and Personal Onboarding stores ON and invokes the sync callback only when permission is granted; denial forces the stored preference to `false` and skips sync; disabling never requests permission and still syncs. Both screens wire the toggle and rollback/cooldown state through `NotificationToggleMixin`. A fresh install defaults the stored preference to `true`, so Personal Onboarding starts ON and requests permission when Continue proceeds unless the user switched notifications off.
 
 ### `initLocalNotifications()` (`:117-169`)
 
-- Wire formats: `AndroidInitializationSettings('ic_notification')`, `DarwinInitializationSettings(requestAlertPermission: false, requestSoundPermission: false, requestBadgePermission: false)` (initialization never prompts on iOS).
+- Wire formats: `AndroidInitializationSettings('ic_notification')`.
 - `_notifications.initialize(onDidReceiveNotificationResponse: (r) => _onNotificationTapController.add(r.payload))`.
-- Android: creates channel `justus_channel` / `'JustUS Notifications'` / `importance: Importance.high`. No permission request is issued (no Android `requestNotificationsPermission()` call, no Darwin permission flags).
+- Android: creates channel `justus_channel` / `'JustUS Notifications'` / `importance: Importance.high`. No permission request is issued (no Android `requestNotificationsPermission()` call).
 
 ### `showRemoteMessage(message)` (`:171-190`)
 
@@ -353,7 +348,7 @@ Switch over the 11 keys resolving ARB getters (e.g. `loc.notif_missyou_body(part
 
 ### `showNotification` (`:316-355`)
 
-Channel `justus_channel`, `importance: high`, `priority: high` (Android); Darwin present-all options (iOS).
+Channel `justus_channel`, `importance: high`, `priority: high` (Android).
 
 ---
 
@@ -447,7 +442,7 @@ The server generates `notificationId` per dispatch (`Date.now()-random`), so nea
 
 ## Platform Behavior Notes
 
-- **Platform scope**: only Android and iOS are supported; unsupported platforms cannot register installations.
+- **Platform scope**: only Android is supported; unsupported platforms cannot register installations.
 - **Background rendering**: no Dart background handler is registered; `buildFcmMessage` always includes a `notification` field (`notification.utils.js`), so the OS system tray is the background/killed renderer using the server-localized title/body.
 - **Launch detection**: tapping a system-tray FCM notification may not populate flutter_local_notifications' `getNotificationAppLaunchDetails` extras; `FirebaseMessaging.getInitialMessage` covers FCM-originated launches (`notification_service.dart:77-85`), and local-notification launches are reported by the plugin.
 
@@ -457,7 +452,7 @@ The server generates `notificationId` per dispatch (`Date.now()-random`), so nea
 
 | Component | Status |
 |---|---|
-| FID acquisition (Android/iOS) | IMPLEMENTED |
+| FID acquisition (Android) | IMPLEMENTED |
 | FID registration at startup (`init`) | IMPLEMENTED (gated on `supportsFcm`) |
 | FID registration at login | IMPLEMENTED (same `InstallationRegistrar.register()` guard; `auth.schemas.js` also rejects the empty string via `min(16)`) |
 | FID change re-registration | IMPLEMENTED (`onRegistered`) |
@@ -481,7 +476,7 @@ The server generates `notificationId` per dispatch (`Date.now()-random`), so nea
 | Invalid installation id cleanup | IMPLEMENTED (delete scoped to the caller's `user_id` + `installation_id`) |
 | `notification` field for OS system-tray rendering | IMPLEMENTED |
 | Client-side ARB localization (12 keys) | IMPLEMENTED (unknown keys fall back to the server text; emoji param unused for `moodUpdated`) |
-| Foreground local-notification rendering | IMPLEMENTED (iOS foreground renders only the local notification) |
+| Foreground local-notification rendering | IMPLEMENTED |
 | Stable notification IDs (hash of server `notificationId`) | IMPLEMENTED |
 | Notification tap → destination navigation | IMPLEMENTED (`onNotificationTap` listener in `MainShellState`) |
 | `getNotificationAppLaunchDetails` payload consumption | IMPLEMENTED (read at launch, routes via `onNotificationTap`) |
@@ -501,7 +496,7 @@ The suite exercises `POST /api/v1/notify/partner`:
 3. Rate limit: 12 requests succeed, the 13th is blocked (429, `SEC-BLOCK-001`).
 4. Route-level reminder behavior: two consecutive `answerReminder` requests both reach the controller, proving the former in-memory limiter is gone and the cooldown is owned by the database.
 
-`Backend/test/auth.routes.test.js` covers the installation id lifecycle endpoints: the `POST /auth/installation-id-revoke` delete is asserted to be scoped by both `installation_id` and `user_id`, a DB failure surfaces `500 DB-WRITE-001`, and a malformed installation id is rejected with `400 API-VALIDATION-001`. `POST /auth/installation-id-revoke-all` is asserted to delete every row but the one whose installation id is in the body (`eq user_id`, `neq installation_id`), with the same failure and validation cases; `POST /auth/installation-id` is asserted to register the row with the caller's `session_id` so the retention sweep can prune it later, to persist `notificationsEnabled`, to leave the column untouched when a legacy client omits it, to reject the empty string with `400 API-VALIDATION-001` because it fails `min(16)`, to validate an explicit `deviceType` to `android`/`ios` (rejecting `web`), and to sniff `device_type` from the client user-agent unless the body sends an explicit value. The retention sweep itself (`Backend/test/retentionJob.test.js`) asserts the job calls `device_purge_dead_sessions()` and still ages out unrefreshed rows, and `supabase/test/prune_user_devices_dead_sessions.test.sql` proves the RPC keeps live/sessionless rows and deletes gone/expired-session rows.
+`Backend/test/auth.routes.test.js` covers the installation id lifecycle endpoints: the `POST /auth/installation-id-revoke` delete is asserted to be scoped by both `installation_id` and `user_id`, a DB failure surfaces `500 DB-WRITE-001`, and a malformed installation id is rejected with `400 API-VALIDATION-001`. `POST /auth/installation-id-revoke-all` is asserted to delete every row but the one whose installation id is in the body (`eq user_id`, `neq installation_id`), with the same failure and validation cases; `POST /auth/installation-id` is asserted to register the row with the caller's `session_id` so the retention sweep can prune it later, to persist `notificationsEnabled`, to leave the column untouched when a legacy client omits it, to reject the empty string with `400 API-VALIDATION-001` because it fails `min(16)`, to validate an explicit `deviceType` to `android` (rejecting other values), and to sniff `device_type` from the client user-agent unless the body sends an explicit value. The retention sweep itself (`Backend/test/retentionJob.test.js`) asserts the job calls `device_purge_dead_sessions()` and still ages out unrefreshed rows, and `supabase/test/prune_user_devices_dead_sessions.test.sql` proves the RPC keeps live/sessionless rows and deletes gone/expired-session rows.
 
 The `sendNotificationController` is mocked in `Backend/test/notify.routes.test.js`; `Backend/test/notify.controller.test.js` directly verifies the non-blocking `202` queued response contract (`success`, `queued`, `deduplicated`, `jobId`, `status`), the `reminderAvailableAt` field on accepted reminders, and the cooldown `429` (`Retry-After`, `error.details.availableAt`/`retryAfterSeconds`, still present with `ENABLE_ERROR_DETAILS=false`). The cooldown lookup is covered in the same three suites: the route rejects an unauthenticated `GET` and passes the token's `profileId` (not a query `senderId`) to the controller; the controller returns `{ success, availableAt }` for an active window and `null` otherwise; the service returns the latest `answerReminder` expiration for that sender, ignores other senders and other notification keys, counts every delivery state, and returns `null` for an expired or missing window. `Backend/test/notification.service.test.js` covers the locale fallback (unknown/missing device locale → English), `resolveNotificationTarget`, and `dispatchNotification` persisting a `pending` `notification_outbox` row without invoking FCM synchronously, plus the `answerReminder` cooldown result (`availableAt`, no worker wake on a rejection or idempotency duplicate). `Backend/test/notificationOutbox.test.js` covers idempotency-key deduplication vs null-key preservation, the sender-scoped `answerReminder` cooldown and its idempotency precedence, concurrent claim exclusion, exponential backoff, max-attempt exhaustion with `notification.outbox_exhausted`, expired-lease recovery + stale-worker write rejection, terminal non-retry outcomes (`deviceCount === 0`, `configured === false`, invalid-FID-only), and startup/shutdown lifecycle via `startNotificationWorker()` / `stopNotificationWorker()`. `supabase/test/notification_outbox.test.sql` verifies table RLS/grants, RPC execute grants, unique idempotency index behavior, SQL `FOR UPDATE SKIP LOCKED` claiming, expired-lease recovery, and the `updated_at` trigger on Postgres. `supabase/test/notification_outbox_enqueue.test.sql` verifies the enqueue grants/defaults, NULL-key jobs, idempotency, explicit options and the `answerReminder` cooldown (sender isolation, recipient/question independence, every delivery state, the 30-minute boundary, the sender requirement and the partial index). `scripts/db/concurrency/test-notification-outbox-concurrency.sh` drives two simultaneous sessions for the same sender and asserts that exactly one reminder job is accepted (run by `scripts/db/run-sql-tests.sh` when a database is configured).
 
@@ -513,20 +508,19 @@ The `sendNotificationController` is mocked in `Backend/test/notify.routes.test.j
 
 `Flutter/test/notification_service_test.dart` covers `resolveNotificationContent`: an unknown `notificationKey` uses the server `title`/`body`, and falls back to `(title: 'JustUS', body: '')` only when the server text is absent.
 
-`Flutter/test/notification_service_permission_test.dart` mocks the local-notifications and Firebase Messaging channels to pin the prompt-free initialization contract: Android `init()` initializes the plugin, creates `justus_channel` and registers the foreground handler without `requestNotificationsPermission` or FCM `Messaging#requestPermission`; iOS `init()` sends false Darwin permission flags and skips `requestPermissions`; a source scan verifies `main.dart` registers no `onBackgroundMessage` handler and `NotificationService` has no background-isolate flag; `requestNotificationPermission()` maps `authorized`/`provisional` to `true` and `denied`/`notDetermined`/`deniedPermanently` or errors to `false`, and returns `false` on errors. It also covers `ensureNotificationPermission()` returning `true` without prompting when already authorized/provisional, requesting on not-yet-granted status and mapping denial; and `applyNotificationToggle()` saving ON + syncing when granted, forcing storage OFF with no sync when denied, and disabling without requesting permission while still syncing.
+`Flutter/test/notification_service_permission_test.dart` mocks the local-notifications and Firebase Messaging channels to pin the prompt-free initialization contract: Android `init()` initializes the plugin, creates `justus_channel` and registers the foreground handler without `requestNotificationsPermission` or FCM `Messaging#requestPermission`; a source scan verifies `main.dart` registers no `onBackgroundMessage` handler and `NotificationService` has no background-isolate flag; `requestNotificationPermission()` maps `authorized`/`provisional` to `true` and `denied`/`notDetermined`/`deniedPermanently` or errors to `false`, and returns `false` on errors. It also covers `ensureNotificationPermission()` returning `true` without prompting when already authorized/provisional, requesting on not-yet-granted status and mapping denial; and `applyNotificationToggle()` saving ON + syncing when granted, forcing storage OFF with no sync when denied, and disabling without requesting permission while still syncing.
 
 `Flutter/test/profile_screen_test.dart` covers the permission-gated Profile toggle through the shared flow: initial state uses effective storage+permission (stored ON without OS permission starts OFF without prompting), enabling requests OS permission, persists ON and syncs the backend when granted (including a repeat off→on toggle reusing the already-granted status without a second prompt), denying permission leaves toggle and storage OFF with zero backend sync calls, and the existing cooldown, rollback and `Retry-After` behavior remains intact. `Flutter/test/personal_onboarding_screen_test.dart` covers the onboarding toggle: fresh install defaults ON with no OS settings/permission call on mount, denied permission requests once and keeps toggle and storage OFF (showing disabled feedback), granted permission persists ON and syncs once, Continue with default ON requests permission and either persists ON + syncs or, on denial, leaves notifications OFF without sync while still completing onboarding, and Continue does not prompt or sync a second time after a successful toggle.
 
 `Flutter/test/notification_preference_sync_test.dart` covers the toggle sync at the `AuthState` level, and `Flutter/test/installation_registrar_test.dart` covers the same guards on the extracted collaborator (registration guards, locale dedupe, single-flight toggle sync, bounded revoke): a second `syncNotificationPreference()` while the first registration is in flight does not start a concurrent request, and once it settles one final registration is sent with the latest stored value (`[false, true]`, max one request in flight). It also verifies that the `onRegistered` event emitted during explicit FID lookup produces no duplicate request, while a later independent FID change still registers.
 
-**Not covered**: real-platform FID acquisition, real-device OS permission prompts (the user-initiated toggle flow is covered with mocked channels in `notification_service_permission_test.dart` and `profile_screen_test.dart`), foreground/background rendering, stable-ID hashing, tap/launch detection, iOS foreground presentation (code-reviewed, not device-verified). `onNotificationTap` payload streams and `_notificationId` have no test; the foreground `onMessage` handler path is exercised through mocked channels in `notification_service_permission_test.dart`.
+**Not covered**: real-platform FID acquisition, real-device OS permission prompts (the user-initiated toggle flow is covered with mocked channels in `notification_service_permission_test.dart` and `profile_screen_test.dart`), foreground/background rendering, stable-ID hashing, tap/launch detection (code-reviewed, not device-verified). `onNotificationTap` payload streams and `_notificationId` have no test; the foreground `onMessage` handler path is exercised through mocked channels in `notification_service_permission_test.dart`.
 
 ---
 
 ## Notes
 
 - **Async backend delivery + client fire-and-forget**: client repository notifications remain `unawaited(notifyPartnerOnce(...))` (`base_repository.dart`) without client-side offline outbox; once a request reaches `POST /api/v1/notify/partner`, the backend persists the job to `public.notification_outbox` and the background worker delivers/retries it with exponential backoff across backend restarts. Mutation visibility continues to rely on Supabase Realtime echoes as well.
-- **iOS push certificates**: the OS FCM flow (background-killed) requires APNs credentials configured in Firebase; they are assumed by the backend config and not verifiable from code.
 - **`user_devices` schema**: `supabase/schemas/public/tables/user_devices.sql` is the source of truth; it contains the `locale`, `updated_at`, `session_id` and `notifications_enabled` columns.
 - **Cross-doc references**:
   - Navigation: notification taps are handled by `MainShellState` (see Notification-driven navigation in `navigation/doc.md`).

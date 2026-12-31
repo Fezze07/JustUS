@@ -16,7 +16,6 @@
     "**/.git/**",
     "**/build/**",
     "**/.dart_tool/**",
-    "**/ios/**",
     "**/android/**",
     "**/graphify-out/**",
     "**/.agents/**",

@@ -325,7 +325,7 @@ describe("auth routes", () => {
     );
   });
 
-  test("sniffs the device type from the user-agent, but an explicit deviceType wins", async () => {
+  test("sniffs only Android from the user-agent and rejects other device types", async () => {
     const userDevicesQuery = createQueryBuilder({
       upsert: jest.fn().mockResolvedValue({ data: null, error: null }),
     });
@@ -341,21 +341,18 @@ describe("auth routes", () => {
 
     await request(app)
       .post("/api/v1/auth/installation-id")
-      .set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)")
+      .set("User-Agent", "Mozilla/5.0 (X11; FreeBSD)")
       .send({ installationId: "fid-that-is-long-enough-0002" });
 
-    expect(userDevicesQuery.upsert).toHaveBeenLastCalledWith(
-      expect.objectContaining({ device_type: "ios" }),
-      { onConflict: "installation_id" }
-    );
+    expect(userDevicesQuery.upsert.mock.calls[0][0].device_type).toBeUndefined();
 
     await request(app)
       .post("/api/v1/auth/installation-id")
-      .set("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
-      .send({ installationId: "fid-that-is-long-enough-0003", deviceType: "ios" });
+      .set("User-Agent", "Mozilla/5.0 (Android 14)")
+      .send({ installationId: "fid-that-is-long-enough-0003", deviceType: "android" });
 
     expect(userDevicesQuery.upsert).toHaveBeenLastCalledWith(
-      expect.objectContaining({ device_type: "ios" }),
+      expect.objectContaining({ device_type: "android" }),
       { onConflict: "installation_id" }
     );
 

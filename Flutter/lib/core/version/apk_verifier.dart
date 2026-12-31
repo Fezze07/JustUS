@@ -25,19 +25,6 @@ abstract class ApkInstaller {
   Future<void> install(VerifiedApk apk);
 }
 
-class NoopApkInstaller implements ApkInstaller {
-  const NoopApkInstaller();
-
-  @override
-  Future<bool> hasInstallPermission() async => true;
-
-  @override
-  Future<void> openInstallPermissionSettings() async {}
-
-  @override
-  Future<void> install(VerifiedApk apk) async {}
-}
-
 class ApkVerifier {
   const ApkVerifier();
 

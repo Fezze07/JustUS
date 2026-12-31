@@ -192,7 +192,7 @@ class ApiService {
   }
 
   String _buildClientUserAgent() {
-    return 'justus/flutter/${defaultTargetPlatform.name}';
+    return 'justus/flutter/android';
   }
 
   String _sha256(String value) {

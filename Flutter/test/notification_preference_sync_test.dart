@@ -153,18 +153,10 @@ void main() {
     expect((error.details as AppError).code, ErrorCodes.secBlock001);
   });
 
-  test('AuthRepository sends lowercase deviceType for Android and iOS',
-      () async {
-    const expected = {
-      TargetPlatform.android: 'android',
-      TargetPlatform.iOS: 'ios',
-    };
-    for (final entry in expected.entries) {
-      debugDefaultTargetPlatformOverride = entry.key;
-      final api = _RecordingDeviceTypeApi();
-      await AuthRepository(api: api).updateInstallationId(_kInstallationId);
-      expect(api.deviceTypes, [entry.value], reason: '${entry.key}');
-    }
+  test('AuthRepository sends android deviceType', () async {
+    final api = _RecordingDeviceTypeApi();
+    await AuthRepository(api: api).updateInstallationId(_kInstallationId);
+    expect(api.deviceTypes, ['android']);
   });
 
   test(

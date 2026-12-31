@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:justus/all_imports.dart';
@@ -116,7 +115,7 @@ class AuthRepository extends BaseRepository {
   }) async {
     final result = await _api.updateInstallationId(UpdateInstallationRequest(
       installationId: installationId,
-      deviceType: defaultTargetPlatform.name.toLowerCase(),
+      deviceType: 'android',
       locale: locale,
       // The toggle is device-local, so every registration also mirrors it to
       // the backend for the push filter.

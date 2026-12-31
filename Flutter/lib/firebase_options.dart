@@ -19,8 +19,6 @@ class DefaultFirebaseOptions {
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
         return android;
-      case TargetPlatform.iOS:
-        return ios;
       default:
         throw UnsupportedError(
           'DefaultFirebaseOptions are not supported for this platform.',
@@ -34,13 +32,5 @@ class DefaultFirebaseOptions {
     messagingSenderId: '930566996594',
     projectId: 'justus-9888d',
     storageBucket: 'justus-9888d.firebasestorage.app',
-  );
-  static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyBEQrXJB7t6eWMBfwmyEc8EZI8ebtoys_s',
-    appId: '1:930566996594:ios:02645a409ec31751d078eb',
-    messagingSenderId: '930566996594',
-    projectId: 'justus-9888d',
-    storageBucket: 'justus-9888d.firebasestorage.app',
-    iosBundleId: 'com.fezze.justus',
   );
 }

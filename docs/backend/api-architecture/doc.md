@@ -44,7 +44,7 @@ This document provides a reverse-engineering analysis of the communication topol
 | **Node.js Express Backend** | Custom API business logic, media signing, push dispatch | `https://api.justus.app/api/v1` (or local port) | Supabase JWT Bearer + HMAC Signatures |
 | **Supabase Auth & Database** | Primary DB, Auth sessions, Row Level Security (RLS), Realtime WS | `https://<ref>.supabase.co` | JWT Bearer (`anon` / `authenticated` / `service_role`) |
 | **Cloudflare R2 Storage** | Object storage for Drive media & Profile pictures | `https://<bucket>.<account>.r2.cloudflarestorage.com` | AWS S3 V4 Pre-signed URLs |
-| **Firebase Cloud Messaging** | Mobile Push Notifications (Android/iOS) | Firebase Admin Node.js SDK v14 | Service Account Private Key JSON |
+| **Firebase Cloud Messaging** | Mobile Push Notifications (Android) | Firebase Admin Node.js SDK v14 | Service Account Private Key JSON |
 
 ---
 

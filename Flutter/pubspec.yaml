@@ -79,7 +79,6 @@ flutter:
 
 flutter_launcher_icons:
   android: true
-  ios: true
   image_path: "F:/JustUS/JustUs.png"
 
 dependency_overrides:

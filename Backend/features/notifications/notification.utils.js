@@ -181,20 +181,6 @@ function buildFcmMessage({ fids, type, title, data, locale = DEFAULT_LOCALE }) {
     android: {
       priority: "high",
     },
-    apns: {
-      headers: {
-        "apns-priority": "10",
-      },
-      payload: {
-        aps: {
-          alert: {
-            title: localized.title,
-            body: localized.body,
-          },
-          sound: "default",
-        },
-      },
-    },
   };
 }
 

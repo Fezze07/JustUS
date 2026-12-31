@@ -49,7 +49,7 @@ Your privacy is our priority.
 
 ## 🛠️ Tech Stack
 
-### **Frontend** (Android & iOS)
+### **Frontend** (Android)
 - **Framework**: [Flutter](https://flutter.dev/) (Dart 3.x, Material 3)
 - **State Management**: [Provider](https://pub.dev/packages/provider) for reactive UI.
 - **Localization**: `flutter_localizations` + `intl` with ARB catalogs (`Flutter/lib/core/localization`).
@@ -67,7 +67,7 @@ Your privacy is our priority.
 ## 🚀 Getting Started
 
 ### 1. Prerequisites
-- [Flutter SDK](https://docs.flutter.dev/get-started/install) 3.44+ with Dart SDK `>=3.12.0 <4.0.0` (required by `sentry_flutter` 10.8.0); Android API 24+, iOS 15.0+
+- [Flutter SDK](https://docs.flutter.dev/get-started/install) 3.44+ with Dart SDK `>=3.12.0 <4.0.0` (required by `sentry_flutter` 10.8.0); Android API 24+
 - [Node.js](https://nodejs.org/) (v20.19+ / v22 LTS)
 - A [Supabase](https://supabase.com/) project (PostgreSQL + Auth + Realtime) with the schema from `supabase/schemas/**` applied
 - [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) 3.0.0 (hosted database commands use `--remote`; non-interactive writes need `--yes`)

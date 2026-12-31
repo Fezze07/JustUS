@@ -153,38 +153,6 @@ void main() {
     expect(showArgs['body'], 'Foreground body');
   });
 
-  test(
-      'iOS init disables Darwin permission prompts and skips permission requests',
-      () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    IOSFlutterLocalNotificationsPlugin.registerWith();
-
-    await NotificationService().init();
-    await pumpEventQueue();
-
-    final initializeCall =
-        localCalls.firstWhere((call) => call.method == 'initialize');
-    final initializeArgs = initializeCall.arguments as Map<Object?, Object?>;
-    expect(initializeArgs['requestAlertPermission'], isFalse);
-    expect(initializeArgs['requestSoundPermission'], isFalse);
-    expect(initializeArgs['requestBadgePermission'], isFalse);
-    expect(initializeArgs['requestProvisionalPermission'], isFalse);
-    expect(initializeArgs['requestCriticalPermission'], isFalse);
-
-    final localMethods = localCalls.map((call) => call.method).toList();
-    expect(localMethods, isNot(contains('requestPermissions')));
-    expect(localMethods, isNot(contains('requestNotificationsPermission')));
-    expect(localMethods, isNot(contains('createNotificationChannel')));
-
-    final messagingMethods =
-        messagingCalls.map((call) => call.method).toList();
-    expect(messagingMethods,
-        contains('Messaging#setForegroundNotificationPresentationOptions'));
-    expect(messagingMethods, contains('Messaging#getInitialMessage'));
-    expect(messagingMethods, isNot(contains('Messaging#requestPermission')));
-    expect(messagingMethods, isNot(contains('Messaging#getNotificationSettings')));
-  });
-
   test('no background isolate message handler is registered', () {
     final libDir = resolveLibDir();
     final mainSource = stripComments(
@@ -291,7 +259,6 @@ void main() {
 
   test('ensureNotificationPermission returns false when permission is denied',
       () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     permissionSettings = <String, int>{'authorizationStatus': 0};
     requestPermissionSettings = <String, int>{'authorizationStatus': 0};
 

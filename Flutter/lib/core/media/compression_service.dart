@@ -91,6 +91,7 @@ class CompressionService {
       android: AndroidConfig(
         isSharedStorage: false,
       ),
+      // Required by light_compressor_v2; Android ignores it.
       ios: IOSConfig(
         saveInGallery: false,
       ),

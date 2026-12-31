@@ -37,7 +37,6 @@ analyzer:
     - "tool/**"
     - "build/**"
     - android/**
-    - ios/**
 
 linter:
   rules:

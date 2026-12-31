@@ -14,8 +14,7 @@ class InstallationIdService {
   static Stream<String>? onRegisteredOverride;
 
   static bool get supportsFcm =>
-      defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS;
+      defaultTargetPlatform == TargetPlatform.android;
 
   /// Emits the Firebase Installation ID (FID) whenever this app instance is
   /// registered with FCM: on every manual `register()` and whenever the FID
@@ -28,7 +27,7 @@ class InstallationIdService {
   }
 
   /// Retrieves the Firebase Installation ID (FID) that FCM direct-send targets.
-  /// On Android/iOS it registers with FCM and awaits the FID event; on any
+  /// On Android it registers with FCM and awaits the FID event; on any
   /// failure or unsupported platform it returns '' so callers skip registration
   /// rather than persisting a shared placeholder.
   static Future<String> getInstallationId() async {

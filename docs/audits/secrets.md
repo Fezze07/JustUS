@@ -10,7 +10,7 @@ This audit evaluates the JustUS repository for accidentally committed secrets, h
 
 | Category | Summary | Risk Level |
 | :--- | :--- | :--- |
-| **Firebase Client API Keys in Git** | `firebase_options.dart`, `google_services.json`, and `GoogleService-Info.plist` contain live Firebase Client API Keys tracked in Git | **MEDIUM** (Client Keys) |
+| **Firebase Client API Keys in Git** | `firebase_options.dart` and `google_services.json` contain live Firebase Client API Keys tracked in Git | **MEDIUM** (Client Keys) |
 | **Git Tracking Controls** | `.gitignore` properly excludes `.env`, `.env.*` (except `.env.example` and `.env.test`), `secrets/`, and `*.key`/`*.pem` | **LOW / PASS** |
 | **Test Configuration** | `.env.test` is tracked in Git, but contains safe dummy test placeholders | **LOW / PASS** |
 
@@ -42,7 +42,6 @@ This audit evaluates the JustUS repository for accidentally committed secrets, h
 * **Files**:
   - [`Flutter/lib/firebase_options.dart`](file:///f:/JustUS/Flutter/lib/firebase_options.dart#L44-L85)
   - [`Flutter/android/app/google-services.json`](file:///f:/JustUS/Flutter/android/app/google-services.json#L18)
-  - [`Flutter/ios/Runner/GoogleService-Info.plist`](file:///f:/JustUS/Flutter/ios/Runner/GoogleService-Info.plist)
 * **Type of Secret**: Firebase API Keys (`apiKey`), App IDs (`appId`), Messaging Sender ID (`messagingSenderId`).
 * **Appears Live**: **YES** (Live Google Firebase project credentials for `justus-9888d`).
 * **Tracked by Git**: **YES** (Tracked in Git repository).
@@ -50,7 +49,7 @@ This audit evaluates the JustUS repository for accidentally committed secrets, h
   - Firebase Client API Keys are design-inherently public identifiers used by mobile clients to identify the Firebase project.
   - However, tracking `google-services.json` and `firebase_options.dart` exposing project numbers and app IDs increases the attack surface if Firebase Security Rules (Firestore / Realtime DB / Storage) or Firebase App Check are misconfigured.
 * **Recommended Remediation**:
-  - Enforce Firebase Security Rules and restrict API keys in the Google Cloud Console to specific Android SHA-1 fingerprints and iOS Bundle IDs (`com.fezze.justus`).
+  - Enforce Firebase Security Rules and restrict API keys in the Google Cloud Console to the Android package name and SHA-1 fingerprints (`com.fezze.justus`).
   - Enable Firebase App Check to prevent unauthorized API calls from off-target clients using the exposed public client keys.
 
 ---

@@ -40,15 +40,6 @@ class NotificationService {
   Future<void> init({bool registerForegroundHandler = true}) async {
     await initLocalNotifications();
 
-    try {
-      await FirebaseMessaging.instance
-          .setForegroundNotificationPresentationOptions();
-    } catch (e) {
-      AnsiLogger.error(
-          'Failed to set foreground notification presentation options: $e',
-          tag: 'NotificationService');
-    }
-
     // Handle notification launch payload (N7)
     try {
       final launchDetails =
@@ -117,14 +108,8 @@ class NotificationService {
   Future<void> initLocalNotifications() async {
     if (!_localInitialized) {
       const androidSettings = AndroidInitializationSettings('ic_notification');
-      const darwinSettings = DarwinInitializationSettings(
-        requestAlertPermission: false,
-        requestSoundPermission: false,
-        requestBadgePermission: false,
-      );
       const initSettings = InitializationSettings(
         android: androidSettings,
-        iOS: darwinSettings,
       );
 
       try {
@@ -315,16 +300,8 @@ class NotificationService {
       importance: Importance.high,
       priority: Priority.high,
     );
-    const darwinDetails = DarwinNotificationDetails(
-      presentAlert: true,
-      presentBadge: true,
-      presentBanner: true,
-      presentList: true,
-      presentSound: true,
-    );
     const details = NotificationDetails(
       android: androidDetails,
-      iOS: darwinDetails,
     );
 
     await _notifications.show(
@@ -346,7 +323,7 @@ class NotificationService {
       return settings.authorizationStatus == AuthorizationStatus.authorized ||
           settings.authorizationStatus == AuthorizationStatus.provisional;
     } catch (_) {
-      // Firebase unavailable (tests, unsupported builds) — trust the toggle.
+      // Firebase unavailable (tests) — trust the toggle.
       return true;
     }
   }

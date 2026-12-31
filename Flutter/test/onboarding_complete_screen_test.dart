@@ -233,7 +233,7 @@ void main() {
       expect(find.byIcon(Icons.add_photo_alternate_rounded), findsOneWidget);
       expect(find.byIcon(Icons.mood_rounded), findsOneWidget);
       expect(find.byIcon(Icons.home_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.arrow_forward_ios_rounded), findsNWidgets(3));
+      expect(find.byIcon(Icons.arrow_forward_rounded), findsNWidgets(3));
     },
   );
 

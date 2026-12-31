@@ -540,7 +540,7 @@ class _ActionCard extends StatelessWidget {
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Icon(
-                    Icons.arrow_forward_ios_rounded,
+                    Icons.arrow_forward_rounded,
                     size: isGhost ? 14 : 16,
                     color: chevronColor,
                   ),

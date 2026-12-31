@@ -177,7 +177,7 @@ Legend: AUTH = requires logged-in session; NET = performs network/image fetch; e
 
 - **Purpose**: top bar with centered title + back button / leading / trailing.
 - **API**: `{required String title, bool showBackButton=true, VoidCallback? onBack, List<Widget>? trailing, Widget? leading}`.
-- **Behavior**: `leading ?? (showBackButton ? IconButton(tooltip: context.loc.common_back, arrow_back_ios_new, contentSecondary, onBack ?? `Navigator.pop`) : SizedBox(width: AppDims.circleButton))`; balance-width placeholders preserve centering.
+- **Behavior**: `leading ?? (showBackButton ? IconButton(tooltip: context.loc.common_back, arrow_back_rounded, contentSecondary, onBack ?? `Navigator.pop`) : SizedBox(width: AppDims.circleButton))`; balance-width placeholders preserve centering.
 - **A11y**: the back `IconButton` carries a localized `Tooltip` (also announced as its semantic label).
 - **Theme/Loc**: theme-aware (`contentSecondary` back icon, `contentPrimary` title); title pre-localized.
 - **Usage**: change_password, bucket_list, game, localization, mood, profile, favorites, drive, reset_password (9 screens).

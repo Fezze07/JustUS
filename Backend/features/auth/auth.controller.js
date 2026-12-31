@@ -17,10 +17,7 @@ const {
 
 function detectDeviceType(deviceType, clientUserAgent) {
   if (deviceType || !clientUserAgent) return deviceType;
-  const ua = clientUserAgent.toLowerCase();
-  const hit = (needles) => needles.some((needle) => ua.includes(needle));
-  if (hit(["android"])) return "android";
-  if (hit(["ios", "iphone", "ipad"])) return "ios";
+  if (clientUserAgent.toLowerCase().includes("android")) return "android";
   return deviceType;
 }
 

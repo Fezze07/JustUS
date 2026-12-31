@@ -517,7 +517,7 @@ describe("sendNotificationToUser targets installation ids", () => {
     expect(mockDb.rows).toHaveLength(1);
   });
 
-  test("skips non-mobile device types such as web", async () => {
+  test("skips non-Android device types such as web", async () => {
     mockDb.rows = [
       {
         id: 1,
@@ -530,8 +530,8 @@ describe("sendNotificationToUser targets installation ids", () => {
       {
         id: 2,
         user_id: 1,
-        installation_id: "fid-mobile-0001",
-        device_type: "ios",
+        installation_id: "fid-android-0001",
+        device_type: "android",
         notifications_enabled: true,
         locale: "en",
       },
@@ -546,7 +546,7 @@ describe("sendNotificationToUser targets installation ids", () => {
     await sendNotificationToUser({ userId: 1, type: "partner", title: "Hi" });
 
     expect(mockSendMulticast).toHaveBeenCalledWith(
-      expect.objectContaining({ fids: ["fid-mobile-0001"] })
+      expect.objectContaining({ fids: ["fid-android-0001"] })
     );
   });
 
@@ -680,35 +680,5 @@ describe("notification locale fallback", () => {
       expect(message.notification.title).toBe("Miss You");
       expect(message.notification.body).toBe("Alex misses you");
     }
-  });
-});
-
-describe("buildFcmMessage APNS payload", () => {
-  test("sends no badge so the iOS icon cannot stick at a stale count", async () => {
-    mockSendMulticast.mockResolvedValueOnce({
-      configured: true,
-      successCount: 1,
-      failureCount: 0,
-      responses: [{ success: true }],
-    });
-
-    await deliverToBatches({
-      userId: 1,
-      type: "partner",
-      title: "Hi",
-      data: { notificationKey: "missyou" },
-      devices: [
-        {
-          installation_id: "fid-ios-0001",
-          device_type: "ios",
-          locale: "en",
-        },
-      ],
-    });
-
-    const message = mockSendMulticast.mock.calls[0][0];
-    expect(message.apns.payload.aps.alert).toBeDefined();
-    expect(message.apns.payload.aps.sound).toBe("default");
-    expect(message.apns.payload.aps).not.toHaveProperty("badge");
   });
 });

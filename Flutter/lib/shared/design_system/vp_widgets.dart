@@ -338,7 +338,7 @@ class VPHeader extends StatelessWidget {
                   ? IconButton(
                       tooltip: context.loc.common_back,
                       icon: Icon(
-                        Icons.arrow_back_ios_new,
+                        Icons.arrow_back_rounded,
                         color: palette.contentSecondary,
                         size: 20,
                       ),
