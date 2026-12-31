@@ -40,6 +40,11 @@ Scope: `Flutter/lib/**` (153 Dart files, excluding generated l10n and `all_impor
 - `Flutter/lib/features/games/game_state.dart`: 880 L / 36 methods reduced to 494 L / 22 methods. Extracted `GameHistoryController`, `GameReminderCooldown`, `GameCheckpointWriter` (with `CheckpointMixin`), `GameCacheLoader`, `GameAvailabilityChecker` and `GameLocaleRefresh`; `GameState` keeps its public API and delegates to them. Behaviour unchanged; `flutter analyze` clean and all game tests pass.
 - Remaining violations: 20 methods > 120 lines, 19 widget/build methods > 100 lines, 3 methods with nesting > 5, 7 builders with > 40 capitalised calls, 11 files > 500 lines.
 
+### Phase 5 completed
+
+- `Flutter/lib/features/games/screens/game_screen.dart`: 439 L / 9 methods (`build` 155 L) reduced to 210 L / 3 methods (`build` 85 L). Extracted `GameDailyCard`, `GameOptionButton`, `GameStatusSection` and `GameNotificationButton` into `features/games/widgets/`; the history section stays a private builder in the screen. Behaviour unchanged; `flutter analyze` clean and all game tests pass.
+- Remaining violations: 19 methods > 120 lines, 18 widget/build methods > 100 lines, 3 methods with nesting > 5, 7 builders with > 40 capitalised calls, 11 files > 500 lines.
+
 ## Worst Frontend Files
 
 | Rank | File | Size | Main problems | Suggested extraction (behaviour-preserving) |
@@ -58,7 +63,7 @@ Scope: `Flutter/lib/**` (153 Dart files, excluding generated l10n and `all_impor
 | 12 | `Flutter/lib/features/partnership/screens/partner_screen.dart` | 626 L, 10 methods | `build` 303 L (line 61) with 41 capitalised calls; cancellation actions duplicated at lines 142-161 and 255-273 | Convert `_buildPartnerCard`, `_buildAddPartnerCard`, `_buildConnectionCard`, `_buildInvitationsList`, `_buildInviteByEmailButton`, `_buildYourCodeCard` into widgets; share one cancellation action helper |
 | 13 | `Flutter/lib/features/bucket_list/screens/bucket_list_screen.dart` | 493 L, 10 methods | `build` 149 L and `_buildBucketItem` 140 L (lines 153, 340) | Extract `BucketItemCard`, `BucketAddDialog` and `BucketEmptyState`; keep State for callbacks only |
 | 14 | `Flutter/lib/core/realtime/realtime_connection.dart` | 467 L, 15 methods | `subscribe` 134 L with brace depth 7 (line 288); `scheduleReconnect` 75 L | Extract subscription lifecycle/backoff helpers or a small subscription manager; flatten nested guards in `subscribe` |
-| 15 | `Flutter/lib/features/games/screens/game_screen.dart` | 439 L, 9 methods | `build` 155 L; `_buildDailyGameCard`, option/status/notification builders in State | Extract `GameDailyCard`, `GameOptionButton`, `GameStatusSection`, `GameNotificationButton` widgets |
+| 15 | `Flutter/lib/features/games/screens/game_screen.dart` | 439 L, 9 methods | **Resolved in Phase 5:** now 210 L / 3 methods, `build` 85 L | Extracted `GameDailyCard`, `GameOptionButton`, `GameStatusSection` and `GameNotificationButton` into `features/games/widgets/` |
 | 16 | `Flutter/lib/features/mood/screens/mood_screen.dart` | 407 L, 7 methods | `build` 214 L (line 70), `_buildTimelineItem` 100 L | Extract `MoodPickerSection`, `MoodSelectionCard`, `MoodTimelineTile` widgets |
 | 17 | `Flutter/lib/shared/widgets/photo_crop_screen.dart` | 302 L, 9 methods | `build` 146 L with nesting 6 (line 122) | Extract crop canvas/controls/overlay widgets; flatten nested conditionals |
 | 18 | `Flutter/lib/features/onboarding/screens/couple_onboarding_screen.dart` | 422 L, 13 methods | `build` 188 L (line 233); duplicates themed date picker with profile screen | Extract onboarding step sections and a shared `showThemedDatePicker` utility |
@@ -101,4 +106,4 @@ npm run scan:duplicates
 ## Caveats
 
 - `scripts/ci/flutter_metrics.js` is a lightweight lexer, not a full Dart AST parser: line counts and capitalised-call counts are exact for parsed blocks, nesting is brace-based (block depth, not only control flow), and generated/excluded files are skipped. `AppTheme._build` is counted under builders because its name starts with `_build`, although it returns `ThemeData`.
-- No UI or app behaviour was changed as part of this audit or the Phase 1–4 refactors.
+- No UI or app behaviour was changed as part of this audit or the Phase 1–5 refactors.

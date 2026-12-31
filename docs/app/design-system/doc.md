@@ -145,7 +145,7 @@ Legend: AUTH = requires logged-in session; NET = performs network/image fetch; e
 - **A11y**: none.
 - **Theme/Loc**: theme-aware; `name` pre-localized by caller.
 - **NET/Auth**: inherits from `VPAvatar` when an image is present.
-- **Usage**: only `game_screen.dart:373,387` (question status columns).
+- **Usage**: only `game_status_section.dart:54` (question status avatars).
 
 ### VPButton - `vp_widgets.dart:172-232`
 
