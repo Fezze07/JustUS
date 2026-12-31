@@ -53,7 +53,7 @@ Request data is reduced to the method and URL (query string stripped): request h
 
 ## Background Maintenance & Retention Jobs
 
-Background retention tasks are managed by [`retentionJob.js`](file:///f:/JustUS/Backend/core/jobs/retentionJob.js) and spawned when `startRetentionJobs()` is called at server startup. The shared Sentry Cron Monitoring wrapper lives in [`cronMonitor.js`](file:///f:/JustUS/Backend/core/jobs/cronMonitor.js) (`runMonitoredJob`, `JOB_OUTCOMES`); its contract, outcome mapping and check-in failure behavior are documented in [Cron monitoring wrapper](file:///f:/JustUS/docs/backend/error-handling/doc.md#cron-monitoring-wrapper). All nine jobs return an explicit outcome object using `JOB_OUTCOMES`: `success`, `failure`, `partial_failure` or `skipped`. Failures and partial failures keep the original error (`error: { message, name }`) or failure counters for callers, and the existing `logError()` records are unchanged. `startRetentionJobs()` wraps each of the nine jobs with `runMonitoredJob()` using the stable monitor definitions below, so both the immediate startup sweep and every `setInterval()` tick send Sentry Cron Monitoring check-ins. Sentry maps `success`/`skipped` to `ok` and `failure`/`partial_failure` to `error`; `stopRetentionJobs()` clears the nine timers as before.
+Background retention tasks are managed by [`retentionJob.js`](file:///f:/JustUS/Backend/core/jobs/retentionJob.js) and spawned when `startRetentionJobs()` is called at server startup. The shared Sentry Cron Monitoring wrapper lives in [`cronMonitor.js`](file:///f:/JustUS/Backend/core/jobs/cronMonitor.js) (`runMonitoredJob`, `JOB_OUTCOMES`); its contract, outcome mapping and check-in failure behavior are documented in [Cron monitoring wrapper](file:///f:/JustUS/docs/backend/error-handling/doc.md#cron-monitoring-wrapper). All eight jobs return an explicit outcome object using `JOB_OUTCOMES`: `success`, `failure`, `partial_failure` or `skipped`. Failures and partial failures keep the original error (`error: { message, name }`) or failure counters for callers, and the existing `logError()` records are unchanged. `startRetentionJobs()` wraps each of the eight jobs with `runMonitoredJob()` using the stable monitor definitions below, so both the immediate startup sweep and every `setInterval()` tick send Sentry Cron Monitoring check-ins. Sentry maps `success`/`skipped` to `ok` and `failure`/`partial_failure` to `error`; `stopRetentionJobs()` clears the eight timers as before. Incomplete multipart uploads are not swept by the backend: the Cloudflare R2 bucket lifecycle rule (`Default Multipart Abort Rule`) aborts uploads older than 2 days asynchronously.
 
 ### Sentry Cron Monitors
 
@@ -64,7 +64,6 @@ Each job is started through `runMonitoredJob({ monitorSlug, monitorConfig, job }
 | `sweepExpiredNonces` | `retention-expired-nonces` | interval 6 hour | UTC | 5 | 10 |
 | `sweepOldLogs` | `retention-old-logs` | interval 24 hour | UTC | 10 | 30 |
 | `sweepStaleUserDevices` | `retention-stale-user-devices` | interval 24 hour | UTC | 10 | 15 |
-| `sweepStaleMultipartUploads` | `retention-stale-multipart-uploads` | interval 6 hour | UTC | 5 | 15 |
 | `sweepStaleOrphanObjects` | `retention-stale-orphan-objects` | interval 6 hour | UTC | 5 | 30 |
 | `sweepExpiredInvitations` | `retention-expired-invitations` | interval 6 hour | UTC | 5 | 10 |
 | `sweepSentNotifications` | `retention-sent-notifications` | interval 24 hour | UTC | 10 | 15 |
@@ -87,14 +86,7 @@ Every startup execution and every periodic timer execution is monitored with an 
 - **Logic**: Calculates cutoff date (`Date.now() - LOG_RETENTION_DAYS * 86,400,000`). Executes `DELETE FROM <table> WHERE created_at < cutoff`.
 - **Outcome**: `success`, or `partial_failure` with `failedTables` when one or more table deletes fail. Every table is still attempted; each failure logs `retention.logs.failed` with its table.
 
-### 3. R2 Incomplete Multipart Upload Abort (`sweepStaleMultipartUploads`)
-- **Target**: Cloudflare R2 bucket (`env.r2BucketName`).
-- **Interval**: Every 6 hours (`MULTIPART_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000`).
-- **Threshold**: Aborts uploads initiated more than 48 hours ago (`MULTIPART_MAX_AGE_MS = 48 * 60 * 60 * 1000`).
-- **Logic**: Invokes AWS S3 SDK `ListMultipartUploadsCommand`, inspects `Initiated` timestamp, and sends `AbortMultipartUploadCommand` for expired uploads. The listing follows `IsTruncated` with `NextKeyMarker` / `NextUploadIdMarker` until the last page; each abort has its own `try`, so one rejected abort logs `retention.r2_multipart.abort_failed` and the sweep still aborts the remaining stale uploads.
-- **Outcome**: `skipped` (`r2_not_configured`) when R2 credentials are incomplete; `partial_failure` with `aborted` / `failed` counters when any abort fails after listing; `failure` with the original error when listing fails; otherwise `success` with the counters.
-
-### 4. R2 Orphaned-Object Sweep (`sweepStaleOrphanObjects`)
+### 3. R2 Orphaned-Object Sweep (`sweepStaleOrphanObjects`)
 - **Target**: Cloudflare R2 bucket (`env.r2BucketName`) — finalized objects under `uploads/` + `profile/`.
 - **Interval**: Every 6 hours (`ORPHAN_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000`).
 - **Threshold**: Deletes unreferenced objects older than 24 hours (`ORPHAN_MAX_AGE_MS = 24 * 60 * 60 * 1000`).
@@ -102,32 +94,32 @@ Every startup execution and every periodic timer execution is monitored with an 
 - **Referenced-key contract**: `fetchReferencedKeys()` returns a `Set` (possibly empty) on success and `null` when any reference read fails, so an error is distinguishable from a legitimate empty result.
 - **Outcome**: `skipped` (`r2_not_configured`) when R2 credentials are incomplete; `failure` (`reason: "referenced_keys_unavailable"`) when `fetchReferencedKeys()` returns `null`; `failure` with the original error on R2 list/delete errors; otherwise `success` with the deleted count.
 
-### 5. Partnership Cancellation Sweep (`sweepExpiredCancellations`)
+### 4. Partnership Cancellation Sweep (`sweepExpiredCancellations`)
 - **Target Table**: `public.partnerships` rows with `status = 'cancelled'`.
 - **Interval**: Every 6 hours (`CANCEL_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000`).
 - **Logic**: Calls the `partnership_expire_cancellations()` RPC, which reverts every row whose `cancel_expires_at <= now()` to `accepted` and clears `cancel_requested_by` / `cancel_expires_at`; `cancel_declined_at` is preserved. Logs `retention.cancellations` with the reverted count. The same RPC runs lazily inside `partnership_get_cancellation`, so a user opening the app after the 7-day deadline sees the restored pair immediately instead of waiting for the next tick. Expiry is silent — no push.
 - **Outcome**: `success` with the reverted count, or `failure` with the original error; failures still log `retention.cancellations.failed`.
 
-### 6. Partnership Invitation Sweep (`sweepExpiredInvitations`)
+### 5. Partnership Invitation Sweep (`sweepExpiredInvitations`)
 - **Target Table**: `public.partnerships` rows with `status = 'pending'`.
 - **Interval**: Every 6 hours (`INVITATION_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000`), plus once on startup.
 - **Threshold**: Deletes pending rows older than 30 days (`INVITATION_RETENTION_DAYS = 30`).
 - **Logic**: `DELETE FROM partnerships WHERE status = 'pending' AND created_at < cutoff`; logs `retention.invitations` with the deleted count. `partnership_get_pending_invitations()` and `partnership_accept()` independently ignore rows older than 30 days, and `partnership_request()` purges the caller's expired rows before its duplicate check, so expiry applies even between sweeps. Expiry is silent — no push.
 - **Outcome**: `success` with the deleted count, or `failure` with the original error; failures still log `retention.invitations.failed`.
 
-### 7. Durable Notification Outbox Worker (`notificationWorker.js`)
+### 6. Durable Notification Outbox Worker (`notificationWorker.js`)
 - **Target Table & RPCs**: `public.notification_outbox` + `public.notification_outbox_enqueue(...)` (single enqueue/dedup implementation shared by `dispatchNotification` and `media_complete_drive_upload`) + `public.notification_outbox_claim(worker_id, limit, lease_seconds)`.
 - **Interval**: Started by `startNotificationWorker()` in [`index.js`](file:///f:/JustUS/Backend/index.js) (initial drain on startup + 5 s poll interval + non-blocking microtask wakeup on enqueue) and stopped gracefully on `SIGTERM`/`SIGINT` (`stopNotificationWorker()`).
 - **Logic**: Claims due `pending` jobs atomically with `FOR UPDATE SKIP LOCKED` after recovering expired `processing` leases (`locked_until <= now()`). Dispatches via `sendNotificationToUser(...)`, retries transient failures with exponential backoff (`5_000 * 2^(attempts - 1)` ms capped at `300_000` ms) up to `max_attempts` (default 5), and transitions exhausted jobs to `status = 'exhausted'` (preserved for diagnosis alongside `last_error` and `last_result`).
 
-### 8. Sent Notification Outbox Sweep (`sweepSentNotifications`)
+### 7. Sent Notification Outbox Sweep (`sweepSentNotifications`)
 - **Target Table**: `public.notification_outbox` rows with `status = 'sent'`.
 - **Interval**: Every 24 hours (`NOTIFICATION_OUTBOX_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`), plus once on startup.
 - **Threshold**: Deletes delivered rows whose `updated_at` is older than `NOTIFICATION_OUTBOX_RETENTION_DAYS` (optional env var, default **30 days**).
 - **Logic**: `DELETE FROM notification_outbox WHERE status = 'sent' AND updated_at < cutoff`; logs `retention.notification_outbox` with the deleted count and logs `retention.notification_outbox.failed` without stopping the other sweeps. `pending`, `processing` and `exhausted` rows are never purged, so undelivered, in-flight and diagnosable failures are preserved. The delete is served by `idx_notification_outbox_status_updated_at`.
 - **Outcome**: `success` with the deleted count, or `failure` with the original error.
 
-### 9. Drive Tombstone Purge (`sweepExpiredDriveTombstones`)
+### 8. Drive Tombstone Purge (`sweepExpiredDriveTombstones`)
 - **Target Table & Objects**: `public.drive_items` rows with `deleted_at IS NOT NULL`, plus their original R2 object (`name`) and `metadata.thumbnail`.
 - **Interval**: Every 24 hours (`DRIVE_TOMBSTONE_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`), plus once on startup.
 - **Threshold**: Soft-deleted rows whose `deleted_at` is older than 90 days (`DRIVE_TOMBSTONE_RETENTION_DAYS = 90`).

@@ -41,7 +41,7 @@ Client idempotency: `DriveRepository.deleteDriveItem` maps a `DB-NOT-FOUND-001` 
 - `retentionJob.js` runs `sweepStaleOrphanObjects()` every 6 h: lists finalized objects under `uploads/` and `profile/` (via `r2.service.listObjects`, which also returns `LastModified`), cross-checks against `drive_items.name`, `drive_items.metadata.thumbnail`, and `user_profiles.profile_pic_url`, and batch-deletes objects older than 24 h that no DB row references. Both reference reads are paginated in 1000-row pages ordered by table key (`readAllPages`), so a set larger than the PostgREST `max_rows` cap is never truncated.
 - A tombstone row keeps counting as a reference until the purge removes it, so its media is never reclaimed early; the sweep remains the safety net for failed upload completions and for objects left behind when a wipe or purge could not finish.
 - A grace window (24 h) protects objects uploaded-but-not-yet-registered (in-flight `/complete`).
-- Incomplete multipart uploads remain handled by `sweepStaleMultipartUploads()` (48 h).
+- Incomplete multipart uploads are handled by the R2 bucket lifecycle rule (`Default Multipart Abort Rule`, 2 days); the backend has no multipart sweep.
 - Backend helpers exposed through `all_imports.js`: `listObjects`, `deleteObjects`, `listObjectKeys`.
 
 ## Behavior Notes

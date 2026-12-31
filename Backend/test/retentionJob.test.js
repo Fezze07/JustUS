@@ -1,26 +1,7 @@
-const defaultMultipartSend = async (command) => {
-  if (command._type === "list_multipart") {
-    return {
-      IsTruncated: false,
-      Uploads: [
-        { Key: "uploads/stale_multipart.jpg", UploadId: "upload-1", Initiated: new Date(Date.now() - 72 * 3600 * 1000).toISOString() },
-        { Key: "uploads/fresh_multipart.jpg", UploadId: "upload-2", Initiated: new Date(Date.now() - 1 * 3600 * 1000).toISOString() },
-      ],
-    };
-  }
-  return {};
-};
-const mockS3Send = jest.fn(defaultMultipartSend);
 const mockCaptureCheckIn = jest.fn(() => "check-in-1");
 
 jest.mock("@sentry/node", () => ({
   captureCheckIn: mockCaptureCheckIn,
-}));
-
-jest.mock("@aws-sdk/client-s3", () => ({
-  S3Client: jest.fn(() => ({ send: mockS3Send })),
-  ListMultipartUploadsCommand: jest.fn((args) => ({ _type: "list_multipart", ...args })),
-  AbortMultipartUploadCommand: jest.fn((args) => ({ _type: "abort_multipart", ...args })),
 }));
 
 const mockDeleteObjects = jest.fn().mockResolvedValue(1);
@@ -202,7 +183,6 @@ const {
   sweepExpiredNonces,
   sweepOldLogs,
   sweepStaleUserDevices,
-  sweepStaleMultipartUploads,
   sweepStaleOrphanObjects,
   sweepExpiredInvitations,
   sweepSentNotifications,
@@ -210,16 +190,13 @@ const {
   sweepExpiredDriveTombstones,
 } = require("../core/jobs/retentionJob");
 const { JOB_OUTCOMES } = require("../core/jobs/cronMonitor");
-const { env } = require("../config/env");
 const { logError, logInfo } = require("../core/logger");
-const { AbortMultipartUploadCommand } = require("@aws-sdk/client-s3");
 
 describe("retentionJob - all cleanup jobs", () => {
   let now;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockS3Send.mockImplementation(defaultMultipartSend);
     mockListObjects.mockImplementation(mockDefaultListObjects);
     mockDeleteObjects.mockResolvedValue(1);
     mockIsConfigured.mockReturnValue(true);
@@ -275,20 +252,7 @@ describe("retentionJob - all cleanup jobs", () => {
     ).toBeLessThan(5000);
     expect(logInfo).toHaveBeenCalledWith("retention.invitations", { deleted: 1 });
 
-    // 5. R2 stale multipart upload sweep test
-    expect(mockS3Send).toHaveBeenCalled();
-    const abortCalls = mockS3Send.mock.calls.filter(
-      call => call[0]._type === "abort_multipart"
-    );
-    expect(abortCalls.length).toBe(1);
-    expect(AbortMultipartUploadCommand).toHaveBeenCalledWith(
-      expect.objectContaining({
-        Key: "uploads/stale_multipart.jpg",
-        UploadId: "upload-1",
-      })
-    );
-
-    // 6. R2 orphan object sweep test
+    // 5. R2 orphan object sweep test
     expect(__selectCalls).toContainEqual({
       table: "drive_items",
       columns: "name, metadata",
@@ -300,88 +264,6 @@ describe("retentionJob - all cleanup jobs", () => {
     expect(mockListObjects).toHaveBeenCalledWith("uploads/");
     expect(mockListObjects).toHaveBeenCalledWith("profile/");
     expect(mockDeleteObjects).toHaveBeenCalledWith(["uploads/stale_orphan.jpg"]);
-  });
-
-  test("paginates multipart listings and aborts stale uploads on every page", async () => {
-    const listCalls = [];
-    mockS3Send.mockImplementation(async (command) => {
-      if (command._type !== "list_multipart") return {};
-      listCalls.push(command);
-      if (!command.KeyMarker) {
-        return {
-          IsTruncated: true,
-          NextKeyMarker: "uploads/page2-key",
-          NextUploadIdMarker: "upload-page2",
-          Uploads: [
-            { Key: "uploads/page1_stale.jpg", UploadId: "upload-p1", Initiated: new Date(Date.now() - 72 * 3600 * 1000).toISOString() },
-          ],
-        };
-      }
-      return {
-        IsTruncated: false,
-        Uploads: [
-          { Key: "uploads/page2_stale.jpg", UploadId: "upload-p2", Initiated: new Date(Date.now() - 72 * 3600 * 1000).toISOString() },
-        ],
-      };
-    });
-
-    await startRetentionJobs();
-
-    expect(listCalls).toHaveLength(2);
-    expect(listCalls[1]).toEqual(
-      expect.objectContaining({
-        KeyMarker: "uploads/page2-key",
-        UploadIdMarker: "upload-page2",
-      })
-    );
-    const abortedKeys = mockS3Send.mock.calls
-      .filter((call) => call[0]._type === "abort_multipart")
-      .map((call) => call[0].Key);
-    expect(abortedKeys).toEqual([
-      "uploads/page1_stale.jpg",
-      "uploads/page2_stale.jpg",
-    ]);
-  });
-
-  test("attempts later aborts when one multipart abort fails", async () => {
-    mockS3Send.mockImplementation(async (command) => {
-      if (command._type === "list_multipart") {
-        return {
-          IsTruncated: false,
-          Uploads: [
-            { Key: "uploads/fail_abort.jpg", UploadId: "upload-fail", Initiated: new Date(Date.now() - 72 * 3600 * 1000).toISOString() },
-            { Key: "uploads/after_fail.jpg", UploadId: "upload-after", Initiated: new Date(Date.now() - 72 * 3600 * 1000).toISOString() },
-          ],
-        };
-      }
-      if (
-        command._type === "abort_multipart" &&
-        command.Key === "uploads/fail_abort.jpg"
-      ) {
-        throw new Error("abort rejected");
-      }
-      return {};
-    });
-
-    await expect(startRetentionJobs()).resolves.toBeUndefined();
-
-    const abortedKeys = mockS3Send.mock.calls
-      .filter((call) => call[0]._type === "abort_multipart")
-      .map((call) => call[0].Key);
-    expect(abortedKeys).toEqual([
-      "uploads/fail_abort.jpg",
-      "uploads/after_fail.jpg",
-    ]);
-    expect(logError).toHaveBeenCalledWith(
-      expect.objectContaining({
-        event: "retention.r2_multipart.abort_failed",
-        key: "uploads/fail_abort.jpg",
-      })
-    );
-    expect(logInfo).toHaveBeenCalledWith("retention.r2_multipart", {
-      aborted: 1,
-      failed: 1,
-    });
   });
 
   test("fetchReferencedKeys includes a seeded drive item key", async () => {
@@ -425,7 +307,7 @@ describe("retentionJob - all cleanup jobs", () => {
     ]);
   });
 
-  test("logs a failed referenced-key source and still runs the multipart sweep", async () => {
+  test("logs a failed referenced-key source and skips orphan deletion", async () => {
     __tableState.drive_items.error = {
       message: "column drive_items.name does not exist",
       code: "42703",
@@ -439,7 +321,6 @@ describe("retentionJob - all cleanup jobs", () => {
         source: "drive_items",
       })
     );
-    expect(mockS3Send).toHaveBeenCalled();
     expect(mockDeleteObjects).not.toHaveBeenCalled();
   });
 
@@ -924,7 +805,6 @@ describe("retentionJob - explicit outcomes", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockS3Send.mockImplementation(defaultMultipartSend);
     mockListObjects.mockImplementation(mockDefaultListObjects);
     mockDeleteObjects.mockResolvedValue(1);
     mockIsConfigured.mockReturnValue(true);
@@ -1002,55 +882,6 @@ describe("retentionJob - explicit outcomes", () => {
     );
   });
 
-  test("sweepStaleMultipartUploads reports success, partial failure, failure and skip", async () => {
-    await expect(sweepStaleMultipartUploads()).resolves.toEqual({
-      outcome: JOB_OUTCOMES.SUCCESS,
-      aborted: 1,
-      failed: 0,
-    });
-
-    const stale = new Date(Date.now() - 72 * 3600 * 1000).toISOString();
-    mockS3Send.mockImplementation(async (command) => {
-      if (command._type === "list_multipart") {
-        return {
-          IsTruncated: false,
-          Uploads: [
-            { Key: "uploads/fail.jpg", UploadId: "1", Initiated: stale },
-            { Key: "uploads/ok.jpg", UploadId: "2", Initiated: stale },
-          ],
-        };
-      }
-      if (command._type === "abort_multipart" && command.Key === "uploads/fail.jpg") {
-        throw new Error("abort rejected");
-      }
-      return {};
-    });
-
-    await expect(sweepStaleMultipartUploads()).resolves.toEqual({
-      outcome: JOB_OUTCOMES.PARTIAL_FAILURE,
-      aborted: 1,
-      failed: 1,
-    });
-
-    mockS3Send.mockRejectedValueOnce(new Error("list failed"));
-
-    await expect(sweepStaleMultipartUploads()).resolves.toEqual({
-      outcome: JOB_OUTCOMES.FAILURE,
-      error: { message: "list failed", name: "Error" },
-    });
-
-    const savedKey = env.r2AccessKeyId;
-    env.r2AccessKeyId = "";
-    try {
-      await expect(sweepStaleMultipartUploads()).resolves.toEqual({
-        outcome: JOB_OUTCOMES.SKIPPED,
-        reason: "r2_not_configured",
-      });
-    } finally {
-      env.r2AccessKeyId = savedKey;
-    }
-  });
-
   test("fetchReferencedKeys distinguishes an empty result from a read error", async () => {
     __tableState.drive_items.rows = [];
     __tableState.user_profiles.rows = [];
@@ -1096,16 +927,12 @@ describe("retentionJob - explicit outcomes", () => {
       })
     );
 
-    const savedKey = env.r2AccessKeyId;
-    env.r2AccessKeyId = "";
-    try {
-      await expect(sweepStaleOrphanObjects()).resolves.toEqual({
-        outcome: JOB_OUTCOMES.SKIPPED,
-        reason: "r2_not_configured",
-      });
-    } finally {
-      env.r2AccessKeyId = savedKey;
-    }
+    mockIsConfigured.mockReturnValue(false);
+
+    await expect(sweepStaleOrphanObjects()).resolves.toEqual({
+      outcome: JOB_OUTCOMES.SKIPPED,
+      reason: "r2_not_configured",
+    });
   });
 
   test("sweepExpiredInvitations reports success and failure", async () => {
@@ -1252,12 +1079,6 @@ describe("retentionJob - Sentry cron monitoring", () => {
       maxRuntime: 15,
       timezone: "UTC",
     },
-    "retention-stale-multipart-uploads": {
-      schedule: sixHour,
-      checkinMargin: 5,
-      maxRuntime: 15,
-      timezone: "UTC",
-    },
     "retention-stale-orphan-objects": {
       schedule: sixHour,
       checkinMargin: 5,
@@ -1294,7 +1115,6 @@ describe("retentionJob - Sentry cron monitoring", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockS3Send.mockImplementation(defaultMultipartSend);
     mockListObjects.mockImplementation(mockDefaultListObjects);
     mockDeleteObjects.mockResolvedValue(1);
     mockIsConfigured.mockReturnValue(true);
@@ -1306,10 +1126,10 @@ describe("retentionJob - Sentry cron monitoring", () => {
     stopRetentionJobs();
   });
 
-  test("wraps all nine startup jobs with their monitor slug and schedule", async () => {
+  test("wraps all eight startup jobs with their monitor slug and schedule", async () => {
     await startRetentionJobs();
 
-    expect(mockCaptureCheckIn).toHaveBeenCalledTimes(18);
+    expect(mockCaptureCheckIn).toHaveBeenCalledTimes(16);
     for (const [slug, monitorConfig] of Object.entries(expectedMonitors)) {
       const calls = mockCaptureCheckIn.mock.calls.filter(
         ([checkIn]) => checkIn.monitorSlug === slug
@@ -1350,7 +1170,6 @@ describe("retentionJob - Sentry cron monitoring", () => {
       twentyFourHoursMs,
       sixHoursMs,
       sixHoursMs,
-      sixHoursMs,
       twentyFourHoursMs,
       sixHoursMs,
       twentyFourHoursMs,
@@ -1359,7 +1178,7 @@ describe("retentionJob - Sentry cron monitoring", () => {
     mockCaptureCheckIn.mockClear();
     await Promise.all(scheduled.map(({ fn }) => fn()));
 
-    expect(mockCaptureCheckIn).toHaveBeenCalledTimes(18);
+    expect(mockCaptureCheckIn).toHaveBeenCalledTimes(16);
     for (const slug of Object.keys(expectedMonitors)) {
       const statuses = mockCaptureCheckIn.mock.calls
         .filter(([checkIn]) => checkIn.monitorSlug === slug)
@@ -1369,7 +1188,7 @@ describe("retentionJob - Sentry cron monitoring", () => {
 
     stopRetentionJobs();
     expect(clearIntervalSpy.mock.calls.map(([id]) => id)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9,
+      1, 2, 3, 4, 5, 6, 7, 8,
     ]);
   });
 

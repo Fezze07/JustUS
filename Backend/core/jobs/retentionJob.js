@@ -9,7 +9,6 @@
  *   - partnerships (pending invitations) → delete after INVITATION_RETENTION_DAYS (30 days)
  *   - notification_outbox (sent) → delete after NOTIFICATION_OUTBOX_RETENTION_DAYS (30 days)
  *   - request_nonces → delete rows past their expires_at (default: daily sweep)
- *   - R2 incomplete multipart uploads → abort after MULTIPART_MAX_AGE_MS (default 48 h)
  *   - R2 orphaned finalized objects → delete after ORPHAN_MAX_AGE_MS (default 24 h)
  *   - drive_items tombstones → delete their R2 objects, then the row, after
  *     DRIVE_TOMBSTONE_RETENTION_DAYS (90 days)
@@ -17,11 +16,6 @@
  * Call `startRetentionJobs()` once at server startup.
  */
 
-const {
-  S3Client,
-  ListMultipartUploadsCommand,
-  AbortMultipartUploadCommand,
-} = require("@aws-sdk/client-s3");
 const {
   adminSupabase,
   AppError,
@@ -46,8 +40,6 @@ const LOG_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;      // every 24 h
 const USER_DEVICE_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000; // every 24 h
 const INVITATION_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;  // every 6 h
 const NOTIFICATION_OUTBOX_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000; // every 24 h
-const MULTIPART_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;  // every 6 h
-const MULTIPART_MAX_AGE_MS = 48 * 60 * 60 * 1000;         // 48 h
 const ORPHAN_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;      // every 6 h
 const ORPHAN_MAX_AGE_MS = 24 * 60 * 60 * 1000;            // 24 h default N-days cutoff
 const DRIVE_TOMBSTONE_RETENTION_DAYS = 90;
@@ -140,95 +132,6 @@ async function sweepStaleUserDevices() {
     return { outcome: JOB_OUTCOMES.SUCCESS, deleted };
   } catch (err) {
     await logError({ error: { message: err.message, name: err.name }, event: "retention.user_devices.failed" });
-    return {
-      outcome: JOB_OUTCOMES.FAILURE,
-      error: { message: err.message, name: err.name },
-    };
-  }
-}
-
-// ── R2 multipart sweep ────────────────────────────────────────────────────────
-
-function buildR2Client() {
-  if (
-    !env.r2AccessKeyId ||
-    !env.r2SecretAccessKey ||
-    !env.r2Endpoint ||
-    !env.r2BucketName
-  ) {
-    return null;
-  }
-  return new S3Client({
-    region: "auto",
-    endpoint: env.r2Endpoint,
-    credentials: {
-      accessKeyId: env.r2AccessKeyId,
-      secretAccessKey: env.r2SecretAccessKey,
-    },
-  });
-}
-
-async function abortStaleUpload(client, upload, cutoff, counters) {
-  const initiated = upload.Initiated ? new Date(upload.Initiated).getTime() : 0;
-  if (initiated >= cutoff) return;
-
-  try {
-    await client.send(
-      new AbortMultipartUploadCommand({
-        Bucket: env.r2BucketName,
-        Key: upload.Key,
-        UploadId: upload.UploadId,
-      })
-    );
-    counters.aborted++;
-  } catch (err) {
-    counters.failed++;
-    await logError({
-      error: { message: err.message, name: err.name },
-      event: "retention.r2_multipart.abort_failed",
-      key: upload.Key,
-    });
-  }
-}
-
-async function sweepStaleMultipartUploads() {
-  const client = buildR2Client();
-  if (!client) return { outcome: JOB_OUTCOMES.SKIPPED, reason: "r2_not_configured" };
-
-  try {
-    const cutoff = Date.now() - MULTIPART_MAX_AGE_MS;
-    const counters = { aborted: 0, failed: 0 };
-    let keyMarker;
-    let uploadIdMarker;
-    let truncated = true;
-
-    while (truncated) {
-      const list = await client.send(
-        new ListMultipartUploadsCommand({
-          Bucket: env.r2BucketName,
-          KeyMarker: keyMarker,
-          UploadIdMarker: uploadIdMarker,
-        })
-      );
-
-      for (const upload of list.Uploads ?? []) {
-        await abortStaleUpload(client, upload, cutoff, counters);
-      }
-
-      truncated = list.IsTruncated === true;
-      keyMarker = list.NextKeyMarker;
-      uploadIdMarker = list.NextUploadIdMarker;
-    }
-
-    if (counters.aborted > 0 || counters.failed > 0) {
-      logInfo("retention.r2_multipart", counters);
-    }
-    return {
-      outcome: counters.failed > 0 ? JOB_OUTCOMES.PARTIAL_FAILURE : JOB_OUTCOMES.SUCCESS,
-      ...counters,
-    };
-  } catch (err) {
-    await logError({ error: { message: err.message, name: err.name }, event: "retention.r2_multipart.failed" });
     return {
       outcome: JOB_OUTCOMES.FAILURE,
       error: { message: err.message, name: err.name },
@@ -378,8 +281,7 @@ async function fetchReferencedKeys() {
 }
 
 async function sweepStaleOrphanObjects() {
-  const client = buildR2Client();
-  if (!client) return { outcome: JOB_OUTCOMES.SKIPPED, reason: "r2_not_configured" };
+  if (!isConfigured()) return { outcome: JOB_OUTCOMES.SKIPPED, reason: "r2_not_configured" };
 
   try {
     const referenced = await fetchReferencedKeys();
@@ -558,17 +460,6 @@ const RETENTION_JOB_DEFINITIONS = [
     intervalMs: USER_DEVICE_SWEEP_INTERVAL_MS,
   },
   {
-    job: sweepStaleMultipartUploads,
-    monitorSlug: "retention-stale-multipart-uploads",
-    monitorConfig: {
-      schedule: { type: "interval", value: 6, unit: "hour" },
-      checkinMargin: 5,
-      maxRuntime: 15,
-      timezone: "UTC",
-    },
-    intervalMs: MULTIPART_SWEEP_INTERVAL_MS,
-  },
-  {
     job: sweepStaleOrphanObjects,
     monitorSlug: "retention-stale-orphan-objects",
     monitorConfig: {
@@ -659,7 +550,6 @@ async function startRetentionJobs() {
     notificationOutboxRetentionDays: NOTIFICATION_OUTBOX_RETENTION_DAYS,
     driveTombstoneRetentionDays: DRIVE_TOMBSTONE_RETENTION_DAYS,
     nonceSweepIntervalH: NONCE_SWEEP_INTERVAL_MS / 3_600_000,
-    r2MultipartMaxAgeH: MULTIPART_MAX_AGE_MS / 3_600_000,
     r2OrphanMaxAgeH: ORPHAN_MAX_AGE_MS / 3_600_000,
     driveTombstoneSweepIntervalH: DRIVE_TOMBSTONE_SWEEP_INTERVAL_MS / 3_600_000,
     invitationSweepIntervalH: INVITATION_SWEEP_INTERVAL_MS / 3_600_000,
@@ -676,7 +566,6 @@ module.exports = {
   sweepExpiredNonces,
   sweepOldLogs,
   sweepStaleUserDevices,
-  sweepStaleMultipartUploads,
   sweepStaleOrphanObjects,
   sweepExpiredInvitations,
   sweepSentNotifications,

@@ -16,7 +16,7 @@ It covers the aligned 90-day log retention shared by the Node.js backend sweep a
 | **PostgreSQL `logs_cleanup(p_days)`** | `logs_api_access`<br>`logs_api_errors`<br>`logs_security_events`<br>`logs_auth_failures`<br>`logs_notifications` | Stored procedure (`logs_cleanup.sql`), not cron-scheduled | **90 days default** (`p_days integer DEFAULT 90`; null/`< 1` rejected) | **MANUAL / INACTIVE CRON** | **NONE (aligned)** |
 | **Node.js Nonce Sweep** | `request_nonces` | Every 6h via `retentionJob.js` (`sweepExpiredNonces`) | Expired timestamp (`lt("expires_at", now)`) | **ACTIVE** | None |
 | **Node.js In-Memory Nonce Sweep** | `consumedNonces` Map | Every 10 min via `_sweepExpiredNonces()` | Expired timestamp | **ACTIVE** | None (Dual-layer) |
-| **Node.js R2 Multipart Sweep** | Cloudflare R2 incomplete multipart uploads | Every 6h via `retentionJob.js` (`sweepStaleMultipartUploads`) | **48 hours** (`MULTIPART_MAX_AGE_MS`) | **ACTIVE** | None |
+| **Cloudflare R2 Lifecycle Rule** | Cloudflare R2 incomplete multipart uploads | Bucket lifecycle rule (`Default Multipart Abort Rule`), managed by Cloudflare | **2 days** | **ACTIVE** | No backend sweep; Cloudflare processes aborts asynchronously (generally within 24h of expiry) |
 | **Node.js R2 Orphaned-Object Sweep** | Cloudflare R2 finalized objects under `uploads/` + `profile/` not referenced by `drive_items.name` / `drive_items.metadata.thumbnail` / `user_profiles.profile_pic_url` | Every 6h via `retentionJob.js` (`sweepStaleOrphanObjects`) | **24 hours** (`ORPHAN_MAX_AGE_MS`) | **ACTIVE** | None |
 | **Node.js Partnership Cancellation Sweep** | `public.partnerships` rows with `status = 'cancelled'` | Every 6h via `retentionJob.js` (`sweepExpiredCancellations`) + lazily on `partnership_get_cancellation` | `cancel_expires_at <= now()` (7 days from the request) | **ACTIVE** | Reverts to `accepted`, clears the cancel fields, keeps `cancel_declined_at`; no push |
 | **Node.js Partnership Invitation Sweep** | `public.partnerships` rows with `status = 'pending'` | Every 6h via `retentionJob.js` (`sweepExpiredInvitations`) + on startup | `created_at < now() - interval '30 days'` (`INVITATION_RETENTION_DAYS = 30`) | **ACTIVE** | Deletes expired invitations; the read RPC and accept RPC already ignore them; no push |
@@ -96,10 +96,11 @@ It covers the aligned 90-day log retention shared by the Node.js backend sweep a
 
 ### 3. Cloudflare R2 Stale Multipart Upload Cleanup
 * **Target Bucket**: Cloudflare R2 `just-us` storage bucket.
-* **Mechanism**: `sweepStaleMultipartUploads()` using AWS S3 SDK (`ListMultipartUploadsCommand` and `AbortMultipartUploadCommand`). The listing follows `IsTruncated` using `NextKeyMarker` / `NextUploadIdMarker`, so uploads past the first 1000-entry page are still seen. Each abort is attempted in its own `try` block: a rejected abort is counted and logged as `retention.r2_multipart.abort_failed` without skipping the remaining uploads, and the run logs `retention.r2_multipart` with the `aborted` / `failed` counts.
-* **Execution Schedule**: Runs every 6 hours (`MULTIPART_SWEEP_INTERVAL_MS`).
-* **Cutoff Period**: 48 hours (`MULTIPART_MAX_AGE_MS = 48 * 60 * 60 * 1000`).
+* **Mechanism**: Bucket lifecycle rule `Default Multipart Abort Rule` aborts incomplete multipart uploads after 2 days. Cleanup is performed by Cloudflare R2 asynchronously (generally within 24 hours of expiry); `retentionJob.js` has no multipart sweep, constants, Sentry monitor or AWS SDK import for it.
+* **Execution Schedule**: Cloudflare-managed lifecycle rule; no backend timer.
+* **Cutoff Period**: 2 days.
 * **Effectiveness**: **ACTIVE & NECESSARY**. Prevents abandoned or interrupted chunked file uploads from consuming storage quota indefinitely.
+* **Requirement**: The bucket's 2-day lifecycle rule must remain enabled; Cloudflare's generic default is 7 days when no rule is configured.
 
 ---
 

@@ -158,7 +158,6 @@ module.exports = {
   get sweepExpiredResponses() { return require('./core/infra/idempotencyStore').sweepExpiredResponses; },
   get sweepOldLogs() { return require('./core/jobs/retentionJob').sweepOldLogs; },
   get sweepSentNotifications() { return require('./core/jobs/retentionJob').sweepSentNotifications; },
-  get sweepStaleMultipartUploads() { return require('./core/jobs/retentionJob').sweepStaleMultipartUploads; },
   get sweepStaleOrphanObjects() { return require('./core/jobs/retentionJob').sweepStaleOrphanObjects; },
   get sweepStaleUserDevices() { return require('./core/jobs/retentionJob').sweepStaleUserDevices; },
   get timeoutMiddleware() { return require('./middleware/timeoutMiddleware'); },
