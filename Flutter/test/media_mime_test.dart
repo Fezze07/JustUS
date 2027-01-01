@@ -18,6 +18,7 @@ void main() {
       '/tmp/song.aac': 'audio/aac',
       '/tmp/song.flac': 'audio/flac',
       '/tmp/song.ogg': 'audio/ogg',
+      '/tmp/song.opus': 'audio/ogg',
       '/tmp/song.wav': 'audio/wav',
       '/tmp/document.pdf': 'application/pdf',
     };

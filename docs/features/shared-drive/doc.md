@@ -250,7 +250,7 @@ DriveScreen context menu → DriveState.deleteItem(id) (optimistic removal + cac
 |---|---|---|---|---|
 | **Image** | `image/jpeg`, `image/png`, `image/webp`, `image/gif` | `FlutterImageCompress` (~80% quality JPEG) | `CachedNetworkImage` via `MediaCacheService().manager` | `InteractiveViewer` + `ProtectedNetworkImage` |
 | **Video** | `video/mp4`, `video/quicktime`, `video/x-msvideo` | `LightCompressor` (`MediumQuality`) | First-frame thumbnail (`metadata.thumbnail`) via `CachedNetworkImage` with Play Icon overlay; type placeholder if missing | `VideoPlayerController.file` on the local file from `MediaCacheService().getFile` |
-| **Audio** | `audio/mpeg`, `audio/mp4`, `audio/aac`, `audio/flac`, `audio/ogg`, `audio/wav` | None (Original file) | Static `Icons.audiotrack` (payload only in the viewer) | `AudioPlayer` on the local file from `MediaCacheService().getFile` (`setSourceDeviceFile`) |
+| **Audio** | `audio/mpeg`, `audio/mp4`, `audio/aac`, `audio/flac`, `audio/ogg` (`.ogg`/`.opus`), `audio/wav` | None (Original file) | Static `Icons.audiotrack` (payload only in the viewer) | `AudioPlayer` on the local file from `MediaCacheService().getFile` (`setSourceDeviceFile`) |
 | **PDF / File**| `application/pdf`, `application/octet-stream` | None (Original file) | Static `Icons.picture_as_pdf` (payload only in the viewer) | `pdfx` `PdfView` on the local file from `MediaCacheService().getFile`: swipe pages, pinch zoom, loading / invalid-document / download-error states |
 
 ---

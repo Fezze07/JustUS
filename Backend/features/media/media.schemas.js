@@ -20,6 +20,7 @@ const extensionMimeTypes = {
   ".aac": "audio/aac",
   ".flac": "audio/flac",
   ".ogg": "audio/ogg",
+  ".opus": "audio/ogg",
   ".wav": "audio/wav",
   ".pdf": "application/pdf",
 };

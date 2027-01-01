@@ -52,6 +52,7 @@ describe("r2.service createUploadUrl", () => {
     ["audio", "voice.aac", "audio/aac", ".aac"],
     ["audio", "voice.flac", "audio/flac", ".flac"],
     ["audio", "voice.ogg", "audio/ogg", ".ogg"],
+    ["audio", "voice.opus", "audio/ogg", ".opus"],
     ["audio", "voice.wav", "audio/wav", ".wav"],
     ["file", "notes.pdf", "application/pdf", ".pdf"],
   ])(
